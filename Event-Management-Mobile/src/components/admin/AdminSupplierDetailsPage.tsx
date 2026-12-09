@@ -359,7 +359,7 @@ export default function AdminSupplierDetailsPage({
                   desktop && styles.desktopSections,
                 ]}
               >
-                <View style={[...panelStyle, styles.businessPanel]}>
+                <View style={[...panelStyle, desktop && styles.businessPanel]}>
                   <Text
                     accessibilityRole="header"
                     style={[styles.sectionTitle, { color: colors.text }]}
@@ -398,7 +398,7 @@ export default function AdminSupplierDetailsPage({
                   ) : null}
                 </View>
 
-                <View style={[...panelStyle, styles.approvalPanel]}>
+                <View style={[...panelStyle, desktop && styles.approvalPanel]}>
                   <Text
                     accessibilityRole="header"
                     style={[styles.sectionTitle, { color: colors.text }]}
@@ -671,7 +671,8 @@ const styles = StyleSheet.create({
   },
   detailColumn: {
     flexGrow: 1,
-    flexBasis: 220,
+    flexBasis: 200,
+    minWidth: 0,
     gap: 16,
   },
   detailRow: {
