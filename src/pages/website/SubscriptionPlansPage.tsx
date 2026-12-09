@@ -1,0 +1,182 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+
+import {
+  fetchSubscriptionPlans,
+  formatINR,
+  type SubscriptionPlan,
+} from "../../api/platform";
+import { Breadcrumbs, SkeletonCardGrid } from "../../components/ui/PlatformUI";
+import { useAuth } from "../../context/AuthContext";
+
+export function SubscriptionPlansPage() {
+  const { user } = useAuth();
+  const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
+
+  async function loadPlans() {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetchSubscriptionPlans();
+      setPlans(Array.isArray(res) ? res : []);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not load supplier subscription plans.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadPlans();
+  }, []);
+
+  return (
+    <div className="container ek-page">
+      <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: "Supplier Plans" }]} />
+
+      <header className="ek-page-header" style={{ marginBottom: "1.25rem" }}>
+        <div>
+          <span className="badge badge-gold" style={{ marginBottom: "0.35rem" }}>
+            Live Supplier Plans
+          </span>
+          <h1>Choose Your Growth Plan</h1>
+          <p className="text-muted" style={{ margin: "0.3rem 0 0" }}>
+            Server-verified subscription pricing powered by Razorpay with automatic GST invoicing.
+          </p>
+        </div>
+      </header>
+
+      {error && (
+        <div className="alert alert-error" role="alert" style={{ marginBottom: "1.5rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+          <span>{error}</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void loadPlans()}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <SkeletonCardGrid count={3} />
+      ) : plans.length === 0 ? (
+        <div className="card" style={{ textAlign: "center", padding: "3rem 1.5rem", marginBottom: "2rem" }}>
+          <h3 style={{ marginTop: 0 }}>No subscription plans configured yet</h3>
+          <p className="text-muted" style={{ marginBottom: 0 }}>
+            Plans created in the Event Karya Admin Panel will appear here automatically.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 18rem), 1fr))", gap: "1.35rem", marginBottom: "2.5rem", alignItems: "stretch" }}>
+            {plans.map((plan) => {
+              const isRecommended = Boolean(plan.is_featured);
+              const ctaPath = !user
+                ? `/login?redirect=${encodeURIComponent("/supplier/payments?plan_id=" + plan.id)}`
+                : user.is_supplier
+                  ? `/supplier/payments?plan_id=${plan.id}`
+                  : "/supplier/profile";
+
+              return (
+                <article
+                  key={plan.id}
+                  className="card"
+                  style={{
+                    display: "grid",
+                    gap: "0.9rem",
+                    alignContent: "space-between",
+                    border: isRecommended ? "2px solid var(--accent)" : undefined,
+                    background: isRecommended
+                      ? "linear-gradient(180deg, var(--soft-gold) 0%, var(--surface) 32%)"
+                      : "var(--surface)",
+                  }}
+                >
+                  <div style={{ display: "grid", gap: "0.6rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>{plan.name}</h2>
+                      {isRecommended && <span className="badge badge-gold">Featured</span>}
+                    </div>
+                    {plan.description && (
+                      <p className="text-muted ek-small" style={{ margin: 0 }}>{plan.description}</p>
+                    )}
+                    <div>
+                      <strong style={{ fontSize: "2rem", color: "var(--primary)" }}>
+                        {formatINR(plan.price)}
+                      </strong>{" "}
+                      <span className="text-muted ek-small">
+                        / {plan.duration_months} {plan.duration_months === 1 ? "month" : "months"}
+                      </span>
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: "1.1rem", display: "grid", gap: "0.4rem", color: "var(--muted)", fontSize: "0.88rem" }}>
+                      <li>✓ Up to {plan.max_active_listings} active listings</li>
+                      <li>✓ Photo &amp; video portfolio gallery</li>
+                      <li>✓ Instant Razorpay payment &amp; GST invoice</li>
+                      <li>✓ Lead management &amp; analytics dashboard</li>
+                    </ul>
+                  </div>
+                  <Link className={`btn ${isRecommended ? "btn-accent" : "btn-primary"}`} to={ctaPath}>
+                    {user?.is_supplier ? "Subscribe Now →" : "Apply / Sign In to Subscribe →"}
+                  </Link>
+                </article>
+              );
+            })}
+          </div>
+
+          <section className="card" style={{ marginBottom: "2rem", overflowX: "auto" }}>
+            <h2 style={{ marginTop: 0, color: "var(--primary-dark)" }}>Plan Overview</h2>
+            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: "34rem" }}>
+              <thead>
+                <tr style={{ borderBottom: "2px solid var(--border)", textAlign: "left" }}>
+                  <th style={{ padding: "0.75rem" }}>Plan</th>
+                  <th style={{ padding: "0.75rem" }}>Duration</th>
+                  <th style={{ padding: "0.75rem" }}>Max Active Listings</th>
+                  <th style={{ padding: "0.75rem" }}>Server Price</th>
+                </tr>
+              </thead>
+              <tbody>
+                {plans.map((p) => (
+                  <tr key={p.id} style={{ borderBottom: "1px solid var(--border)" }}>
+                    <td style={{ padding: "0.75rem", fontWeight: 700, color: p.is_featured ? "var(--primary)" : undefined }}>
+                      {p.name} {p.is_featured ? "★" : ""}
+                    </td>
+                    <td style={{ padding: "0.75rem" }}>{p.duration_months} month(s)</td>
+                    <td style={{ padding: "0.75rem" }}>{p.max_active_listings} listings</td>
+                    <td style={{ padding: "0.75rem", fontWeight: 700 }}>{formatINR(p.price)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </>
+      )}
+
+      <section className="card" style={{ display: "grid", gap: "0.75rem" }}>
+        <h3 style={{ margin: 0 }}>Billing &amp; Plan FAQs</h3>
+        {[
+          { q: "Are GST invoices generated automatically?", a: "Every PAID Razorpay order generates an official tax invoice downloadable inside Supplier Panel → Subscription & Payments." },
+          { q: "What happens if a plan expires?", a: "Approved listings pause from public customer search automatically until renewed, preserving all media and reviews." },
+        ].map((f, idx) => (
+          <div key={f.q} style={{ borderTop: "1px solid var(--border)", paddingTop: "0.65rem" }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ width: "100%", justifyContent: "space-between", paddingInline: 0 }}
+              onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
+            >
+              <strong>{f.q}</strong>
+              <span>{openFaq === idx ? "−" : "+"}</span>
+            </button>
+            {openFaq === idx && <p className="text-muted ek-small" style={{ margin: "0.35rem 0 0" }}>{f.a}</p>}
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+export default SubscriptionPlansPage;

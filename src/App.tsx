@@ -1,109 +1,222 @@
-import { useState, type FormEvent } from "react";
-import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
+import { useEffect } from "react";
+import {
+  BrowserRouter,
+  Link,
+  Navigate,
+  Route,
+  Routes,
+} from "react-router-dom";
 
-function HomePage() {
+import { AuthProvider } from "./context/AuthContext";
+import { PackageProvider } from "./context/PackageContext";
+import {
+  applyDocumentTheme,
+  getSavedTheme,
+  subscribeThemeChanges,
+} from "./lib/theme";
+import WebsiteLayout from "./layouts/WebsiteLayout";
+
+import ForgotPasswordPage from "./components/website/ForgotPasswordPage";
+import ResetPasswordPage from "./components/website/ResetPasswordPage";
+import AccountPage from "./pages/website/AccountPage";
+import CustomerPortalPage from "./pages/website/CustomerPortalPage";
+import HomePage from "./pages/website/HomePage";
+import LoginPage from "./pages/website/LoginPage";
+import PackageBuilderPage from "./pages/website/PackageBuilderPage";
+import RegisterPage from "./pages/website/RegisterPage";
+import ServiceDetailsPage from "./pages/website/ServiceDetailsPage";
+import ServicesPage from "./pages/website/ServicesPage";
+import SubscriptionPlansPage from "./pages/website/SubscriptionPlansPage";
+import SupplierPortalPage from "./pages/website/SupplierPortalPage";
+import VerifyEmailPage from "./pages/website/VerifyEmailPage";
+
+function NotFoundPage() {
   return (
-    <main>
-      <h1>Event Management</h1>
-      <Link to="/admin/login">Admin login</Link>
-    </main>
-  );
-}
-
-function AdminLoginPage() {
-  const [message, setMessage] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  async function handleLogin(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (isSubmitting) return;
-
-    const fields = new FormData(event.currentTarget);
-    setMessage("");
-    setIsSubmitting(true);
-
-    try {
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/auth/login/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: fields.get("email"),
-          password: fields.get("password"),
-        }),
-      });
-
-      if (response.status >= 500) {
-        setMessage("Login service unavailable. Check the Django terminal.");
-        return;
-      }
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        setMessage(data.message || data.detail || "Login failed. Please try again.");
-        return;
-      }
-
-      if (data.user?.role !== "ADMIN") {
-        setMessage("An admin account is required to open this panel.");
-        return;
-      }
-
-      setMessage("Admin login successful.");
-    } catch {
-      setMessage("Could not complete login. Check that Django and Vite are running.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
-
-  return (
-    <main>
-      <h1>Admin login</h1>
-
-      <form onSubmit={handleLogin}>
-        <p>
-          <label htmlFor="admin-email">Email address</label>
-          <br />
-          <input
-            id="admin-email"
-            name="email"
-            type="email"
-            autoComplete="username"
-            required
-          />
+    <div
+      className="container ek-page"
+      style={{ maxWidth: "38rem", textAlign: "center" }}
+    >
+      <section className="card" style={{ display: "grid", gap: "1rem", justifyItems: "center" }}>
+        <span className="badge">404</span>
+        <h1 style={{ margin: 0, color: "var(--primary)" }}>Page not found</h1>
+        <p className="text-muted" style={{ margin: 0 }}>
+          The page you requested could not be found or has moved.
         </p>
 
-        <p>
-          <label htmlFor="admin-password">Password</label>
-          <br />
-          <input
-            id="admin-password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-          />
-        </p>
-
-        <button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? "Logging in…" : "Log in"}
-        </button>
-        <p role="status">{message}</p>
-      </form>
-
-      <Link to="/">Back to website</Link>
-    </main>
+        <Link className="btn btn-primary" to="/">
+          Back to home
+        </Link>
+      </section>
+    </div>
   );
 }
 
 export default function App() {
+  useEffect(() => {
+    applyDocumentTheme(getSavedTheme());
+    return subscribeThemeChanges((next) => {
+      applyDocumentTheme(next);
+    });
+  }, []);
+
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/admin/login" element={<AdminLoginPage />} />
-      </Routes>
-    </BrowserRouter>
+    <AuthProvider>
+      <PackageProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route element={<WebsiteLayout />}>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/services" element={<ServicesPage />} />
+              <Route path="/services/:listingId" element={<ServiceDetailsPage />} />
+              <Route path="/package-builder" element={<PackageBuilderPage />} />
+              <Route path="/subscription-plans" element={<SubscriptionPlansPage />} />
+
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+
+            <Route
+              path="/register/customer"
+              element={<Navigate to="/register" replace />}
+            />
+            <Route
+              path="/register/supplier"
+              element={<Navigate to="/register" replace />}
+            />
+
+            {/* Account */}
+            <Route
+              path="/account/profile"
+              element={<AccountPage initialTab="profile" />}
+            />
+            <Route
+              path="/account/change-password"
+              element={<AccountPage initialTab="password" />}
+            />
+
+            {/* Customer workspace */}
+            <Route
+              path="/customer/dashboard"
+              element={<CustomerPortalPage section="dashboard" />}
+            />
+            <Route
+              path="/customer/profile"
+              element={<AccountPage initialTab="profile" />}
+            />
+            <Route
+              path="/customer/requests"
+              element={<CustomerPortalPage section="requests" />}
+            />
+            <Route
+              path="/customer/requests/create"
+              element={<CustomerPortalPage section="create" />}
+            />
+            <Route
+              path="/customer/requests/:requestId"
+              element={<CustomerPortalPage section="detail" />}
+            />
+            <Route
+              path="/customer/requests/:requestId/edit"
+              element={<CustomerPortalPage section="create" />}
+            />
+            <Route
+              path="/customer/reviews"
+              element={<CustomerPortalPage section="reviews" />}
+            />
+            <Route
+              path="/customer/reviews/create"
+              element={<CustomerPortalPage section="reviews" />}
+            />
+            <Route
+              path="/customer/support"
+              element={<CustomerPortalPage section="support" />}
+            />
+            <Route
+              path="/customer/notifications"
+              element={<CustomerPortalPage section="support" />}
+            />
+
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+
+          {/* Part B: Supplier Panel (Dedicated Left-Sidebar & Top-Bar Layout) */}
+          <Route
+            path="/supplier/dashboard"
+            element={<SupplierPortalPage section="dashboard" />}
+          />
+          <Route
+            path="/supplier/profile"
+            element={<SupplierPortalPage section="profile" />}
+          />
+          <Route
+            path="/supplier/kyc"
+            element={<SupplierPortalPage section="kyc" />}
+          />
+          <Route
+            path="/supplier/listings"
+            element={<SupplierPortalPage section="listings" />}
+          />
+          <Route
+            path="/supplier/listings/create"
+            element={<SupplierPortalPage section="create-listing" />}
+          />
+          <Route
+            path="/supplier/listings/:listingId"
+            element={<SupplierPortalPage section="listings" />}
+          />
+          <Route
+            path="/supplier/listings/:listingId/edit"
+            element={<SupplierPortalPage section="create-listing" />}
+          />
+          <Route
+            path="/supplier/listings/:listingId/media"
+            element={<SupplierPortalPage section="listings" />}
+          />
+          <Route
+            path="/supplier/leads"
+            element={<SupplierPortalPage section="leads" />}
+          />
+          <Route
+            path="/supplier/leads/:leadId"
+            element={<SupplierPortalPage section="leads" />}
+          />
+          <Route
+            path="/supplier/subscription"
+            element={<SupplierPortalPage section="subscription" />}
+          />
+          <Route
+            path="/supplier/subscription/history"
+            element={<SupplierPortalPage section="subscription" />}
+          />
+          <Route
+            path="/supplier/payments"
+            element={<SupplierPortalPage section="payments" />}
+          />
+          <Route
+            path="/supplier/payments/checkout"
+            element={<SupplierPortalPage section="subscription" />}
+          />
+          <Route
+            path="/supplier/payments/:paymentId/invoice"
+            element={<SupplierPortalPage section="payments" />}
+          />
+          <Route
+            path="/supplier/reviews"
+            element={<SupplierPortalPage section="reviews" />}
+          />
+          <Route
+            path="/supplier/support"
+            element={<SupplierPortalPage section="support" />}
+          />
+          <Route
+            path="/supplier/notifications"
+            element={<SupplierPortalPage section="support" />}
+          />
+        </Routes>
+      </BrowserRouter>
+      </PackageProvider>
+    </AuthProvider>
   );
 }
