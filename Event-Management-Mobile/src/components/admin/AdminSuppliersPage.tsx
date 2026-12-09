@@ -69,7 +69,31 @@ export default function AdminSuppliersPage({
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [approvingId, setApprovingId] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
+
+  async function handleQuickApprove(supplier: Supplier) {
+    if (approvingId !== null) return;
+    setApprovingId(supplier.id);
+    setActionError("");
+    try {
+      await apiRequest<unknown>("admin/suppliers/approve/", {
+        method: "POST",
+        session: "admin",
+        body: { id: supplier.id },
+      });
+      setAttempt((value) => value + 1);
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Could not approve supplier.",
+      );
+    } finally {
+      setApprovingId(null);
+    }
+  }
 
   const effectiveWidth = availableWidth || windowWidth;
   const padding = getPagePadding(effectiveWidth);
@@ -78,7 +102,7 @@ export default function AdminSuppliersPage({
     Math.min(effectiveWidth, ADMIN_MAX_WIDTH) - padding * 2,
   );
   const isCompactMobile = innerWidth < 520;
-  const desktop = innerWidth >= 850;
+  const desktop = innerWidth >= 760;
   const numCols = !desktop && innerWidth >= 580 ? 2 : 1;
 
   const visibleResults = useMemo(() => {
@@ -160,24 +184,50 @@ export default function AdminSuppliersPage({
     );
   }
 
-  function renderViewButton(supplier: Supplier) {
+  function renderActions(supplier: Supplier) {
+    const upperStatus = supplier.approval_status.toUpperCase();
+    const canApprove =
+      upperStatus === "PENDING" || upperStatus === "PENDING_APPROVAL";
+
     return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`View ${supplier.business_name || supplier.email}`}
-        onPress={() => onSelectSupplier(supplier.id)}
-        style={({ pressed }) => [
-          styles.viewButton,
-          {
-            backgroundColor: pressed ? colors.border : colors.soft,
-            alignItems: "center",
-          },
-        ]}
-      >
-        <Text style={[styles.buttonText, { color: colors.primary }]}>
-          View →
-        </Text>
-      </Pressable>
+      <View style={styles.rowActions}>
+        {canApprove ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Approve ${supplier.business_name || supplier.email}`}
+            disabled={approvingId === supplier.id}
+            onPress={() => void handleQuickApprove(supplier)}
+            style={({ pressed }) => [
+              styles.approveButton,
+              {
+                backgroundColor: pressed ? "#0B532A" : "#0F6B36",
+                opacity: approvingId === supplier.id ? 0.65 : 1,
+              },
+            ]}
+          >
+            <Text style={[styles.buttonText, { color: "#FFFFFF" }]}>
+              {approvingId === supplier.id ? "Approving…" : "Approve"}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`View ${supplier.business_name || supplier.email}`}
+          onPress={() => onSelectSupplier(supplier.id)}
+          style={({ pressed }) => [
+            styles.viewButton,
+            {
+              backgroundColor: pressed ? colors.border : colors.soft,
+              alignItems: "center",
+            },
+          ]}
+        >
+          <Text style={[styles.buttonText, { color: colors.primary }]}>
+            View →
+          </Text>
+        </Pressable>
+      </View>
     );
   }
 
@@ -356,6 +406,14 @@ export default function AdminSuppliersPage({
               <ActivityIndicator color={colors.primary} />
             ) : null}
 
+            {actionError ? (
+              <View style={styles.feedback}>
+                <Text accessibilityRole="alert" style={{ color: colors.error }}>
+                  {actionError}
+                </Text>
+              </View>
+            ) : null}
+
             {error ? (
               <View style={styles.feedback}>
                 <Text accessibilityRole="alert" style={{ color: colors.error }}>
@@ -396,7 +454,7 @@ export default function AdminSuppliersPage({
                 <Text style={[styles.statusColumn, styles.columnLabel, { color: colors.muted }]}>
                   Status
                 </Text>
-                <Text style={[styles.actionColumn, styles.columnLabel, { color: colors.muted }]}>
+                <Text style={[styles.actionColumnHeader, styles.columnLabel, { color: colors.muted }]}>
                   Action
                 </Text>
               </View>
@@ -441,7 +499,7 @@ export default function AdminSuppliersPage({
               <View style={styles.statusColumn}>{renderStatus(item)}</View>
 
               <View style={styles.actionColumn}>
-                {renderViewButton(item)}
+                {renderActions(item)}
               </View>
             </View>
           ) : (
@@ -493,7 +551,7 @@ export default function AdminSuppliersPage({
                 ]}
               >
                 {renderStatus(item)}
-                {renderViewButton(item)}
+                {renderActions(item)}
               </View>
             </View>
           )
@@ -591,6 +649,7 @@ const styles = StyleSheet.create({
   },
   titleRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
@@ -716,7 +775,24 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   actionColumn: {
-    width: 76,
+    minWidth: 168,
+    alignItems: "flex-end",
+  },
+  actionColumnHeader: {
+    minWidth: 168,
+    textAlign: "right",
+  },
+  rowActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 8,
+  },
+  approveButton: {
+    minHeight: 40,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+    borderRadius: 8,
   },
   columnLabel: {
     fontSize: 12,
@@ -766,7 +842,7 @@ const styles = StyleSheet.create({
   },
   cardTwoCol: {
     flex: 1,
-    maxWidth: "49.2%",
+    maxWidth: "49%",
     minWidth: 0,
   },
   cardHeading: {

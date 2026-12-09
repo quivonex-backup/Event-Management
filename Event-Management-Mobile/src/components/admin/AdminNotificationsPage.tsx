@@ -4,9 +4,10 @@ import type { AdminResourceDefinition } from "../../types/admin";
 const definition: AdminResourceDefinition = {
   title: "Notifications",
   singularTitle: "Notification",
-  endpoint: "admin/notifications/",
+  endpoint: "admin/notifications/search/",
+  markReadEndpoint: "admin/notifications/mark-read/",
   description: "Review system alerts and notifications dispatched to customers and suppliers.",
-  method: "GET",
+  method: "POST",
   searchPlaceholder: "Filter notifications by title, recipient or message…",
   titlePaths: ["title", "subject", "notification_type", "type"],
   subtitlePaths: ["recipient_email", "user_email", "channel", "notification_type"],

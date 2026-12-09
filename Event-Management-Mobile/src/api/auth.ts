@@ -4,7 +4,7 @@ import {
   getTokens,
   saveTokens,
   type SessionType,
-} from "./tokenStorage";
+} from "./tokenStorage.web";
 
 export type AuthUser = {
   id: number;

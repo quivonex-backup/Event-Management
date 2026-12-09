@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   Linking,
   Pressable,
@@ -40,6 +40,7 @@ type Props = {
   statusPath?: string;
   currencyPaths?: string[];
   datePaths?: string[];
+  renderActions?: (record: AdminRecord, refresh: () => void) => ReactNode;
 };
 
 function isRecord(value: unknown): value is AdminRecord {
@@ -142,6 +143,7 @@ export default function AdminRecordDetailsPage({
   statusPath,
   currencyPaths = [],
   datePaths = [],
+  renderActions,
 }: Props) {
   const { colors } = useTheme();
   const { width: windowWidth } = useWindowDimensions();
@@ -270,14 +272,16 @@ export default function AdminRecordDetailsPage({
     : "";
 
   const statusVal = record
-    ? statusPath
-      ? pickFirstValue(record, [statusPath])
-      : pickFirstValue(record, [
+    ? pickFirstValue(
+        record,
+        [
+          ...(statusPath ? [statusPath] : []),
           "status",
           "approval_status",
           "payment_status",
           "is_active",
-        ])
+        ],
+      )
     : undefined;
 
   return (
@@ -414,6 +418,19 @@ export default function AdminRecordDetailsPage({
                   </View>
                 </View>
               </Reveal>
+
+              {renderActions ? (
+                <Reveal delay={40} reduced={reduced}>
+                  <View
+                    style={[
+                      styles.panel,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
+                    ]}
+                  >
+                    {renderActions(record, () => setAttempt((v) => v + 1))}
+                  </View>
+                </Reveal>
+              ) : null}
 
               {sections.primitives.length > 0 ? (
                 <Reveal delay={70} reduced={reduced}>
@@ -578,6 +595,7 @@ const styles = StyleSheet.create({
   toolbar: {
     flexDirection: "row",
     flexWrap: "wrap",
+    alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
   },
@@ -634,6 +652,7 @@ const styles = StyleSheet.create({
   },
   gridItemTwo: {
     width: "49%",
+    minWidth: 0,
   },
   field: {
     paddingVertical: 10,

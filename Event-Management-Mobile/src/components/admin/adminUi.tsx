@@ -292,6 +292,7 @@ export function statusPalette(
   if (
     [
       "PENDING",
+      "PENDING_APPROVAL",
       "OPEN",
       "IN_PROGRESS",
       "UNDER_REVIEW",

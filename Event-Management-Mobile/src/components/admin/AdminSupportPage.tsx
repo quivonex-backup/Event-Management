@@ -8,8 +8,8 @@ type Props = {
 const definition: AdminResourceDefinition = {
   title: "Support tickets",
   singularTitle: "Ticket",
-  endpoint: "admin/support/search/",
-  detailEndpoint: "admin/support/detail/",
+  endpoint: "admin/support/tickets/search/",
+  detailEndpoint: "admin/support/tickets/detail/",
   description: "Triage customer and supplier support inquiries, filter by ticket status, and open conversations.",
   searchPlaceholder: "Search tickets by subject, ticket number or requester…",
   titlePaths: ["subject", "title", "ticket_number", "category"],

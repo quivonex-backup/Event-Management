@@ -38,6 +38,8 @@ export type AdminResourceDefinition = {
   method?: "GET" | "POST";
   responseType?: "list" | "summary";
   detailEndpoint?: string;
+  approveEndpoint?: string;
+  markReadEndpoint?: string;
   searchPlaceholder?: string;
   emptyTitle?: string;
   emptyDescription?: string;

@@ -2,7 +2,7 @@ import { getApiUrl } from "./config";
 import {
   getAccessToken,
   type SessionType,
-} from "./tokenStorage";
+} from "./tokenStorage.web";
 
 export class ApiError extends Error {
   readonly status: number;

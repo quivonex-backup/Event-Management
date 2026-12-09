@@ -1545,7 +1545,7 @@ const styles = StyleSheet.create({
   },
   flex: { flex: 1, minWidth: 0 },
   start: { alignSelf: "flex-start" },
-  stack: { gap: GAP },
+  stack: { gap: GAP, width: "100%", minWidth: 0 },
   columns: { flexDirection: "row", alignItems: "stretch", gap: GAP },
   statGrid: { gap: GAP },
   statRow: { flexDirection: "row", alignItems: "stretch", gap: GAP },
@@ -1557,13 +1557,21 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 15, fontWeight: "700", lineHeight: 22 },
   caption: { fontSize: 12, lineHeight: 18 },
 
-  card: { gap: 12, padding: 16, borderWidth: 1, borderRadius: 12 },
+  card: {
+    gap: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderRadius: 12,
+    minWidth: 0,
+    maxWidth: "100%",
+  },
   cardHead: {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "flex-start",
     justifyContent: "space-between",
     gap: 8,
+    minWidth: 0,
   },
   stat: {
     gap: 4,
@@ -1584,10 +1592,19 @@ const styles = StyleSheet.create({
   controls: {
     flexDirection: "row",
     flexWrap: "wrap",
+    alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
+    width: "100%",
+    minWidth: 0,
   },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  chips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    flexShrink: 1,
+    maxWidth: "100%",
+  },
   chip: {
     minHeight: 32,
     justifyContent: "center",
@@ -1614,7 +1631,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
   },
   axisText: { fontSize: 10, lineHeight: 16 },
-  plot: { flex: 1, flexDirection: "row" },
+  plot: { flex: 1, minWidth: 0, flexDirection: "row" },
   gridLine: { position: "absolute", left: 0, right: 0, height: 1 },
   column: { flex: 1, alignItems: "center" },
   barArea: {
@@ -1632,7 +1649,7 @@ const styles = StyleSheet.create({
   },
   monthLabel: { marginTop: 8 },
 
-  areaCol: { flex: 1, gap: 4 },
+  areaCol: { flex: 1, minWidth: 0, gap: 4 },
   areaMonths: {
     flexDirection: "row",
     justifyContent: "space-between",

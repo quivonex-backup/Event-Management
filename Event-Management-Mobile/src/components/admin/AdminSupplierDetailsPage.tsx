@@ -19,6 +19,8 @@ import {
   pressFeedback,
   StatusBadge,
 } from "./adminUi";
+import AdminUserStatusActions from "./AdminUserStatusActions";
+import ApprovalModerationCard from "./ApprovalModerationCard";
 
 type SupplierDocument = {
   id: number;
@@ -417,6 +419,31 @@ export default function AdminSupplierDetailsPage({
                     label="Reviewed at"
                     value={formatDate(supplier.reviewed_at)}
                   />
+
+                  <ApprovalModerationCard
+                    resourceLabel="supplier"
+                    recordId={supplier.id}
+                    status={supplier.approval_status}
+                    approveEndpoint="admin/suppliers/approve/"
+                    rejectEndpoint="admin/suppliers/reject/"
+                    currentReason={supplier.status_reason}
+                    onUpdated={() => setAttempt((value) => value + 1)}
+                  />
+
+                  {supplier.user_id > 0 ? (
+                    <View
+                      style={[
+                        styles.about,
+                        { borderTopColor: colors.border },
+                      ]}
+                    >
+                      <AdminUserStatusActions
+                        userId={supplier.user_id}
+                        isActive={supplier.is_user_active}
+                        onUpdated={() => setAttempt((value) => value + 1)}
+                      />
+                    </View>
+                  ) : null}
                 </View>
               </View>
 
@@ -696,7 +723,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   actionColumn: {
-    width: 80,
+    minWidth: 96,
+    alignItems: "flex-end",
   },
   documentButton: {
     alignSelf: "flex-start",

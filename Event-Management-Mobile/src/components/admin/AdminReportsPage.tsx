@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Platform,
   Pressable,
   RefreshControl,
@@ -14,738 +15,1091 @@ import {
 
 import { apiRequest } from "../../api/client";
 import { useTheme } from "../../theme/ThemeProvider";
-import type { AdminRecord } from "../../types/admin";
-import {
-  ADMIN_MAX_WIDTH,
-  formatCurrency,
-  formatDateTime,
-  getPagePadding,
-  isLikelyCurrencyKey,
-  isLikelyDateKey,
-  pressFeedback,
-  readableLabel,
-  Reveal,
-  SkeletonBlock,
-  useReducedMotion,
-} from "./adminUi";
+import { ADMIN_MAX_WIDTH, getPagePadding } from "./adminUi";
 
-function isRecord(value: unknown): value is AdminRecord {
+type RecordData = Record<string, unknown>;
+
+type ReportKey =
+  | "revenue"
+  | "requests"
+  | "suppliers"
+  | "reviews"
+  | "support";
+
+type ReportState = Partial<Record<ReportKey, RecordData>>;
+
+const REPORTS: {
+  key: ReportKey;
+  title: string;
+  endpoint: string;
+}[] = [
+  {
+    key: "revenue",
+    title: "Revenue",
+    endpoint: "admin/reports/revenue/",
+  },
+  {
+    key: "requests",
+    title: "Event requests",
+    endpoint: "admin/reports/requests/",
+  },
+  {
+    key: "suppliers",
+    title: "Suppliers",
+    endpoint: "admin/reports/suppliers/",
+  },
+  {
+    key: "reviews",
+    title: "Reviews",
+    endpoint: "admin/reports/reviews/",
+  },
+  {
+    key: "support",
+    title: "Support",
+    endpoint: "admin/reports/support/",
+  },
+];
+
+const LABELS: Record<string, string> = {
+  total: "Total",
+  total_online: "Online revenue",
+  total_manual: "Manual revenue",
+  count: "Transactions",
+  rows: "Revenue by period",
+  by_plan: "Revenue by plan",
+  by_status: "Status breakdown",
+  by_city: "Requests by city",
+  by_event_type: "Requests by event type",
+  by_category: "Category breakdown",
+  by_role: "Tickets by user role",
+  by_month: "Monthly activity",
+  connected_requests: "Connected requests",
+  connection_rate_percent: "Connection rate",
+  avg_first_response_hours: "Average first response",
+  avg_first_reply_hours: "Average first reply",
+  avg_resolution_hours: "Average resolution time",
+  answer_rate_percent: "Answer rate",
+  not_delivered_percent: "Not delivered",
+  replied_percent: "Supplier reply rate",
+  results: "Supplier performance",
+  leads_received: "Received",
+  leads_answered: "Answered",
+  leads_won: "Accepted / quoted",
+  jobs_done: "Jobs done",
+  business_name: "Business",
+  average_rating: "Average rating",
+  highest_rated: "Highest rated suppliers",
+  lowest_rated: "Lowest rated suppliers",
+  not_delivered: "Not delivered",
+  open_by_admin: "Open tickets by admin",
+  previous_period: "Previous period",
+  stars: "Rating distribution",
+  city__name: "City",
+  event_type__name: "Event type",
+  category__name: "Service category",
+  high_priority_open: "High priority open",
+  unassigned_open: "Unassigned open",
+  resolved_or_closed: "Resolved / closed",
+};
+
+function isRecord(value: unknown): value is RecordData {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const palette = [
-  "#075563",
-  "#842350",
-  "#059669",
-  "#D97706",
-  "#4F46E5",
-  "#0284C7",
-];
+function label(key: string): string {
+  if (LABELS[key]) return LABELS[key];
 
-function formatMetricValue(key: string, value: unknown): string {
+  return key
+    .replace(/__/g, " ")
+    .replace(/_/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function money(value: unknown): string {
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) return "—";
+
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2,
+  }).format(number);
+}
+
+function formatValue(
+  key: string,
+  value: unknown,
+  section: string,
+): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (isLikelyCurrencyKey(key)) return formatCurrency(value);
-  if (isLikelyDateKey(key)) return formatDateTime(value);
+
+  const currency =
+    ["amount", "price", "total_online", "total_manual"].includes(key) ||
+    (section === "revenue" && ["total", "online", "manual"].includes(key));
+
+  if (currency) return money(value);
+
+  if (key.endsWith("_percent")) return `${value}%`;
+  if (key.endsWith("_hours")) return `${value} hrs`;
+
+  if (key === "average_rating") {
+    const number = Number(value);
+    return Number.isFinite(number) ? `${number.toFixed(1)} / 5` : "—";
+  }
+
+  if (key.endsWith("_at")) {
+    const date = new Date(String(value));
+
+    return Number.isNaN(date.getTime())
+      ? "—"
+      : date.toLocaleString("en-IN");
+  }
+
   if (typeof value === "number") return value.toLocaleString("en-IN");
   return String(value);
 }
 
-function buildCsvReport(report: AdminRecord): string {
-  const lines = ["Section,Metric,Value"];
-  const escape = (val: string) => `"${val.replace(/"/g, '""')}"`;
+function isDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
 
-  for (const [key, value] of Object.entries(report)) {
-    if (isRecord(value)) {
-      for (const [subKey, subVal] of Object.entries(value)) {
-        lines.push(
-          [
-            escape(readableLabel(key)),
-            escape(readableLabel(subKey)),
-            escape(formatMetricValue(subKey, subVal)),
-          ].join(","),
-        );
-      }
-    } else if (Array.isArray(value)) {
-      lines.push(
-        [
-          escape("Overview"),
-          escape(readableLabel(key)),
-          escape(`${value.length} items`),
-        ].join(","),
-      );
-    } else {
-      lines.push(
-        [
-          escape("Overview"),
-          escape(readableLabel(key)),
-          escape(formatMetricValue(key, value)),
-        ].join(","),
-      );
-    }
-  }
-
-  return lines.join("\n");
-}
-
-export default function AdminReportsPage() {
-  const { colors } = useTheme();
-  const { width: windowWidth } = useWindowDimensions();
-  const reduced = useReducedMotion();
-
-  const [availableWidth, setAvailableWidth] = useState(0);
-  const [report, setReport] = useState<AdminRecord | null>(null);
-  const [selectedSection, setSelectedSection] = useState("ALL");
-  const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState("");
-  const [exportMessage, setExportMessage] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  const [updatedAt, setUpdatedAt] = useState("");
-
-  const effectiveWidth = availableWidth || windowWidth;
-  const padding = getPagePadding(effectiveWidth);
-  const innerWidth = Math.max(
-    260,
-    Math.min(effectiveWidth, ADMIN_MAX_WIDTH),
-  );
-  const isDesktop = innerWidth >= 820;
-  const isTablet = innerWidth >= 560;
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadReports() {
-      setLoading(true);
-      setError("");
-
-      try {
-        const result = await apiRequest<unknown>("admin/reports/", {
-          method: "GET",
-          session: "admin",
-          signal: controller.signal,
-        });
-
-        if (!isRecord(result)) {
-          throw new Error("The reporting service returned an unexpected format.");
-        }
-
-        if (!controller.signal.aborted) {
-          setReport(result);
-          setUpdatedAt(
-            new Date().toLocaleTimeString("en-IN", {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          );
-        }
-      } catch (requestError) {
-        if (!controller.signal.aborted) {
-          setError(
-            requestError instanceof Error
-              ? requestError.message
-              : "Could not load reports.",
-          );
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
-    }
-
-    void loadReports();
-    return () => controller.abort();
-  }, [attempt]);
-
-  const parsed = useMemo(() => {
-    if (!report) {
-      return {
-        kpis: [] as [string, unknown][],
-        sections: [] as [string, AdminRecord][],
-        lists: [] as [string, unknown[]][],
-      };
-    }
-
-    const kpis: [string, unknown][] = [];
-    const sections: [string, AdminRecord][] = [];
-    const lists: [string, unknown[]][] = [];
-
-    for (const [key, value] of Object.entries(report)) {
-      if (Array.isArray(value)) {
-        lists.push([key, value]);
-      } else if (isRecord(value)) {
-        sections.push([key, value]);
-      } else {
-        kpis.push([key, value]);
-      }
-    }
-
-    return { kpis, sections, lists };
-  }, [report]);
-
-  const query = search.trim().toLowerCase();
-
-  const filteredKpis = parsed.kpis.filter(
-    ([key, value]) =>
-      !query ||
-      `${readableLabel(key)} ${String(value)}`.toLowerCase().includes(query),
-  );
-
-  const sectionNames = [
-    "ALL",
-    ...parsed.sections.map(([key]) => key),
-    ...parsed.lists.map(([key]) => key),
-  ];
-
-  const visibleSections = parsed.sections.filter(([key, obj]) => {
-    if (selectedSection !== "ALL" && selectedSection !== key) return false;
-    if (!query) return true;
-    if (readableLabel(key).toLowerCase().includes(query)) return true;
-    return Object.entries(obj).some(([k, v]) =>
-      `${readableLabel(k)} ${String(v)}`.toLowerCase().includes(query),
-    );
-  });
-
-  const visibleLists = parsed.lists.filter(([key]) => {
-    if (selectedSection !== "ALL" && selectedSection !== key) return false;
-    if (!query) return true;
-    return readableLabel(key).toLowerCase().includes(query);
-  });
-
-  async function handleExportCsv() {
-    if (!report) return;
-    setExportMessage("");
-
-    const csv = buildCsvReport(report);
-
-    try {
-      if (Platform.OS === "web" && typeof document !== "undefined") {
-        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `admin-report-${new Date().toISOString().slice(0, 10)}.csv`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
-        setExportMessage("CSV report downloaded.");
-        return;
-      }
-
-      await Share.share({
-        title: "Admin Report Summary",
-        message: csv,
-      });
-      setExportMessage("Report summary ready to share.");
-    } catch {
-      setExportMessage("Could not export the report right now.");
-    }
-  }
-
-  const cardColumns = isDesktop ? 4 : isTablet ? 2 : 1;
-
-  const kpiRows: [string, unknown][][] = [];
-  for (let i = 0; i < filteredKpis.length; i += cardColumns) {
-    kpiRows.push(filteredKpis.slice(i, i + cardColumns));
-  }
+  const date = new Date(`${value}T00:00:00Z`);
 
   return (
-    <View style={[styles.screen, { backgroundColor: colors.background }]}>
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          { paddingHorizontal: padding },
-        ]}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              setAttempt((v) => v + 1);
-            }}
-            tintColor={colors.primary}
-            colors={[colors.primary]}
-          />
-        }
-        keyboardShouldPersistTaps="handled"
-      >
-        <View
-          style={styles.page}
-          onLayout={(e) => setAvailableWidth(e.nativeEvent.layout.width)}
-        >
-          <View style={styles.headerRow}>
-            <View style={styles.headerCopy}>
-              <Text
-                accessibilityRole="header"
-                style={[styles.title, { color: colors.text }]}
-              >
-                Reports and exports
-              </Text>
-              <Text style={[styles.subtitle, { color: colors.muted }]}>
-                Live platform metrics, operational breakdowns, and CSV export
-                {updatedAt ? ` · Updated ${updatedAt}` : ""}.
-              </Text>
-            </View>
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value
+  );
+}
 
-            <View style={styles.headerActions}>
-              <Pressable
-                accessibilityRole="button"
-                disabled={!report || loading}
-                onPress={() => void handleExportCsv()}
-                style={(state) => [
-                  styles.primaryBtn,
-                  {
-                    backgroundColor: pressFeedback(state).active
-                      ? colors.primaryPressed
-                      : colors.primary,
-                    opacity: !report || loading ? 0.55 : 1,
-                  },
+function csvContent(reports: ReportState): string {
+  const rows: string[][] = [["Report", "Field", "Value"]];
+
+  function visit(value: unknown, report: string, path: string) {
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => {
+        visit(item, report, `${path}[${index + 1}]`);
+      });
+    } else if (isRecord(value)) {
+      Object.entries(value).forEach(([key, item]) => {
+        visit(item, report, path ? `${path}.${key}` : key);
+      });
+    } else {
+      rows.push([report, path, value == null ? "" : String(value)]);
+    }
+  }
+
+  Object.entries(reports).forEach(([key, value]) => {
+    visit(value, key, "");
+  });
+
+  return rows
+    .map((row) =>
+      row
+        .map((value) => {
+          const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+          return `"${safe.replace(/"/g, '""')}"`;
+        })
+        .join(","),
+    )
+    .join("\r\n");
+}
+
+function ReportBlock({
+  title,
+  data,
+  section,
+  desktop,
+}: {
+  title: string;
+  data: unknown;
+  section: string;
+  desktop: boolean;
+}) {
+  const { colors } = useTheme();
+
+  const textStyle = { color: colors.text };
+  const mutedStyle = { color: colors.muted };
+
+  if (Array.isArray(data)) {
+    if (data.length === 0) {
+      return (
+        <View style={styles.block}>
+          <Text style={[styles.sectionTitle, textStyle]}>{title}</Text>
+          <Text style={[styles.caption, mutedStyle]}>
+            No records for this period.
+          </Text>
+        </View>
+      );
+    }
+
+    const records = data.filter(isRecord);
+    const columns = Array.from(
+      new Set(
+        records.flatMap((record) =>
+          Object.entries(record)
+            .filter(([, value]) => value === null || typeof value !== "object")
+            .map(([key]) => key),
+        ),
+      ),
+    );
+
+    return (
+      <View style={styles.block}>
+        <Text style={[styles.sectionTitle, textStyle]}>
+          {title} · {data.length}
+        </Text>
+
+        {desktop && records.length === data.length ? (
+          <ScrollView horizontal>
+            <View style={{ minWidth: "100%" }}>
+              <View
+                style={[
+                  styles.tableRow,
+                  { backgroundColor: colors.soft },
                 ]}
               >
-                <Text style={[styles.btnText, { color: colors.onPrimary }]}>
-                  Export CSV ↗
-                </Text>
-              </Pressable>
+                {columns.map((key) => (
+                  <Text
+                    key={key}
+                    style={[
+                      styles.tableCell,
+                      styles.tableHeading,
+                      textStyle,
+                    ]}
+                  >
+                    {label(key)}
+                  </Text>
+                ))}
+              </View>
 
-              <Pressable
-                accessibilityRole="button"
-                disabled={loading}
-                onPress={() => setAttempt((v) => v + 1)}
-                style={(state) => [
-                  styles.secondaryBtn,
-                  {
-                    backgroundColor: pressFeedback(state).active
-                      ? colors.border
-                      : colors.surface,
-                    borderColor: colors.border,
-                    opacity: loading ? 0.6 : 1,
-                  },
-                ]}
-              >
-                <Text style={[styles.btnText, { color: colors.primary }]}>
-                  Refresh
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-
-          {exportMessage ? (
-            <View
-              style={[
-                styles.banner,
-                { backgroundColor: colors.soft, borderColor: colors.primary },
-              ]}
-            >
-              <Text style={{ color: colors.primary, fontSize: 13, fontWeight: "600" }}>
-                {exportMessage}
-              </Text>
-            </View>
-          ) : null}
-
-          <View
-            style={[
-              styles.filterBar,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <TextInput
-              accessibilityLabel="Filter report metrics"
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Filter metrics or sections…"
-              placeholderTextColor={colors.placeholder}
-              style={[
-                styles.searchInput,
-                {
-                  color: colors.text,
-                  backgroundColor: colors.background,
-                  borderColor: colors.inputBorder,
-                },
-              ]}
-            />
-
-            {sectionNames.length > 1 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipsRow}
-              >
-                {sectionNames.map((name) => {
-                  const selected = selectedSection === name;
-                  return (
-                    <Pressable
-                      key={name}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      onPress={() => setSelectedSection(name)}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: selected ? colors.primary : colors.soft,
-                          borderColor: selected ? colors.primary : colors.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          { color: selected ? colors.onPrimary : colors.text },
-                        ]}
-                      >
-                        {name === "ALL" ? "All sections" : readableLabel(name)}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            ) : null}
-          </View>
-
-          {loading && !report ? (
-            <View style={styles.skeletonWrap}>
-              <SkeletonBlock height={90} reduced={reduced} />
-              <SkeletonBlock height={160} reduced={reduced} />
-              <SkeletonBlock height={160} reduced={reduced} />
-            </View>
-          ) : error ? (
-            <View
-              style={[
-                styles.panel,
-                {
-                  backgroundColor: colors.errorBackground,
-                  borderColor: colors.errorBorder,
-                },
-              ]}
-            >
-              <Text accessibilityRole="alert" style={{ color: colors.error }}>
-                {error}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setAttempt((v) => v + 1)}
-                style={[styles.primaryBtn, { backgroundColor: colors.primary, alignSelf: "flex-start" }]}
-              >
-                <Text style={[styles.btnText, { color: colors.onPrimary }]}>
-                  Try again
-                </Text>
-              </Pressable>
-            </View>
-          ) : report ? (
-            <>
-              {filteredKpis.length > 0 && selectedSection === "ALL" ? (
-                <View style={styles.kpiGrid}>
-                  {kpiRows.map((row, rowIndex) => (
-                    <View key={rowIndex} style={styles.kpiRow}>
-                      {row.map(([key, value], colIndex) => {
-                        const idx = rowIndex * cardColumns + colIndex;
-                        const accent = palette[idx % palette.length];
-                        return (
-                          <Reveal
-                            key={key}
-                            delay={Math.min(idx * 40, 240)}
-                            reduced={reduced}
-                            style={styles.kpiCell}
-                          >
-                            <View
-                              style={[
-                                styles.kpiCard,
-                                {
-                                  flex: 1,
-                                  backgroundColor: colors.surface,
-                                  borderColor: colors.border,
-                                  borderTopColor: accent,
-                                },
-                              ]}
-                            >
-                              <Text style={[styles.kpiLabel, { color: colors.muted }]}>
-                                {readableLabel(key)}
-                              </Text>
-                              <Text
-                                numberOfLines={1}
-                                adjustsFontSizeToFit
-                                style={[styles.kpiValue, { color: accent }]}
-                              >
-                                {formatMetricValue(key, value)}
-                              </Text>
-                            </View>
-                          </Reveal>
-                        );
-                      })}
-                      {row.length < cardColumns
-                        ? Array.from({ length: cardColumns - row.length }).map(
-                            (_, spacerIdx) => (
-                              <View
-                                key={`spacer-${spacerIdx}`}
-                                style={styles.kpiCell}
-                              />
-                            ),
-                          )
-                        : null}
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-
-              {visibleSections.length > 0 ? (
-                <View style={isTablet ? styles.twoColGrid : styles.stack}>
-                  {visibleSections.map(([sectionKey, obj], idx) => {
-                    const entries = Object.entries(obj).filter(([k, v]) =>
-                      !query ||
-                      `${readableLabel(sectionKey)} ${readableLabel(k)} ${String(v)}`
-                        .toLowerCase()
-                        .includes(query),
-                    );
-                    const numericTotal = entries.reduce((sum, [, val]) => {
-                      const num = Number(val);
-                      return Number.isFinite(num) && num > 0 ? sum + num : sum;
-                    }, 0);
-
-                    return (
-                      <Reveal
-                        key={sectionKey}
-                        delay={Math.min(idx * 50, 200)}
-                        reduced={reduced}
-                        style={isTablet ? styles.twoColItem : undefined}
-                      >
-                        <View
-                          style={[
-                            styles.panel,
-                            {
-                              backgroundColor: colors.surface,
-                              borderColor: colors.border,
-                            },
-                          ]}
-                        >
-                          <Text
-                            accessibilityRole="header"
-                            style={[styles.sectionTitle, { color: colors.text }]}
-                          >
-                            {readableLabel(sectionKey)}
-                          </Text>
-
-                          {entries.map(([k, v], rowIdx) => {
-                            const num = Number(v);
-                            const isShareable =
-                              numericTotal > 0 &&
-                              Number.isFinite(num) &&
-                              num >= 0 &&
-                              !isLikelyCurrencyKey(k) &&
-                              !isLikelyDateKey(k);
-                            const pct = isShareable
-                              ? Math.min(100, Math.round((num / numericTotal) * 100))
-                              : 0;
-                            const barColor = palette[rowIdx % palette.length];
-
-                            return (
-                              <View key={k} style={styles.metricRow}>
-                                <View style={styles.metricRowHead}>
-                                  <Text style={[styles.metricKey, { color: colors.text }]}>
-                                    {readableLabel(k)}
-                                  </Text>
-                                  <Text style={[styles.metricVal, { color: colors.primary }]}>
-                                    {typeof v === "object" && v !== null
-                                      ? JSON.stringify(v)
-                                      : formatMetricValue(k, v)}
-                                  </Text>
-                                </View>
-
-                                {isShareable ? (
-                                  <View style={[styles.track, { backgroundColor: colors.soft }]}>
-                                    <View
-                                      style={[
-                                        styles.fill,
-                                        {
-                                          width: `${pct}%`,
-                                          backgroundColor: barColor,
-                                        },
-                                      ]}
-                                    />
-                                  </View>
-                                ) : null}
-                              </View>
-                            );
-                          })}
-                        </View>
-                      </Reveal>
-                    );
-                  })}
-                </View>
-              ) : null}
-
-              {visibleLists.map(([listKey, items]) => (
+              {records.map((record, index) => (
                 <View
-                  key={listKey}
+                  key={index}
                   style={[
-                    styles.panel,
-                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    styles.tableRow,
+                    styles.tableBody,
+                    { borderColor: colors.border },
                   ]}
                 >
-                  <Text
-                    accessibilityRole="header"
-                    style={[styles.sectionTitle, { color: colors.text }]}
-                  >
-                    {readableLabel(listKey)} ({items.length})
-                  </Text>
-
-                  {items.length === 0 ? (
-                    <Text style={{ color: colors.muted, fontSize: 13 }}>
-                      No entries recorded.
+                  {columns.map((key) => (
+                    <Text
+                      key={key}
+                      selectable
+                      style={[styles.tableCell, textStyle]}
+                    >
+                      {formatValue(key, record[key], section)}
                     </Text>
-                  ) : (
-                    items.map((item, idx) => (
-                      <View
-                        key={idx}
-                        style={[
-                          styles.listRow,
-                          {
-                            borderTopWidth: idx === 0 ? 0 : StyleSheet.hairlineWidth,
-                            borderTopColor: colors.border,
-                          },
-                        ]}
-                      >
-                        {isRecord(item) ? (
-                          Object.entries(item).map(([k, v]) => (
-                            <View key={k} style={styles.metricRowHead}>
-                              <Text style={{ color: colors.muted, fontSize: 12 }}>
-                                {readableLabel(k)}
-                              </Text>
-                              <Text style={{ color: colors.text, fontSize: 13, fontWeight: "600" }}>
-                                {formatMetricValue(k, v)}
-                              </Text>
-                            </View>
-                          ))
-                        ) : (
-                          <Text style={{ color: colors.text, fontSize: 13 }}>
-                            {String(item)}
-                          </Text>
-                        )}
-                      </View>
-                    ))
-                  )}
+                  ))}
                 </View>
               ))}
-            </>
-          ) : null}
+            </View>
+          </ScrollView>
+        ) : (
+          data.map((item, index) => (
+            <View
+              key={index}
+              style={[
+                styles.recordCard,
+                { borderColor: colors.border },
+              ]}
+            >
+              {isRecord(item) ? (
+                <ReportBlock
+                  title=""
+                  data={item}
+                  section={section}
+                  desktop={false}
+                />
+              ) : (
+                <Text style={[styles.bodyText, textStyle]}>
+                  {formatValue("", item, section)}
+                </Text>
+              )}
+            </View>
+          ))
+        )}
+
+        {desktop &&
+          records.map((record, index) => {
+            const nested = Object.fromEntries(
+              Object.entries(record).filter(
+                ([, value]) => value !== null && typeof value === "object",
+              ),
+            );
+
+            return Object.keys(nested).length ? (
+              <ReportBlock
+                key={`nested-${index}`}
+                title={`Record ${index + 1} details`}
+                data={nested}
+                section={section}
+                desktop={desktop}
+              />
+            ) : null;
+          })}
+      </View>
+    );
+  }
+
+  if (!isRecord(data)) {
+    return (
+      <View style={styles.metricRow}>
+        <Text style={[styles.metricLabel, mutedStyle]}>{title}</Text>
+        <Text selectable style={[styles.metricValue, textStyle]}>
+          {formatValue("", data, section)}
+        </Text>
+      </View>
+    );
+  }
+
+  const simple = Object.entries(data).filter(
+    ([, value]) => value === null || typeof value !== "object",
+  );
+  const nested = Object.entries(data).filter(
+    ([, value]) => value !== null && typeof value === "object",
+  );
+
+  return (
+    <View style={styles.block}>
+      {title ? (
+        <Text style={[styles.sectionTitle, textStyle]}>{title}</Text>
+      ) : null}
+
+      {simple.map(([key, value]) => (
+        <View
+          key={key}
+          style={[
+            styles.metricRow,
+            { borderBottomColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.metricLabel, mutedStyle]}>{label(key)}</Text>
+          <Text selectable style={[styles.metricValue, textStyle]}>
+            {formatValue(key, value, section)}
+          </Text>
         </View>
-      </ScrollView>
+      ))}
+
+      {nested.map(([key, value]) => (
+        <ReportBlock
+          key={key}
+          title={label(key)}
+          data={value}
+          section={section}
+          desktop={desktop}
+        />
+      ))}
+
+      {!simple.length && !nested.length ? (
+        <Text style={[styles.caption, mutedStyle]}>No data available.</Text>
+      ) : null}
     </View>
   );
 }
 
+export default function AdminReportsPage() {
+  const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+
+  const pending = useRef(false);
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  const [reports, setReports] = useState<ReportState>({});
+  const [errors, setErrors] = useState<Partial<Record<ReportKey, string>>>({});
+  const [active, setActive] = useState<ReportKey>("revenue");
+  const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [updatedAt, setUpdatedAt] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [dateError, setDateError] = useState("");
+  const [range, setRange] = useState({ from: "", to: "" });
+
+  const pageWidth = measuredWidth || width;
+  const desktop = pageWidth >= 780;
+  const compact = pageWidth < 520;
+  const summaryCols =
+    pageWidth >= 620 ? 4 : pageWidth >= 380 ? 2 : 1;
+  const summaryCardWidth =
+    measuredWidth > 0
+      ? Math.floor((measuredWidth - 10 * (summaryCols - 1)) / summaryCols)
+      : undefined;
+  const selected = REPORTS.find((item) => item.key === active)!;
+  const current = reports[active];
+
+  useEffect(() => {
+    const controller = new AbortController();
+    pending.current = true;
+    setLoading(true);
+    setNotice("");
+
+    async function loadReports() {
+      const results = await Promise.allSettled(
+        REPORTS.map(async (definition) => {
+          const response = await apiRequest<unknown>(definition.endpoint, {
+            method: "POST",
+            session: "admin",
+            signal: controller.signal,
+            body: {
+              ...(range.from ? { date_from: range.from } : {}),
+              ...(range.to ? { date_to: range.to } : {}),
+            },
+          });
+
+          if (!isRecord(response)) {
+            throw new Error("The report returned an unexpected format.");
+          }
+
+          return response;
+        }),
+      );
+
+      if (controller.signal.aborted) return;
+
+      const nextReports: ReportState = {};
+      const nextErrors: Partial<Record<ReportKey, string>> = {};
+
+      results.forEach((result, index) => {
+        const key = REPORTS[index].key;
+
+        if (result.status === "fulfilled") {
+          nextReports[key] = result.value;
+        } else {
+          nextErrors[key] =
+            result.reason instanceof Error
+              ? result.reason.message
+              : "Could not load this report.";
+        }
+      });
+
+      setReports(nextReports);
+      setErrors(nextErrors);
+      setUpdatedAt(
+        new Date().toLocaleTimeString("en-IN", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      );
+      pending.current = false;
+      setLoading(false);
+    }
+
+    void loadReports();
+
+    return () => controller.abort();
+  }, [range, attempt]);
+
+  function refresh() {
+    if (pending.current) return;
+    pending.current = true;
+    setAttempt((value) => value + 1);
+  }
+
+  function applyDates() {
+    if (pending.current) return;
+
+    const from = dateFrom.trim();
+    const to = dateTo.trim();
+
+    if ((from && !isDate(from)) || (to && !isDate(to))) {
+      setDateError("Enter valid dates using YYYY-MM-DD.");
+      return;
+    }
+
+    if (from && to && from > to) {
+      setDateError("The end date must be on or after the start date.");
+      return;
+    }
+
+    setDateError("");
+    setRange({ from, to });
+  }
+
+  async function exportReport() {
+    if (exporting || loading || !current) return;
+
+    setExporting(true);
+    setNotice("");
+
+    try {
+      const csv = csvContent({ [active]: current });
+
+      if (Platform.OS === "web" && typeof document !== "undefined") {
+        const url = URL.createObjectURL(
+          new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }),
+        );
+        const link = document.createElement("a");
+
+        try {
+          link.href = url;
+          link.download = `${active}-report.csv`;
+          document.body.appendChild(link);
+          link.click();
+        } finally {
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        setNotice("Report downloaded.");
+      } else {
+        const result = await Share.share({
+          title: `${selected.title} report`,
+          message: csv,
+        });
+
+        if (result.action === Share.sharedAction) {
+          setNotice("Report shared.");
+        }
+      }
+    } catch {
+      setNotice("Could not export the report. Please try again.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const reviewSummary = isRecord(reports.reviews?.summary)
+    ? reports.reviews.summary
+    : null;
+  const supportSummary = isRecord(reports.support?.summary)
+    ? reports.support.summary
+    : null;
+
+  const summary = [
+    {
+      key: "revenue" as const,
+      title: "Revenue",
+      value: reports.revenue ? money(reports.revenue.total) : "—",
+    },
+    {
+      key: "requests" as const,
+      title: "Event requests",
+      value: reports.requests
+        ? formatValue("total", reports.requests.total, "requests")
+        : "—",
+    },
+    {
+      key: "reviews" as const,
+      title: "Average rating",
+      value: reviewSummary
+        ? formatValue("average_rating", reviewSummary.average_rating, "reviews")
+        : "—",
+    },
+    {
+      key: "support" as const,
+      title: "Open tickets",
+      value: supportSummary
+        ? formatValue("open", supportSummary.open, "support")
+        : "—",
+    },
+  ];
+
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={[
+        styles.content,
+        { paddingHorizontal: getPagePadding(width) },
+      ]}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl
+          refreshing={loading}
+          onRefresh={refresh}
+          tintColor={colors.primary}
+          colors={[colors.primary]}
+        />
+      }
+    >
+      <View
+        style={styles.page}
+        onLayout={(event) => setMeasuredWidth(event.nativeEvent.layout.width)}
+      >
+        <View style={styles.header}>
+          <View style={styles.headerCopy}>
+            <Text
+              accessibilityRole="header"
+              style={[styles.title, { color: colors.text }]}
+            >
+              Reports
+            </Text>
+            <Text style={[styles.caption, { color: colors.muted }]}>
+              {loading
+                ? "Updating reports…"
+                : `Updated ${updatedAt}`}
+              {" · "}
+              {range.from || range.to
+                ? `${range.from || "Start"} to ${range.to || "Today"}`
+                : "All time"}
+            </Text>
+          </View>
+
+          <View style={styles.actions}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={loading}
+              onPress={refresh}
+              style={({ pressed }) => [
+                styles.button,
+                {
+                  borderColor: colors.border,
+                  backgroundColor: pressed ? colors.soft : colors.surface,
+                  opacity: loading ? 0.5 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.buttonText, { color: colors.primary }]}>
+                Refresh
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={loading || exporting || !current}
+              onPress={() => void exportReport()}
+              style={({ pressed }) => [
+                styles.button,
+                {
+                  backgroundColor: colors.primary,
+                  borderColor: colors.primary,
+                  opacity: pressed || loading || exporting || !current ? 0.6 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.buttonText, { color: colors.onPrimary }]}>
+                {exporting
+                  ? "Exporting…"
+                  : Platform.OS === "web"
+                    ? "Export CSV"
+                    : "Share report"}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.filterRow}>
+            {[
+              { title: "From", value: dateFrom, change: setDateFrom },
+              { title: "To", value: dateTo, change: setDateTo },
+            ].map((field) => (
+              <View
+                key={field.title}
+                style={[styles.dateField, compact && styles.fullWidth]}
+              >
+                <Text style={[styles.fieldLabel, { color: colors.muted }]}>
+                  {field.title}
+                </Text>
+                <TextInput
+                  accessibilityLabel={`${field.title} date, YYYY-MM-DD`}
+                  placeholder="YYYY-MM-DD"
+                  placeholderTextColor={colors.muted}
+                  value={field.value}
+                  onChangeText={(value) => {
+                    field.change(value);
+                    setDateError("");
+                  }}
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  maxLength={10}
+                  style={[
+                    styles.input,
+                    {
+                      color: colors.text,
+                      borderColor: colors.border,
+                      backgroundColor: colors.background,
+                    },
+                  ]}
+                />
+              </View>
+            ))}
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={loading}
+              onPress={applyDates}
+              style={[
+                styles.button,
+                {
+                  backgroundColor: colors.primary,
+                  borderColor: colors.primary,
+                  opacity: loading ? 0.5 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.buttonText, { color: colors.onPrimary }]}>
+                Apply
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={loading}
+              onPress={() => {
+                setDateFrom("");
+                setDateTo("");
+                setDateError("");
+                setRange({ from: "", to: "" });
+              }}
+              style={[
+                styles.button,
+                {
+                  borderColor: colors.border,
+                  opacity: loading ? 0.5 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.buttonText, { color: colors.primary }]}>
+                Clear
+              </Text>
+            </Pressable>
+          </View>
+
+          {dateError ? (
+            <Text accessibilityRole="alert" style={{ color: colors.error }}>
+              {dateError}
+            </Text>
+          ) : null}
+        </View>
+
+        <View style={styles.summaryGrid}>
+          {summary.map((item) => (
+            <Pressable
+              key={item.key}
+              accessibilityRole="button"
+              accessibilityLabel={`${item.title}: ${item.value}. Open report`}
+              onPress={() => setActive(item.key)}
+              style={({ pressed }) => [
+                styles.summaryCard,
+                {
+                  width:
+                    summaryCardWidth ??
+                    (summaryCols === 4
+                      ? "24%"
+                      : summaryCols === 2
+                        ? "48.8%"
+                        : "100%"),
+                  backgroundColor: pressed ? colors.soft : colors.surface,
+                  borderColor:
+                    active === item.key ? colors.primary : colors.border,
+                },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[styles.caption, { color: colors.muted }]}
+              >
+                {item.title}
+              </Text>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={[styles.summaryValue, { color: colors.primary }]}
+              >
+                {loading ? "…" : item.value}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={styles.tabs}>
+          {REPORTS.map((item) => (
+            <Pressable
+              key={item.key}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active === item.key }}
+              onPress={() => setActive(item.key)}
+              style={({ pressed }) => [
+                styles.tab,
+                {
+                  backgroundColor:
+                    active === item.key
+                      ? colors.primary
+                      : pressed
+                        ? colors.soft
+                        : colors.surface,
+                  borderColor:
+                    active === item.key ? colors.primary : colors.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.buttonText,
+                  {
+                    color:
+                      active === item.key ? colors.onPrimary : colors.text,
+                  },
+                ]}
+              >
+                {item.title}
+                {errors[item.key] ? " !" : ""}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {notice ? (
+          <Text
+            accessibilityRole="status"
+            style={[styles.caption, { color: colors.primary }]}
+          >
+            {notice}
+          </Text>
+        ) : null}
+
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.sectionHeader}>
+            <Text
+              accessibilityRole="header"
+              style={[styles.sectionTitle, { color: colors.text }]}
+            >
+              {selected.title} report
+            </Text>
+            {loading ? <ActivityIndicator color={colors.primary} /> : null}
+          </View>
+
+          {loading && !current ? (
+            <Text style={[styles.caption, { color: colors.muted }]}>
+              Loading report…
+            </Text>
+          ) : errors[active] ? (
+            <View style={styles.block}>
+              <Text accessibilityRole="alert" style={{ color: colors.error }}>
+                {errors[active]}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={refresh}
+                style={[
+                  styles.button,
+                  {
+                    alignSelf: "flex-start",
+                    backgroundColor: colors.soft,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.buttonText, { color: colors.primary }]}>
+                  Retry
+                </Text>
+              </Pressable>
+            </View>
+          ) : current ? (
+            <ReportBlock
+              title=""
+              data={current}
+              section={active}
+              desktop={desktop}
+            />
+          ) : (
+            <Text style={[styles.caption, { color: colors.muted }]}>
+              No report available.
+            </Text>
+          )}
+        </View>
+      </View>
+    </ScrollView>
+  );
+}
+
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  content: { paddingTop: 14, paddingBottom: 32 },
+  content: {
+    paddingTop: 16,
+    paddingBottom: 36,
+  },
   page: {
     width: "100%",
     maxWidth: ADMIN_MAX_WIDTH,
     alignSelf: "center",
     gap: 14,
   },
-  headerRow: {
+  header: {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
   },
-  headerCopy: { flex: 1, minWidth: 220, gap: 3 },
-  title: { fontSize: 22, fontWeight: "700" },
-  subtitle: { fontSize: 13, lineHeight: 19 },
-  headerActions: { flexDirection: "row", gap: 8 },
-  primaryBtn: {
-    minHeight: 42,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-    borderRadius: 10,
-  },
-  secondaryBtn: {
-    minHeight: 42,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderRadius: 10,
-  },
-  btnText: { fontSize: 13, fontWeight: "600" },
-  banner: {
-    padding: 12,
-    borderWidth: 1,
-    borderRadius: 10,
-  },
-  filterBar: {
-    padding: 12,
-    borderWidth: 1,
-    borderRadius: 14,
-    gap: 10,
-  },
-  searchInput: {
-    minHeight: 42,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderRadius: 9,
-    fontSize: 14,
-  },
-  chipsRow: { gap: 8 },
-  chip: {
-    minHeight: 34,
-    justifyContent: "center",
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderRadius: 999,
-  },
-  chipText: { fontSize: 12, fontWeight: "600" },
-  skeletonWrap: { gap: 12 },
-  kpiGrid: {
-    gap: 12,
-  },
-  kpiRow: {
-    flexDirection: "row",
-    alignItems: "stretch",
-    gap: 12,
-  },
-  kpiCell: {
-    flex: 1,
+  headerCopy: {
+    flexGrow: 1,
+    flexShrink: 1,
     minWidth: 0,
+    gap: 4,
   },
-  kpiCard: {
-    padding: 16,
-    borderWidth: 1,
-    borderTopWidth: 4,
-    borderRadius: 12,
-    gap: 6,
+  title: {
+    fontSize: 21,
+    fontWeight: "700",
   },
-  kpiLabel: { fontSize: 12, fontWeight: "600" },
-  kpiValue: { fontSize: 22, fontWeight: "700" },
-  stack: { gap: 12 },
-  twoColGrid: {
+  caption: {
+    fontSize: 12,
+    lineHeight: 19,
+  },
+  actions: {
     flexDirection: "row",
     flexWrap: "wrap",
-    justifyContent: "space-between",
-    rowGap: 12,
+    gap: 8,
   },
-  twoColItem: {
-    width: "49%",
+  button: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  buttonText: {
+    fontSize: 13,
+    fontWeight: "600",
+    textAlign: "center",
   },
   panel: {
     padding: 16,
     borderWidth: 1,
-    borderRadius: 14,
-    gap: 12,
+    borderRadius: 12,
+    gap: 14,
+    minWidth: 0,
   },
-  sectionTitle: { fontSize: 15, fontWeight: "700" },
-  metricRow: { gap: 6 },
-  metricRowHead: {
+  filterRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
+    flexWrap: "wrap",
+    alignItems: "flex-end",
     gap: 10,
   },
-  metricKey: { fontSize: 13, flex: 1 },
-  metricVal: { fontSize: 13, fontWeight: "700" },
-  track: { height: 6, borderRadius: 3, overflow: "hidden" },
-  fill: { height: 6, borderRadius: 3 },
-  listRow: { paddingTop: 10, gap: 6 },
+  dateField: {
+    flexGrow: 1,
+    flexBasis: 160,
+    minWidth: 0,
+    gap: 5,
+  },
+  fullWidth: {
+    flexBasis: "100%",
+  },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  input: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderRadius: 8,
+    fontSize: 13,
+  },
+  summaryGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-start",
+    gap: 10,
+  },
+  summaryCard: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderRadius: 10,
+    gap: 3,
+    minWidth: 0,
+    minHeight: 64,
+    justifyContent: "center",
+  },
+  summaryValue: {
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: "700",
+    flexShrink: 1,
+  },
+  tabs: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  tab: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderRadius: 9,
+    justifyContent: "center",
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  sectionTitle: {
+    fontSize: 14,
+    lineHeight: 21,
+    fontWeight: "700",
+    flexShrink: 1,
+  },
+  block: {
+    gap: 10,
+    minWidth: 0,
+  },
+  metricRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    columnGap: 14,
+    rowGap: 4,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  metricLabel: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 130,
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  metricValue: {
+    flexShrink: 1,
+    fontSize: 13,
+    lineHeight: 20,
+    fontWeight: "600",
+  },
+  recordCard: {
+    padding: 12,
+    borderWidth: 1,
+    borderRadius: 9,
+  },
+  bodyText: {
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  tableRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    paddingHorizontal: 8,
+  },
+  tableBody: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  tableCell: {
+    width: 156,
+    paddingHorizontal: 10,
+    paddingVertical: 12,
+    fontSize: 12,
+    lineHeight: 19,
+  },
+  tableHeading: {
+    fontWeight: "700",
+  },
 });

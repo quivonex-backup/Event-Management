@@ -4,7 +4,7 @@ import type { AdminResourceDefinition } from "../../types/admin";
 const definition: AdminResourceDefinition = {
   title: "Subscription plans",
   singularTitle: "Plan",
-  endpoint: "admin/subscription-plans/",
+  endpoint: "admin/subscriptions/plans/",
   description: "Browse and filter available supplier membership tiers, pricing, and durations.",
   method: "GET",
   searchPlaceholder: "Filter plans by name, billing cycle or feature…",

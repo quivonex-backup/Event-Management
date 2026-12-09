@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -62,7 +62,7 @@ const MAX_PAGE_WIDTH = ADMIN_MAX_WIDTH;
 const CARD_GAP = 10;
 
 /** Content width (not window width) at or above which the table is shown. */
-const TABLE_MIN_WIDTH = 1000;
+const TABLE_MIN_WIDTH = 760;
 
 /** Above this text scale the table is replaced by cards. */
 const TABLE_MAX_FONT_SCALE = 1.3;
@@ -82,14 +82,14 @@ const statuses: { value: Status; label: string }[] = [
 
 /* Table columns. Widths are the minimum; the table stretches on wide screens. */
 const COLUMNS = {
-  index: { label: "#", width: 44 },
-  name: { label: "Name", width: 180 },
-  email: { label: "Email", width: 220 },
-  phone: { label: "Phone", width: 120 },
-  role: { label: "Role", width: 96 },
-  status: { label: "Status", width: 96 },
-  verified: { label: "Email status", width: 110 },
-  action: { label: "Action", width: 120 },
+  index: { label: "#", width: 40 },
+  name: { label: "Name", width: 160 },
+  email: { label: "Email", width: 195 },
+  phone: { label: "Phone", width: 112 },
+  role: { label: "Role", width: 86 },
+  status: { label: "Status", width: 84 },
+  verified: { label: "Email status", width: 100 },
+  action: { label: "Action", width: 108 },
 } as const;
 
 type ColumnKey = keyof typeof COLUMNS;
@@ -217,7 +217,7 @@ export default function AdminUsersPage({ onSelectUser }: Props) {
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
 
-  const pageScroll = useRef<ScrollView>(null);
+  const pageScroll = useRef<ComponentRef<typeof ScrollView> | null>(null);
 
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<{

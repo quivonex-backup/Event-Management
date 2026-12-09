@@ -231,11 +231,57 @@ function getTimestamp(record: AdminRecord): number {
   return Number.isNaN(ts) ? 0 : ts;
 }
 
+function resolveStatusValue(
+  record: AdminRecord,
+  definition: AdminResourceDefinition,
+): unknown {
+  const statusColPaths =
+    definition.columns?.find(
+      (col) => col.key === "status" || col.format === "badge",
+    )?.paths ?? [];
+
+  return pickFirstValue(
+    record,
+    Array.from(
+      new Set([
+        ...(definition.statusPath ? [definition.statusPath] : []),
+        ...statusColPaths,
+        "approval_status",
+        "status",
+        "payment_status",
+        "is_active",
+        "is_read",
+      ]),
+    ),
+  );
+}
+
+function isPendingApproval(value: unknown): boolean {
+  const upper = String(value ?? "").trim().toUpperCase();
+  return upper === "PENDING" || upper === "PENDING_APPROVAL";
+}
+
+function canQuickApproveRecord(
+  record: AdminRecord,
+  definition: AdminResourceDefinition,
+): boolean {
+  if (!definition.approveEndpoint) return false;
+  const primary = resolveStatusValue(record, definition);
+  const statusUpper = String(record.status ?? "").trim().toUpperCase();
+  const approvalUpper = String(record.approval_status ?? "").trim().toUpperCase();
+  if (statusUpper === "APPROVED" || approvalUpper === "APPROVED") return false;
+  return isPendingApproval(primary);
+}
+
 function RecordCard({
   record,
   index,
   definition,
   onSelect,
+  onQuickApprove,
+  approvingId,
+  onMarkRead,
+  markingReadId,
   twoColumns,
   reduced,
 }: {
@@ -243,6 +289,10 @@ function RecordCard({
   index: number;
   definition: AdminResourceDefinition;
   onSelect?: (id: number) => void;
+  onQuickApprove?: (id: number) => void;
+  approvingId?: number | null;
+  onMarkRead?: (id: number) => void;
+  markingReadId?: number | null;
   twoColumns: boolean;
   reduced: boolean;
 }) {
@@ -253,15 +303,7 @@ function RecordCard({
   const title = getRecordTitle(record, index, definition);
   const subtitle = getRecordSubtitle(record, definition, title);
 
-  const statusVal = definition.statusPath
-    ? extractByPath(record, definition.statusPath)
-    : pickFirstValue(record, [
-        "status",
-        "approval_status",
-        "payment_status",
-        "is_active",
-        "is_read",
-      ]);
+  const statusVal = resolveStatusValue(record, definition);
 
   const badgePills = (definition.badgePaths ?? [])
     .map((path) => ({
@@ -394,6 +436,53 @@ function RecordCard({
               </Pressable>
             ) : null}
 
+            {onQuickApprove && id !== null && canQuickApproveRecord(record, definition) ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Approve ${title}`}
+                disabled={approvingId === id}
+                onPress={(e) => {
+                  e?.stopPropagation?.();
+                  onQuickApprove(id);
+                }}
+                style={(state) => [
+                  styles.smallBtn,
+                  {
+                    backgroundColor: pressFeedback(state).active
+                      ? "#0B532A"
+                      : "#0F6B36",
+                    opacity: approvingId === id ? 0.65 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.smallBtnText, { color: "#FFFFFF" }]}>
+                  {approvingId === id ? "Approving…" : "Approve"}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {onMarkRead && id !== null && record.is_read === false ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Mark ${title} as read`}
+                disabled={markingReadId === id}
+                onPress={() => onMarkRead(id)}
+                style={(state) => [
+                  styles.smallBtn,
+                  {
+                    backgroundColor: pressFeedback(state).active
+                      ? colors.border
+                      : colors.soft,
+                    opacity: markingReadId === id ? 0.65 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.smallBtnText, { color: colors.primary }]}>
+                  {markingReadId === id ? "Saving…" : "Mark read"}
+                </Text>
+              </Pressable>
+            ) : null}
+
             {canInspect && id !== null && onSelect ? (
               <Pressable
                 accessibilityRole="button"
@@ -485,7 +574,71 @@ export default function AdminDataPage({ definition, onSelectRecord }: Props) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [approvingId, setApprovingId] = useState<number | null>(null);
+  const [markingReadId, setMarkingReadId] = useState<number | null>(null);
+  const [markingAllRead, setMarkingAllRead] = useState(false);
   const [attempt, setAttempt] = useState(0);
+
+  async function handleQuickApprove(recordId: number) {
+    if (!definition.approveEndpoint || approvingId !== null) return;
+    setApprovingId(recordId);
+    setActionError("");
+    try {
+      await apiRequest<unknown>(definition.approveEndpoint, {
+        method: "POST",
+        session: "admin",
+        body: { id: recordId },
+      });
+      setAttempt((v) => v + 1);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not approve record.",
+      );
+    } finally {
+      setApprovingId(null);
+    }
+  }
+
+  async function handleMarkRead(recordId: number) {
+    if (!definition.markReadEndpoint || markingReadId !== null) return;
+    setMarkingReadId(recordId);
+    setActionError("");
+    try {
+      await apiRequest<unknown>(definition.markReadEndpoint, {
+        method: "POST",
+        session: "admin",
+        body: { ids: [recordId] },
+      });
+      setAttempt((v) => v + 1);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not mark notification as read.",
+      );
+    } finally {
+      setMarkingReadId(null);
+    }
+  }
+
+  async function handleMarkAllRead() {
+    if (!definition.markReadEndpoint || markingAllRead) return;
+    setMarkingAllRead(true);
+    setActionError("");
+    try {
+      await apiRequest<unknown>(definition.markReadEndpoint, {
+        method: "POST",
+        session: "admin",
+        body: { all: true },
+      });
+      setAttempt((v) => v + 1);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not mark all notifications as read.",
+      );
+    } finally {
+      setMarkingAllRead(false);
+    }
+  }
 
   const effectiveWidth = availableWidth || windowWidth;
   const padding = getPagePadding(effectiveWidth);
@@ -495,7 +648,7 @@ export default function AdminDataPage({ definition, onSelectRecord }: Props) {
   );
   const isCompactMobile = innerWidth < 520;
   const isGet = definition.method === "GET";
-  const isDesktop = innerWidth >= 900 && Boolean(definition.columns?.length);
+  const isDesktop = innerWidth >= 760 && Boolean(definition.columns?.length);
   const numGridColumns = innerWidth >= 600 && !isDesktop ? 2 : 1;
 
   useEffect(() => {
@@ -576,8 +729,18 @@ export default function AdminDataPage({ definition, onSelectRecord }: Props) {
     }
 
     const seen = new Map<string, string>();
+    const filterPaths = Array.from(
+      new Set([
+        filterPath,
+        ...(definition.statusPath ? [definition.statusPath] : []),
+        "status",
+        "approval_status",
+      ]),
+    );
     for (const row of records) {
-      const raw = extractByPath(row, filterPath);
+      const raw = definition.filterPath
+        ? pickFirstValue(row, filterPaths)
+        : extractByPath(row, filterPath);
       if (raw === undefined || raw === null || raw === "") continue;
       if (typeof raw === "boolean") {
         seen.set(String(raw), raw ? "Active" : "Inactive");
@@ -606,8 +769,18 @@ export default function AdminDataPage({ definition, onSelectRecord }: Props) {
     }
 
     if (activeFilter !== "ALL") {
+      const filterPaths = Array.from(
+        new Set([
+          filterPath,
+          ...(definition.statusPath ? [definition.statusPath] : []),
+          "status",
+          "approval_status",
+        ]),
+      );
       list = list.filter((row) => {
-        const raw = extractByPath(row, filterPath);
+        const raw = definition.filterPath
+          ? pickFirstValue(row, filterPaths)
+          : extractByPath(row, filterPath);
         if (raw === undefined || raw === null) return false;
         if (typeof raw === "boolean") {
           return String(raw) === activeFilter;
@@ -661,21 +834,46 @@ export default function AdminDataPage({ definition, onSelectRecord }: Props) {
           </Text>
         </View>
 
-        <View style={[styles.countBox, { backgroundColor: colors.primary }]}>
-          <Text style={[styles.countValue, { color: colors.onPrimary }]}>
-            {loading || error
-              ? "—"
-              : isGet || activeFilter !== "ALL"
-                ? displayedRecords.length
-                : (count ?? displayedRecords.length)}
-          </Text>
-          <Text style={[styles.countLabel, { color: colors.onPrimary }]}>
-            {loading
-              ? "Loading"
-              : appliedSearch || activeFilter !== "ALL"
-                ? "Matches"
-                : "Total"}
-          </Text>
+        <View style={styles.headerActions}>
+          {definition.markReadEndpoint ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={markingAllRead || loading || records.length === 0}
+              onPress={() => void handleMarkAllRead()}
+              style={(state) => [
+                styles.secondaryBtn,
+                {
+                  backgroundColor: pressFeedback(state).active
+                    ? colors.border
+                    : colors.surface,
+                  borderColor: colors.border,
+                  opacity:
+                    markingAllRead || loading || records.length === 0 ? 0.5 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.btnText, { color: colors.primary }]}>
+                {markingAllRead ? "Marking…" : "Mark all read"}
+              </Text>
+            </Pressable>
+          ) : null}
+
+          <View style={[styles.countBox, { backgroundColor: colors.primary }]}>
+            <Text style={[styles.countValue, { color: colors.onPrimary }]}>
+              {loading || error
+                ? "—"
+                : isGet || activeFilter !== "ALL"
+                  ? displayedRecords.length
+                  : (count ?? displayedRecords.length)}
+            </Text>
+            <Text style={[styles.countLabel, { color: colors.onPrimary }]}>
+              {loading
+                ? "Loading"
+                : appliedSearch || activeFilter !== "ALL"
+                  ? "Matches"
+                  : "Total"}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -870,6 +1068,22 @@ export default function AdminDataPage({ definition, onSelectRecord }: Props) {
         </View>
       </View>
 
+      {actionError ? (
+        <View
+          style={[
+            styles.feedbackCard,
+            {
+              backgroundColor: colors.errorBackground,
+              borderColor: colors.errorBorder,
+            },
+          ]}
+        >
+          <Text accessibilityRole="alert" style={{ color: colors.error, fontSize: 13 }}>
+            {actionError}
+          </Text>
+        </View>
+      ) : null}
+
       {error ? (
         <View
           style={[
@@ -926,8 +1140,20 @@ export default function AdminDataPage({ definition, onSelectRecord }: Props) {
               {col.label}
             </Text>
           ))}
-          {onSelectRecord ? (
-            <Text style={[styles.tableHeaderText, { color: colors.muted, width: 100, textAlign: "right" }]}>
+          {onSelectRecord || definition.approveEndpoint || definition.markReadEndpoint ? (
+            <Text
+              style={[
+                styles.tableHeaderText,
+                {
+                  color: colors.muted,
+                  minWidth:
+                    definition.approveEndpoint || definition.markReadEndpoint
+                      ? 184
+                      : 108,
+                  textAlign: "right",
+                },
+              ]}
+            >
               Action
             </Text>
           ) : null}
@@ -994,12 +1220,77 @@ export default function AdminDataPage({ definition, onSelectRecord }: Props) {
                   </View>
                 ))}
 
-                {onSelectRecord ? (
-                  <View style={styles.tableActionCol}>
-                    {id !== null ? (
+                {onSelectRecord || definition.approveEndpoint || definition.markReadEndpoint ? (
+                  <View
+                    style={[
+                      styles.tableActionCol,
+                      {
+                        minWidth:
+                          definition.approveEndpoint || definition.markReadEndpoint
+                            ? 184
+                            : 108,
+                      },
+                    ]}
+                  >
+                    {definition.approveEndpoint &&
+                    id !== null &&
+                    canQuickApproveRecord(item, definition) ? (
                       <Pressable
                         accessibilityRole="button"
-                        onPress={() => onSelectRecord(id)}
+                        disabled={approvingId === id}
+                        onPress={(e) => {
+                          e?.stopPropagation?.();
+                          void handleQuickApprove(id);
+                        }}
+                        style={(state) => [
+                          styles.smallBtn,
+                          {
+                            backgroundColor: pressFeedback(state).active
+                              ? "#0B532A"
+                              : "#0F6B36",
+                            opacity: approvingId === id ? 0.65 : 1,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.smallBtnText, { color: "#FFFFFF" }]}>
+                          {approvingId === id ? "Approving…" : "Approve"}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+
+                    {definition.markReadEndpoint &&
+                    id !== null &&
+                    item.is_read === false ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={markingReadId === id}
+                        onPress={(e) => {
+                          e?.stopPropagation?.();
+                          void handleMarkRead(id);
+                        }}
+                        style={(state) => [
+                          styles.smallBtn,
+                          {
+                            backgroundColor: pressFeedback(state).active
+                              ? colors.border
+                              : colors.soft,
+                            opacity: markingReadId === id ? 0.65 : 1,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.smallBtnText, { color: colors.primary }]}>
+                          {markingReadId === id ? "Saving…" : "Mark read"}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+
+                    {onSelectRecord && id !== null ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={(e) => {
+                          e?.stopPropagation?.();
+                          onSelectRecord(id);
+                        }}
                         style={(state) => [
                           styles.smallBtn,
                           {
@@ -1020,9 +1311,9 @@ export default function AdminDataPage({ definition, onSelectRecord }: Props) {
                           View →
                         </Text>
                       </Pressable>
-                    ) : (
+                    ) : id === null ? (
                       <Text style={{ color: colors.muted }}>—</Text>
-                    )}
+                    ) : null}
                   </View>
                 ) : null}
               </Pressable>
@@ -1035,6 +1326,18 @@ export default function AdminDataPage({ definition, onSelectRecord }: Props) {
               index={index}
               definition={definition}
               onSelect={onSelectRecord}
+              onQuickApprove={
+                definition.approveEndpoint
+                  ? (recordId) => void handleQuickApprove(recordId)
+                  : undefined
+              }
+              approvingId={approvingId}
+              onMarkRead={
+                definition.markReadEndpoint
+                  ? (recordId) => void handleMarkRead(recordId)
+                  : undefined
+              }
+              markingReadId={markingReadId}
               twoColumns={numGridColumns === 2}
               reduced={reduced}
             />
@@ -1150,13 +1453,20 @@ const styles = StyleSheet.create({
   },
   titleBlock: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
   },
   titleCopy: {
     flex: 1,
+    minWidth: 200,
     gap: 3,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   title: {
     fontSize: 22,
@@ -1301,7 +1611,7 @@ const styles = StyleSheet.create({
   },
   gridCellTwo: {
     flex: 1,
-    maxWidth: "49.2%",
+    maxWidth: "49%",
     minWidth: 0,
   },
   tableHeader: {
@@ -1329,8 +1639,11 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   tableActionCol: {
-    width: 100,
-    alignItems: "flex-end",
+    minWidth: 108,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 8,
   },
   cellText: {
     fontSize: 13,
@@ -1395,6 +1708,7 @@ const styles = StyleSheet.create({
   },
   fieldCell: {
     width: "48%",
+    minWidth: 0,
     gap: 2,
   },
   fieldKey: {
