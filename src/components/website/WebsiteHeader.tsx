@@ -415,23 +415,45 @@ export function WebsiteHeader() {
         }
 
         @media (max-width: 64rem) {
-          .ek-header-inner { flex-wrap: wrap; }
-          .ek-brand { flex: 1; min-width: 0; }
-          .ek-header .ek-menu-button { display: inline-flex; }
+          .ek-header-inner { flex-wrap: wrap; gap: 0.65rem; padding-block: 0.65rem; }
+          .ek-brand { flex: 1; min-width: 0; gap: 0.5rem; }
+          .ek-brand-emblem { width: 42px; height: 32px; }
+          .ek-wordmark { font-size: 1rem; }
+          .ek-brand-tag { display: none; }
+          .ek-header .ek-menu-button { display: inline-flex; min-height: 2.5rem; }
           .ek-navigation {
             display: none;
             width: 100%;
             flex-direction: column;
             align-items: stretch;
-            gap: 0.75rem;
-            padding-block: 0.8rem;
+            gap: 0.85rem;
+            padding-block: 0.85rem;
             border-top: 1px solid var(--border);
           }
           .ek-navigation[data-open="true"] { display: flex; }
-          .ek-nav-links-group { display: grid; border-radius: var(--radius); }
-          .ek-nav-link { border-radius: 10px; }
-          .ek-nav-utilities { flex-wrap: wrap; justify-content: flex-start; }
-          .ek-popover { position: static; width: 100%; box-shadow: none; }
+          .ek-nav-links-group {
+            display: grid;
+            gap: 0.25rem;
+            margin-inline: 0;
+            width: 100%;
+          }
+          .ek-nav-link {
+            border-bottom: 0;
+            border-radius: 10px;
+            padding: 0.65rem 0.75rem;
+            background: var(--page);
+          }
+          .ek-nav-link[aria-current="page"] {
+            background: var(--soft-gold);
+            border-bottom: 0;
+          }
+          .ek-nav-utilities {
+            flex-wrap: wrap;
+            justify-content: flex-start;
+            gap: 0.55rem;
+            width: 100%;
+          }
+          .ek-popover { position: static; width: 100%; box-shadow: none; margin-top: 0.35rem; }
         }
       `}</style>
 

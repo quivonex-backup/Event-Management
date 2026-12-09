@@ -1,10 +1,4 @@
-export type ThemeName =
-  | "signature"
-  | "ocean"
-  | "indigo"
-  | "emerald"
-  | "berry"
-  | "plum";
+export type ThemeName = "signature" | "ocean" | "plum" | "emerald";
 
 export type ThemeColors = {
   primary: string;
@@ -42,115 +36,77 @@ const sharedColors = {
 export const themes: Record<ThemeName, ThemeDefinition> = {
   signature: {
     name: "signature",
-    label: "Seafoam & Coral",
-    subtitle: "Mint & Sunset Coral",
+    label: "Teal & Berry",
+    subtitle: "Default brand theme",
     colors: {
       ...sharedColors,
-      primary: "#0D9488",
-      primaryPressed: "#0F766E",
-      accent: "#F43F5E",
-      background: "#FBF9F6",
-      text: "#0F172A",
-      muted: "#475569",
-      border: "#E2E8F0",
-      inputBorder: "#94A3B8",
-      placeholder: "#64748B",
-      soft: "#CCFBF1",
+      primary: "#0D7A6F",
+      primaryPressed: "#095C53",
+      accent: "#BE185D",
+      background: "#FAF9F7",
+      text: "#0F2623",
+      muted: "#48625E",
+      border: "#D5E4E1",
+      inputBorder: "#8AB8B1",
+      placeholder: "#5C7873",
+      soft: "#E0F2F0",
     },
   },
 
   ocean: {
     name: "ocean",
-    label: "Azure & Sunburst",
-    subtitle: "Sky & Tangerine",
+    label: "Ocean Blue",
+    subtitle: "Clean & professional",
     colors: {
       ...sharedColors,
       primary: "#0284C7",
       primaryPressed: "#0369A1",
-      accent: "#F97316",
-      background: "#F8FAFC",
-      text: "#0F172A",
-      muted: "#475569",
-      border: "#DBEAFE",
-      inputBorder: "#93C5FD",
-      placeholder: "#64748B",
+      accent: "#0891B2",
+      background: "#F5F9FF",
+      text: "#0B2545",
+      muted: "#476480",
+      border: "#CCE2FA",
+      inputBorder: "#7CB3E0",
+      placeholder: "#5E7B96",
       soft: "#E0F2FE",
-    },
-  },
-
-  indigo: {
-    name: "indigo",
-    label: "Royal Indigo",
-    subtitle: "Indigo & Blush",
-    colors: {
-      ...sharedColors,
-      primary: "#4F46E5",
-      primaryPressed: "#4338CA",
-      accent: "#EC4899",
-      background: "#FAFAFF",
-      text: "#1E1B4B",
-      muted: "#4F4D75",
-      border: "#E0E7FF",
-      inputBorder: "#A5B4FC",
-      placeholder: "#6B6994",
-      soft: "#E0E7FF",
-    },
-  },
-
-  emerald: {
-    name: "emerald",
-    label: "Eucalyptus & Coral",
-    subtitle: "Sage & Persimmon",
-    colors: {
-      ...sharedColors,
-      primary: "#059669",
-      primaryPressed: "#047857",
-      accent: "#E85D45",
-      background: "#FAFDFB",
-      text: "#062E22",
-      muted: "#42665A",
-      border: "#D1FAE5",
-      inputBorder: "#6EE7B7",
-      placeholder: "#557D6F",
-      soft: "#D1FAE5",
-    },
-  },
-
-  berry: {
-    name: "berry",
-    label: "Persimmon Fresh",
-    subtitle: "Persimmon & Mint",
-    colors: {
-      ...sharedColors,
-      primary: "#E85D45",
-      primaryPressed: "#C8432C",
-      accent: "#0D9488",
-      background: "#FFFBF9",
-      text: "#1F171A",
-      muted: "#6B5359",
-      border: "#FADBD3",
-      inputBorder: "#F5A998",
-      placeholder: "#876B72",
-      soft: "#FFEAE4",
     },
   },
 
   plum: {
     name: "plum",
-    label: "Electric Lilac",
-    subtitle: "Violet & Mint",
+    label: "Royal Plum",
+    subtitle: "Premium celebrations",
     colors: {
       ...sharedColors,
-      primary: "#7C3AED",
-      primaryPressed: "#6D28D9",
-      accent: "#10B981",
-      background: "#FAF8FF",
-      text: "#1E113A",
-      muted: "#5B4B80",
-      border: "#E9D5FF",
-      inputBorder: "#C4B5FD",
-      placeholder: "#77659E",
-      soft: "#EDE9FE",
+      primary: "#7E22CE",
+      primaryPressed: "#6B21A8",
+      accent: "#D97706",
+      background: "#FAF7FF",
+      text: "#24103E",
+      muted: "#5C4978",
+      border: "#E4D5FC",
+      inputBorder: "#B898F0",
+      placeholder: "#766394",
+      soft: "#F3E8FF",
+    },
+  },
+
+  emerald: {
+    name: "emerald",
+    label: "Forest & Rose",
+    subtitle: "Soft & welcoming",
+    colors: {
+      ...sharedColors,
+      primary: "#1E6B52",
+      primaryPressed: "#15513E",
+      accent: "#D44D6D",
+      background: "#F9FBF9",
+      text: "#142B22",
+      muted: "#4C665B",
+      border: "#D3E3D8",
+      inputBorder: "#8EB89D",
+      placeholder: "#617D70",
+      soft: "#E3F1E8",
     },
   },
 };
@@ -160,10 +116,8 @@ export const DEFAULT_THEME: ThemeName = "signature";
 export const themeOptions: ThemeDefinition[] = [
   themes.signature,
   themes.ocean,
-  themes.indigo,
-  themes.emerald,
-  themes.berry,
   themes.plum,
+  themes.emerald,
 ];
 
 export function isThemeName(value: unknown): value is ThemeName {

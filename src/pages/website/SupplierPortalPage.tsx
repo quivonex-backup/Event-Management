@@ -678,9 +678,9 @@ export function SupplierPortalPage({ section }: { section: Section }) {
         }
 
         @media (max-width: 60rem) {
-          .ek-sup-shell { grid-template-columns: 1fr; padding-inline: var(--container-gutter); padding-bottom: 4.5rem; }
+          .ek-sup-shell { grid-template-columns: 1fr; padding-inline: 0; padding-bottom: 5rem; }
           .ek-sup-sidebar { display: none; }
-          .ek-sup-topbar, .ek-sup-main { border-left: 1px solid var(--border); }
+          .ek-sup-topbar, .ek-sup-main { border-left: none; border-right: none; }
         }
       `}</style>
 

@@ -4,39 +4,27 @@ export const THEME_CHANNEL_NAME = "event-management.theme";
 export const themes = [
   {
     value: "signature",
-    label: "Seafoam & Coral",
-    primary: "#0d9488",
-    accent: "#f43f5e",
+    label: "Teal & Berry",
+    primary: "#0d7a6f",
+    accent: "#be185d",
   },
   {
     value: "ocean",
-    label: "Azure & Sunburst",
+    label: "Ocean Blue",
     primary: "#0284c7",
-    accent: "#f97316",
-  },
-  {
-    value: "indigo",
-    label: "Royal Indigo",
-    primary: "#4f46e5",
-    accent: "#ec4899",
-  },
-  {
-    value: "emerald",
-    label: "Eucalyptus & Coral",
-    primary: "#059669",
-    accent: "#e85d45",
-  },
-  {
-    value: "berry",
-    label: "Persimmon Fresh",
-    primary: "#e85d45",
-    accent: "#0d9488",
+    accent: "#0891b2",
   },
   {
     value: "plum",
-    label: "Electric Lilac",
-    primary: "#7c3aed",
-    accent: "#10b981",
+    label: "Royal Plum",
+    primary: "#7e22ce",
+    accent: "#d97706",
+  },
+  {
+    value: "emerald",
+    label: "Forest & Rose",
+    primary: "#1e6b52",
+    accent: "#d44d6d",
   },
 ] as const;
 

@@ -30,7 +30,7 @@ function eventThemeBridgePlugin(): Plugin {
               const parsed = JSON.parse(body || '{}') as { theme?: unknown }
               if (
                 typeof parsed.theme === 'string' &&
-                ['signature', 'ocean', 'indigo', 'emerald', 'berry', 'plum'].includes(parsed.theme)
+                ['signature', 'ocean', 'plum', 'emerald'].includes(parsed.theme)
               ) {
                 sharedTheme = parsed.theme
               }
