@@ -105,21 +105,32 @@ export function OtpInputBoxes({
   length = 6,
   disabled = false,
   shake = false,
+  autoFocus = false,
 }: {
   value: string;
   onChange: (next: string) => void;
   length?: number;
   disabled?: boolean;
   shake?: boolean;
+  autoFocus?: boolean;
 }) {
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
-  const digits = Array.from({ length }, (_, idx) => value[idx] ?? "");
+  const digits = Array.from({ length }, (_, idx) => {
+    const ch = value[idx];
+    return ch && ch !== " " ? ch : "";
+  });
+
+  function emit(updated: string[]) {
+    const raw = updated.map((d) => (d ? d : " ")).join("").replace(/\s+$/, "");
+    onChange(raw.includes(" ") ? raw : raw.trim());
+  }
 
   function handleChange(index: number, raw: string) {
     const clean = raw.replace(/\D/g, "");
     if (!clean) {
-      const next = digits.map((d, i) => (i === index ? "" : d)).join("");
-      onChange(next);
+      const updated = [...digits];
+      updated[index] = "";
+      emit(updated);
       return;
     }
 
@@ -128,15 +139,26 @@ export function OtpInputBoxes({
     for (let offset = 0; offset < chars.length && index + offset < length; offset++) {
       updated[index + offset] = chars[offset];
     }
-    onChange(updated.join("").slice(0, length));
+    emit(updated);
 
     const nextIdx = Math.min(length - 1, index + chars.length);
     inputRefs.current[nextIdx]?.focus();
   }
 
   function handleKeyDown(index: number, event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Backspace" && !digits[index] && index > 0) {
-      inputRefs.current[index - 1]?.focus();
+    if (event.key === "Backspace") {
+      if (digits[index]) {
+        event.preventDefault();
+        const updated = [...digits];
+        updated[index] = "";
+        emit(updated);
+      } else if (index > 0) {
+        event.preventDefault();
+        const updated = [...digits];
+        updated[index - 1] = "";
+        emit(updated);
+        inputRefs.current[index - 1]?.focus();
+      }
     } else if (event.key === "ArrowLeft" && index > 0) {
       inputRefs.current[index - 1]?.focus();
     } else if (event.key === "ArrowRight" && index < length - 1) {
@@ -162,7 +184,7 @@ export function OtpInputBoxes({
         gap: "clamp(0.25rem, 1.5vw, 0.5rem)",
       }}
       role="group"
-      aria-label="6-digit verification code"
+      aria-label={`${length}-digit verification code`}
     >
       {digits.map((digit, idx) => (
         <input
@@ -175,7 +197,7 @@ export function OtpInputBoxes({
           maxLength={1}
           disabled={disabled}
           value={digit}
-          autoFocus={idx === 0}
+          autoFocus={autoFocus && idx === 0}
           aria-label={`Digit ${idx + 1}`}
           onChange={(e) => handleChange(idx, e.target.value)}
           onKeyDown={(e) => handleKeyDown(idx, e)}

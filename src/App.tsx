@@ -5,6 +5,7 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
 } from "react-router-dom";
 
 import { AuthProvider } from "./context/AuthContext";
@@ -51,6 +52,28 @@ function NotFoundPage() {
   );
 }
 
+function ScrollToTop() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    const html = document.documentElement;
+    const prevBehavior = html.style.scrollBehavior;
+    html.style.scrollBehavior = "auto";
+    window.scrollTo(0, 0);
+    html.scrollTop = 0;
+    document.body.scrollTop = 0;
+    const id = window.requestAnimationFrame(() => {
+      html.style.scrollBehavior = prevBehavior;
+    });
+    return () => {
+      window.cancelAnimationFrame(id);
+      html.style.scrollBehavior = prevBehavior;
+    };
+  }, [pathname]);
+
+  return null;
+}
+
 export default function App() {
   useEffect(() => {
     applyDocumentTheme(getSavedTheme());
@@ -63,6 +86,7 @@ export default function App() {
     <AuthProvider>
       <PackageProvider>
         <BrowserRouter>
+          <ScrollToTop />
           <Routes>
             <Route element={<WebsiteLayout />}>
               <Route path="/" element={<HomePage />} />
@@ -138,82 +162,82 @@ export default function App() {
               element={<CustomerPortalPage section="support" />}
             />
 
+            {/* Part B: Supplier Panel (keeps sticky WebsiteHeader & Footer visible) */}
+            <Route
+              path="/supplier/dashboard"
+              element={<SupplierPortalPage section="dashboard" />}
+            />
+            <Route
+              path="/supplier/profile"
+              element={<SupplierPortalPage section="profile" />}
+            />
+            <Route
+              path="/supplier/kyc"
+              element={<SupplierPortalPage section="kyc" />}
+            />
+            <Route
+              path="/supplier/listings"
+              element={<SupplierPortalPage section="listings" />}
+            />
+            <Route
+              path="/supplier/listings/create"
+              element={<SupplierPortalPage section="create-listing" />}
+            />
+            <Route
+              path="/supplier/listings/:listingId"
+              element={<SupplierPortalPage section="listings" />}
+            />
+            <Route
+              path="/supplier/listings/:listingId/edit"
+              element={<SupplierPortalPage section="create-listing" />}
+            />
+            <Route
+              path="/supplier/listings/:listingId/media"
+              element={<SupplierPortalPage section="listings" />}
+            />
+            <Route
+              path="/supplier/leads"
+              element={<SupplierPortalPage section="leads" />}
+            />
+            <Route
+              path="/supplier/leads/:leadId"
+              element={<SupplierPortalPage section="leads" />}
+            />
+            <Route
+              path="/supplier/subscription"
+              element={<SupplierPortalPage section="subscription" />}
+            />
+            <Route
+              path="/supplier/subscription/history"
+              element={<SupplierPortalPage section="subscription" />}
+            />
+            <Route
+              path="/supplier/payments"
+              element={<SupplierPortalPage section="payments" />}
+            />
+            <Route
+              path="/supplier/payments/checkout"
+              element={<SupplierPortalPage section="subscription" />}
+            />
+            <Route
+              path="/supplier/payments/:paymentId/invoice"
+              element={<SupplierPortalPage section="payments" />}
+            />
+            <Route
+              path="/supplier/reviews"
+              element={<SupplierPortalPage section="reviews" />}
+            />
+            <Route
+              path="/supplier/support"
+              element={<SupplierPortalPage section="support" />}
+            />
+            <Route
+              path="/supplier/notifications"
+              element={<SupplierPortalPage section="support" />}
+            />
+
             <Route path="*" element={<NotFoundPage />} />
           </Route>
-
-          {/* Part B: Supplier Panel (Dedicated Left-Sidebar & Top-Bar Layout) */}
-          <Route
-            path="/supplier/dashboard"
-            element={<SupplierPortalPage section="dashboard" />}
-          />
-          <Route
-            path="/supplier/profile"
-            element={<SupplierPortalPage section="profile" />}
-          />
-          <Route
-            path="/supplier/kyc"
-            element={<SupplierPortalPage section="kyc" />}
-          />
-          <Route
-            path="/supplier/listings"
-            element={<SupplierPortalPage section="listings" />}
-          />
-          <Route
-            path="/supplier/listings/create"
-            element={<SupplierPortalPage section="create-listing" />}
-          />
-          <Route
-            path="/supplier/listings/:listingId"
-            element={<SupplierPortalPage section="listings" />}
-          />
-          <Route
-            path="/supplier/listings/:listingId/edit"
-            element={<SupplierPortalPage section="create-listing" />}
-          />
-          <Route
-            path="/supplier/listings/:listingId/media"
-            element={<SupplierPortalPage section="listings" />}
-          />
-          <Route
-            path="/supplier/leads"
-            element={<SupplierPortalPage section="leads" />}
-          />
-          <Route
-            path="/supplier/leads/:leadId"
-            element={<SupplierPortalPage section="leads" />}
-          />
-          <Route
-            path="/supplier/subscription"
-            element={<SupplierPortalPage section="subscription" />}
-          />
-          <Route
-            path="/supplier/subscription/history"
-            element={<SupplierPortalPage section="subscription" />}
-          />
-          <Route
-            path="/supplier/payments"
-            element={<SupplierPortalPage section="payments" />}
-          />
-          <Route
-            path="/supplier/payments/checkout"
-            element={<SupplierPortalPage section="subscription" />}
-          />
-          <Route
-            path="/supplier/payments/:paymentId/invoice"
-            element={<SupplierPortalPage section="payments" />}
-          />
-          <Route
-            path="/supplier/reviews"
-            element={<SupplierPortalPage section="reviews" />}
-          />
-          <Route
-            path="/supplier/support"
-            element={<SupplierPortalPage section="support" />}
-          />
-          <Route
-            path="/supplier/notifications"
-            element={<SupplierPortalPage section="support" />}
-          />
         </Routes>
       </BrowserRouter>
       </PackageProvider>

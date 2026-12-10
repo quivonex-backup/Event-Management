@@ -28,6 +28,25 @@ export type SiteLocation = {
 
 const PORTAL_VIEW_KEY = "event-management.portal-view";
 const SITE_LOCATION_KEY = "event-management.site-location";
+const WELCOME_SEEN_PREFIX = "event-management.welcome-seen.";
+
+function hasSeenWelcome(userId: number | undefined): boolean {
+  if (!userId) return true;
+  try {
+    return localStorage.getItem(`${WELCOME_SEEN_PREFIX}${userId}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markWelcomeSeen(userId: number | undefined): void {
+  if (!userId) return;
+  try {
+    localStorage.setItem(`${WELCOME_SEEN_PREFIX}${userId}`, "1");
+  } catch {
+    // Ignore storage error
+  }
+}
 
 function getStoredPortalView(): PortalView | null {
   try {
@@ -56,6 +75,9 @@ type AuthContextValue = {
   setPortalView: (view: PortalView) => void;
   location: SiteLocation;
   setLocation: (next: SiteLocation) => void;
+  welcomeOpen: boolean;
+  openWelcome: () => void;
+  dismissWelcome: () => void;
   setAuthenticatedSession: (session: AuthSession) => void;
   updateUserAndTokens: (
     user: AuthUser,
@@ -86,6 +108,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     resolvePortalView(getSession("user")?.user ?? null, getStoredPortalView()),
   );
   const [location, setLocationState] = useState<SiteLocation>(getStoredLocation);
+  const [welcomeOpen, setWelcomeOpen] = useState<boolean>(() => {
+    const initialUser = getSession("user")?.user;
+    return Boolean(initialUser && !hasSeenWelcome(initialUser.id));
+  });
+
+  const openWelcome = useCallback(() => {
+    setWelcomeOpen(true);
+  }, []);
+
+  const dismissWelcome = useCallback(() => {
+    markWelcomeSeen(user?.id);
+    setWelcomeOpen(false);
+  }, [user?.id]);
 
   const setPortalView = useCallback(
     (view: PortalView) => {
@@ -141,6 +176,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(session.user);
     setPortalViewState(resolvePortalView(session.user, getStoredPortalView()));
     setLoading(false);
+    if (!hasSeenWelcome(session.user?.id)) {
+      setWelcomeOpen(true);
+    }
   }, []);
 
   const updateUserAndTokens = useCallback(
@@ -169,6 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearSession("user");
     } finally {
       setUser(null);
+      setWelcomeOpen(false);
       setPortalViewState("customer");
       try {
         sessionStorage.removeItem(PORTAL_VIEW_KEY);
@@ -187,6 +226,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPortalView,
         location,
         setLocation,
+        welcomeOpen,
+        openWelcome,
+        dismissWelcome,
         setAuthenticatedSession,
         updateUserAndTokens,
         refreshUser,

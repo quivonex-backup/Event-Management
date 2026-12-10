@@ -631,13 +631,13 @@ export function SupplierPortalPage({ section }: { section: Section }) {
     <div className="ek-sup-shell">
       <style>{`
         .ek-sup-shell {
-          min-height: 100dvh;
+          min-height: 100%;
           width: 100%;
           max-width: calc(var(--content-width) + (var(--container-gutter) * 2));
           margin-inline: auto;
-          padding-inline: var(--container-gutter);
+          padding-inline: clamp(0.5rem, 1.5vw, 1.5rem);
           display: grid;
-          grid-template-columns: 16rem minmax(0, 1fr);
+          grid-template-columns: 15.5rem minmax(0, 1fr);
           background: var(--page);
         }
 
@@ -645,36 +645,38 @@ export function SupplierPortalPage({ section }: { section: Section }) {
           background: var(--surface);
           border-left: 1px solid var(--border);
           border-right: 1px solid var(--border);
-          padding: 1.25rem 0.9rem;
+          padding: 1.15rem 0.85rem;
           display: grid;
           align-content: space-between;
-          gap: 1.5rem;
+          gap: 1.25rem;
           position: sticky;
-          top: 0;
-          height: 100dvh;
+          top: 6.1rem;
+          height: calc(100dvh - 6.1rem);
+          overflow-y: auto;
         }
 
         .ek-sup-topbar {
           background: var(--surface);
           border-bottom: 1px solid var(--border);
           border-right: 1px solid var(--border);
-          padding: 0.75rem clamp(1rem, 3vw, 2rem);
+          padding: 0.75rem clamp(0.85rem, 2.5vw, 1.75rem);
           display: flex;
           justify-content: space-between;
           align-items: center;
-          gap: 1rem;
+          gap: 0.85rem;
           flex-wrap: wrap;
-          position: sticky;
-          top: 0;
-          z-index: 30;
         }
 
         .ek-sup-main {
-          padding: clamp(1rem, 3vw, 2rem);
+          padding: clamp(0.9rem, 2.5vw, 1.75rem);
           display: grid;
-          gap: 1.35rem;
+          gap: 1.25rem;
           align-content: start;
           border-right: 1px solid var(--border);
+        }
+
+        @media (max-width: 75rem) {
+          .ek-sup-shell { max-width: 100%; padding-inline: 0; }
         }
 
         @media (max-width: 60rem) {

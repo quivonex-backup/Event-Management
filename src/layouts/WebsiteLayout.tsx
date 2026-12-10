@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
 
 import WebsiteHeader from "../components/website/WebsiteHeader";
 import WebsiteFooter from "../components/website/WebsiteFooter";
+import WelcomeGuideModal from "../components/website/WelcomeGuideModal";
 import { BackToTopButton } from "../components/ui/PlatformUI";
 import { formatINR } from "../api/platform";
 import { useAuth } from "../context/AuthContext";
@@ -11,6 +13,7 @@ export function WebsiteLayout() {
   const { user, portalView } = useAuth();
   const { items, shortlistIds, estimatedTotal, toasts, dismissToast } =
     usePackage();
+  const [drawerHidden, setDrawerHidden] = useState(false);
 
   const workspaceRoute =
     user?.is_supplier && portalView === "supplier"
@@ -34,6 +37,8 @@ export function WebsiteLayout() {
       </main>
 
       <WebsiteFooter />
+
+      <WelcomeGuideModal />
 
       {/* Mobile Bottom Navigation */}
       <nav className="ek-mobile-bottom-nav" aria-label="Mobile quick navigation">
@@ -111,7 +116,7 @@ export function WebsiteLayout() {
       )}
 
       {/* Sticky Shortlist & Package Drawer on Desktop */}
-      {(items.length > 0 || shortlistIds.length > 0) && (
+      {!drawerHidden && (items.length > 0 || shortlistIds.length > 0) && (
         <aside className="ek-shortlist-drawer" aria-label="Package and shortlist summary">
           {items.length > 0 && (
             <span style={{ fontSize: "0.86rem", fontWeight: 600 }}>
@@ -127,6 +132,28 @@ export function WebsiteLayout() {
           <Link className="btn btn-accent btn-sm" style={{ borderRadius: "999px" }} to="/package-builder">
             Open Builder →
           </Link>
+          <button
+            type="button"
+            onClick={() => setDrawerHidden(true)}
+            aria-label="Close package summary"
+            title="Close"
+            style={{
+              width: "1.75rem",
+              height: "1.75rem",
+              borderRadius: "999px",
+              border: "1px solid rgba(255,255,255,0.28)",
+              background: "rgba(255,255,255,0.14)",
+              color: "#ffffff",
+              cursor: "pointer",
+              display: "grid",
+              placeItems: "center",
+              fontSize: "0.85rem",
+              fontWeight: 700,
+              flexShrink: 0,
+            }}
+          >
+            ✕
+          </button>
         </aside>
       )}
 

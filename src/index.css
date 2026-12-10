@@ -158,9 +158,9 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Primary Max-Width Wrapper Container holding page content with outer margins */
+/* Primary Container holding page content — stretches seamlessly as viewport narrows */
 .ek-wrapper {
-  width: min(1320px, calc(100% - clamp(1.5rem, 5vw, 5rem)));
+  width: min(1400px, 100%);
   margin-inline: auto;
   min-height: 100vh;
   min-height: 100dvh;
@@ -170,6 +170,14 @@ body {
   color: var(--text);
   border-inline: 1px solid var(--border);
   box-shadow: 0 12px 48px rgba(20, 39, 37, 0.08);
+}
+
+@media (max-width: 82rem) {
+  .ek-wrapper {
+    width: 100%;
+    border-inline: none;
+    box-shadow: none;
+  }
 }
 
 #root {
@@ -292,13 +300,20 @@ textarea {
   width: 100%;
   max-width: calc(var(--content-width) + (var(--container-gutter) * 2));
   margin-inline: auto;
-  padding-inline: var(--container-gutter);
+  padding-inline: clamp(0.85rem, 2.2vw, 2.25rem);
+}
+
+@media (max-width: 75rem) {
+  .container {
+    max-width: 100%;
+    padding-inline: clamp(0.75rem, 2vw, 1.5rem);
+  }
 }
 
 .ek-wrapper .container {
   width: 100%;
   max-width: 100%;
-  padding-inline: clamp(1.25rem, 3.5vw, 2.75rem);
+  padding-inline: clamp(0.85rem, 2.2vw, 2.25rem);
 }
 
 @keyframes ekFadeUp {
