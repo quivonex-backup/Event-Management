@@ -587,6 +587,10 @@ export function WebsiteHeader() {
         }
 
         /* Account name (truncates instead of pushing the nav) */
+        .ek-wmg-tile { position: relative; }
+        .ek-wmg-tile svg { flex-shrink: 0; }
+        .ek-wmg-shortlist-btn svg { color: #ffd6ea; }
+
         .ek-wmg-account-name {
           max-width: 6.5rem;
           overflow: hidden;
@@ -707,8 +711,8 @@ export function WebsiteHeader() {
             gap: 0.35rem;
           }
           /* Search is icon-only on desktop */
-          .ek-wmg-search-label { display: none; }
-          .ek-wmg-search-btn { padding: 0 0.7rem; }
+          .ek-wmg-btn-label { display: none; }
+          .ek-wmg-tile { padding: 0 0.7rem; }
           .ek-wmg-account-name { max-width: 6rem; }
         }
 
@@ -726,23 +730,62 @@ export function WebsiteHeader() {
         @media (max-width: 59.99rem) {
           .ek-wmg-tagline { display: none; }
           .ek-wmg-top-right a:first-child { display: none; }
+          .ek-wmg-top-right { gap: 0.8rem; }
+          .ek-wmg-city-trigger { max-width: 11rem; }
+          .ek-wmg-city-trigger span:nth-child(2) {
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+          /* keep the city picker floating instead of pushing the top strip */
+          .ek-wmg-topbar .ek-popover {
+            position: absolute;
+            top: calc(100% + 0.5rem);
+            left: 0;
+            right: auto;
+            margin-top: 0;
+            box-shadow: var(--shadow-hover);
+          }
+
           .ek-wmg-main-inner {
+            display: flex;
             flex-wrap: wrap;
-            gap: 0.65rem;
+            align-items: center;
+            gap: 0.5rem 0.65rem;
+            min-height: 3.5rem;
             padding-block: 0.5rem;
           }
-          .ek-wmg-mobile-actions { display: inline-flex; }
+          .ek-wmg-brand { min-width: 0; }
+          .ek-wmg-mobile-actions {
+            display: inline-flex;
+            margin-left: auto;
+          }
+          .ek-wmg-mobile-actions .ek-wmg-icon-btn,
+          .ek-wmg-mobile-actions .ek-wmg-login-btn {
+            width: auto;
+            min-height: 2.3rem;
+          }
+
+          /* Search bar drops in right under the logo row, above the menu */
+          .ek-wmg-search-bar {
+            position: static;
+            order: 2;
+            width: 100%;
+            right: auto;
+          }
+
           .ek-wmg-nav {
             display: none;
+            order: 3;
             width: 100%;
             flex: none;
             flex-direction: column;
             align-items: stretch;
             gap: 0.85rem;
-            padding: 0.75rem 0 0.4rem;
+            padding: 0.75rem 0 0.5rem;
             border-top: 1px solid rgba(255, 255, 255, 0.2);
             max-height: calc(100dvh - 6.5rem);
             overflow-y: auto;
+            overscroll-behavior: contain;
           }
           .ek-wmg-nav[data-open="true"] { display: flex; }
           .ek-wmg-links {
@@ -762,7 +805,8 @@ export function WebsiteHeader() {
           }
           .ek-wmg-link {
             width: 100%;
-            padding: 0.55rem 0.75rem;
+            min-height: 2.75rem;
+            padding: 0.55rem 0.85rem;
             border-radius: 10px;
             border-bottom: 0;
             background: rgba(255, 255, 255, 0.1);
@@ -771,8 +815,8 @@ export function WebsiteHeader() {
             background: rgba(255, 255, 255, 0.24);
           }
           .ek-wmg-caret {
-            min-width: 2.5rem;
-            min-height: 2.5rem;
+            min-width: 2.75rem;
+            min-height: 2.75rem;
             border-radius: 10px;
             background: rgba(255, 255, 255, 0.14);
           }
@@ -785,17 +829,50 @@ export function WebsiteHeader() {
             box-shadow: none;
             margin-top: 0.25rem;
           }
+          .ek-wmg-mega-list { grid-template-columns: 1fr 1fr; }
+
+          /* Utilities: a row of icon tiles, then full-width actions */
           .ek-wmg-utils {
-            flex-direction: column;
+            display: flex;
+            flex-wrap: wrap;
             align-items: stretch;
+            justify-content: stretch;
+            gap: 0.5rem;
             width: 100%;
-            padding-top: 0.6rem;
+            padding-top: 0.75rem;
             border-top: 1px solid rgba(255, 255, 255, 0.2);
           }
+          .ek-wmg-bell-wrap { display: contents; }
+          .ek-wmg-tile {
+            flex: 1 1 0;
+            min-width: 5rem;
+            min-height: 3.4rem;
+            flex-direction: column;
+            gap: 0.25rem;
+            padding: 0.45rem 0.4rem;
+            border-radius: 14px;
+            font-size: 0.74rem;
+          }
+          .ek-wmg-tile .ek-bell-badge {
+            position: absolute;
+            top: 0.3rem;
+            right: 0.55rem;
+          }
+          .ek-wmg-search-btn { order: 1; }
+          .ek-wmg-shortlist-btn { order: 2; }
+          .ek-wmg-bell-btn { order: 3; }
+          .ek-wmg-bell-pop { order: 4; flex: 1 1 100%; }
+          .ek-wmg-toggle-btn { order: 5; flex: 1 1 100%; }
+          .ek-wmg-account-wrap { order: 6; flex: 1 1 100%; }
+          .ek-wmg-utils > .ek-wmg-login-btn { order: 7; flex: 1 1 100%; }
           .ek-wmg-icon-btn,
           .ek-wmg-login-btn {
-            width: 100%;
             justify-content: center;
+          }
+          .ek-wmg-toggle-btn,
+          .ek-wmg-account-wrap .ek-wmg-login-btn,
+          .ek-wmg-utils > .ek-wmg-login-btn {
+            width: 100%;
           }
           .ek-wmg-account-name { max-width: none; }
           .ek-popover {
@@ -804,6 +881,16 @@ export function WebsiteHeader() {
             box-shadow: none;
             margin-top: 0.3rem;
           }
+        }
+
+        /* Small phones (< 480px) */
+        @media (max-width: 29.99rem) {
+          .ek-wmg-wordmark { font-size: 1.05rem; }
+          .ek-wmg-brand-emblem { width: 38px; height: 30px; }
+          .ek-wmg-dash-btn { display: none; }
+          .ek-wmg-top-link { font-size: 0.74rem; }
+          .ek-wmg-city-trigger { max-width: 8.5rem; }
+          .ek-wmg-tile { min-width: 4.4rem; }
         }
       `}</style>
 
@@ -950,7 +1037,7 @@ export function WebsiteHeader() {
             {user && (
               <Link
                 to={dashboardRoute}
-                className="ek-wmg-icon-btn"
+                className="ek-wmg-icon-btn ek-wmg-dash-btn"
                 onClick={closeMenus}
               >
                 Dashboard
@@ -1148,7 +1235,7 @@ export function WebsiteHeader() {
             <div className="ek-wmg-utils">
               <button
                 type="button"
-                className="ek-wmg-icon-btn ek-wmg-search-btn"
+                className="ek-wmg-icon-btn ek-wmg-tile ek-wmg-search-btn"
                 aria-label="Search vendors"
                 aria-expanded={searchOpen}
                 onClick={() => {
@@ -1156,6 +1243,7 @@ export function WebsiteHeader() {
                   setOpenAccountPath(null);
                   setOpenBellPath(null);
                   setOpenMega(null);
+                  setOpenMenuPath(null);
                   setOpenSearchPath(searchOpen ? null : currentPath);
                   window.setTimeout(() => searchInputRef.current?.focus(), 0);
                 }}
@@ -1174,24 +1262,38 @@ export function WebsiteHeader() {
                   <circle cx="11" cy="11" r="8" />
                   <line x1="21" y1="21" x2="16.65" y2="16.65" />
                 </svg>
-                <span className="ek-wmg-search-label">Search</span>
+                <span className="ek-wmg-btn-label">Search</span>
               </button>
 
               {shortlistIds.length > 0 && (
                 <Link
                   to="/account/profile?tab=saved"
-                  className="ek-wmg-icon-btn"
+                  className="ek-wmg-icon-btn ek-wmg-tile ek-wmg-shortlist-btn"
                   aria-label={`${shortlistIds.length} shortlisted vendors`}
+                  title="Shortlisted vendors"
                   onClick={closeMenus}
                 >
-                  ♥ {shortlistIds.length}
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                  </svg>
+                  <span className="ek-wmg-btn-label">Saved</span>
+                  <span className="ek-bell-badge">{shortlistIds.length}</span>
                 </Link>
               )}
 
               {user && isSupplierAccount && (
                 <button
                   type="button"
-                  className="ek-wmg-icon-btn"
+                  className="ek-wmg-icon-btn ek-wmg-toggle-btn"
                   onClick={() => {
                     const next =
                       effectivePortal === "supplier" ? "customer" : "supplier";
@@ -1209,10 +1311,10 @@ export function WebsiteHeader() {
               )}
 
               {/* Notifications Bell */}
-              <div className="ek-dropdown-wrap">
+              <div className="ek-dropdown-wrap ek-wmg-bell-wrap">
                 <button
                   type="button"
-                  className="ek-wmg-icon-btn"
+                  className="ek-wmg-icon-btn ek-wmg-tile ek-wmg-bell-btn"
                   aria-expanded={bellOpen}
                   aria-label="Notifications"
                   onClick={() => {
@@ -1235,12 +1337,13 @@ export function WebsiteHeader() {
                     <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
                     <path d="M13.73 21a2 2 0 0 1-3.46 0" />
                   </svg>
+                  <span className="ek-wmg-btn-label">Alerts</span>
                   {unreadCount > 0 && (
                     <span className="ek-bell-badge">{unreadCount}</span>
                   )}
                 </button>
 
-                <div className="ek-popover" hidden={!bellOpen}>
+                <div className="ek-popover ek-wmg-bell-pop" hidden={!bellOpen}>
                   <div
                     style={{
                       display: "flex",
@@ -1386,7 +1489,7 @@ export function WebsiteHeader() {
               </div>
 
               {user ? (
-                <div className="ek-dropdown-wrap">
+                <div className="ek-dropdown-wrap ek-wmg-account-wrap">
                   <button
                     type="button"
                     className="ek-wmg-login-btn"

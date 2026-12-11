@@ -30,6 +30,8 @@ import ServicesPage from "./pages/website/ServicesPage";
 import SubscriptionPlansPage from "./pages/website/SubscriptionPlansPage";
 import SupplierPortalPage from "./pages/website/SupplierPortalPage";
 import VerifyEmailPage from "./pages/website/VerifyEmailPage";
+import AboutPage from "./pages/website/AboutPage";
+
 
 function NotFoundPage() {
   return (
@@ -94,7 +96,7 @@ export default function App() {
               <Route path="/services/:listingId" element={<ServiceDetailsPage />} />
               <Route path="/package-builder" element={<PackageBuilderPage />} />
               <Route path="/subscription-plans" element={<SubscriptionPlansPage />} />
-
+              <Route path="/about" element={<AboutPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
