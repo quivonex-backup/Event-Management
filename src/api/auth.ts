@@ -141,7 +141,7 @@ export async function logout(sessionType: SessionType = "user"): Promise<void> {
     });
   }
 
-  clearSession(sessionType);
+  if (getSession(sessionType)?.refresh === session?.refresh) clearSession(sessionType);
 }
 
 export function getCurrentUser(

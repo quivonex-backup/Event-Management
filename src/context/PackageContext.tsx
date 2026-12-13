@@ -10,6 +10,8 @@ import {
 export type PackageItemDraft = {
   id: string;
   listingId?: number;
+  rating_average?: number | null;
+  rating_count?: number;
   categoryId: number;
   categoryName: string;
   title: string;
@@ -29,6 +31,8 @@ export type PackageEventDetails = {
   stateId: number | "";
   cityId: number | "";
   cityName: string;
+  venueTypeId: number | "";
+  venueTypeName: string;
   venue: string;
   venueAddress: string;
   landmark: string;
@@ -55,6 +59,8 @@ const DEFAULT_EVENT_DETAILS: PackageEventDetails = {
   stateId: "",
   cityId: "",
   cityName: "",
+  venueTypeId: "",
+  venueTypeName: "",
   venue: "",
   venueAddress: "",
   landmark: "",
@@ -88,6 +94,8 @@ function readStoredDraft(): StoredDraft & { shortlistIds: number[] } {
 }
 
 type PackageContextValue = {
+  comparison: number | null;
+  compareCategory: (id: number | null) => void;
   items: PackageItemDraft[];
   details: PackageEventDetails;
   shortlistIds: number[];
@@ -116,6 +124,7 @@ export function PackageProvider({ children }: { children: ReactNode }) {
   const [draft, setDraft] = useState<StoredDraft & { shortlistIds: number[] }>(
     readStoredDraft,
   );
+  const [comparison, compareCategory] = useState<number | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   useEffect(() => {
@@ -186,13 +195,17 @@ export function PackageProvider({ children }: { children: ReactNode }) {
           ],
         };
       });
+      const peers = draft.items.filter(x => x.listingId && x.categoryId === item.categoryId);
+      if (item.listingId && peers.length >= 2 && !peers.some(x => x.listingId === item.listingId)) {
+        compareCategory(item.categoryId);
+      }
       showToast(`Added "${item.title}" to your Event Package`, {
         tone: "success",
         actionLabel: "View Package",
         actionTo: "/package-builder",
       });
     },
-    [showToast],
+    [showToast, draft.items],
   );
 
   const updateItemQuantity = useCallback((id: string, delta: number) => {
@@ -255,6 +268,8 @@ export function PackageProvider({ children }: { children: ReactNode }) {
   return (
     <PackageContext.Provider
       value={{
+        comparison,
+        compareCategory,
         items: draft.items,
         details: draft.details,
         shortlistIds: draft.shortlistIds,

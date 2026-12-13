@@ -84,23 +84,28 @@ function getRefreshToken(sessionType: SessionType): string | null {
   return typeof session?.refresh === "string" ? session.refresh : null;
 }
 
-const refreshLocks: Partial<Record<SessionType, Promise<string | null>>> = {};
+export const SESSION_EXPIRED_EVENT = "event-karya.session-expired";
+
+const refreshLocks = new Map<string, Promise<string | null>>();
 
 async function refreshSessionToken(sessionType: SessionType): Promise<string | null> {
-  const existingLock = refreshLocks[sessionType];
+  const refresh = getRefreshToken(sessionType);
+  if (!refresh) return null;
+  const existingLock = refreshLocks.get(refresh);
   if (existingLock) return existingLock;
 
-  const task = (async () => {
-    const refresh = getRefreshToken(sessionType);
-    if (!refresh) return null;
+  function expireSession() {
+    if (getRefreshToken(sessionType) !== refresh) return;
+    sessionStorage.removeItem(SESSION_KEYS[sessionType]);
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  }
 
+  const task = (async () => {
     const headers = new Headers({
       Accept: "application/json",
       "Content-Type": "application/json",
     });
-    if (usesNgrok) {
-      headers.set("ngrok-skip-browser-warning", "true");
-    }
+    if (usesNgrok) headers.set("ngrok-skip-browser-warning", "true");
 
     try {
       const response = await fetch(`${API_BASE_URL}/auth/token/refresh/`, {
@@ -108,43 +113,32 @@ async function refreshSessionToken(sessionType: SessionType): Promise<string | n
         headers,
         body: JSON.stringify({ refresh }),
       });
-
       if (!response.ok) {
-        sessionStorage.removeItem(SESSION_KEYS[sessionType]);
+        expireSession();
         return null;
       }
-
-      const data = (await response.json()) as {
-        access?: unknown;
-        refresh?: unknown;
-      };
-
-      if (typeof data?.access !== "string") {
-        sessionStorage.removeItem(SESSION_KEYS[sessionType]);
+      const data = (await response.json()) as { access?: unknown; refresh?: unknown };
+      if (typeof data.access !== "string" || !data.access) {
+        expireSession();
         return null;
       }
-
       const existing = readStoredSession(sessionType);
-      if (existing) {
-        sessionStorage.setItem(
-          SESSION_KEYS[sessionType],
-          JSON.stringify({
-            ...existing,
-            access: data.access,
-            refresh: typeof data.refresh === "string" ? data.refresh : refresh,
-          }),
-        );
-      }
-
+      if (!existing || existing.refresh !== refresh) return null;
+      sessionStorage.setItem(SESSION_KEYS[sessionType], JSON.stringify({
+        ...existing,
+        access: data.access,
+        refresh: typeof data.refresh === "string" ? data.refresh : refresh,
+      }));
       return data.access;
     } catch {
+      expireSession();
       return null;
     } finally {
-      delete refreshLocks[sessionType];
+      refreshLocks.delete(refresh);
     }
   })();
 
-  refreshLocks[sessionType] = task;
+  refreshLocks.set(refresh, task);
   return task;
 }
 
@@ -206,6 +200,7 @@ export async function apiRequest<T>(
   options: RequestOptions = {},
 ): Promise<T> {
   const normalizedPath = path.replace(/^\/+/, "");
+  const requestSession = options.session ? readStoredSession(options.session) : null;
   let response = await executeFetch(normalizedPath, options);
 
   const isAuthBypass =
@@ -214,9 +209,14 @@ export async function apiRequest<T>(
     normalizedPath.startsWith("auth/logout");
 
   if (response.status === 401 && options.session && !isAuthBypass) {
-    const refreshedAccess = await refreshSessionToken(options.session);
-    if (refreshedAccess) {
-      response = await executeFetch(normalizedPath, options, refreshedAccess);
+    const activeSession = readStoredSession(options.session);
+    const requestUser = requestSession?.user as { id?: number } | undefined;
+    const activeUser = activeSession?.user as { id?: number } | undefined;
+    if (requestUser?.id && requestUser.id === activeUser?.id) {
+      const refreshedAccess = requestSession?.access !== activeSession?.access
+        ? getAccessToken(options.session)
+        : await refreshSessionToken(options.session);
+      if (refreshedAccess) response = await executeFetch(normalizedPath, options, refreshedAccess);
     }
   }
 

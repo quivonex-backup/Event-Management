@@ -1,0 +1,46 @@
+﻿.container.legal-page {
+  max-width: 78rem;
+  padding-block: clamp(1rem, 4vw, 3rem);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.legal-page > header {
+  padding: clamp(1.25rem, 4vw, 3rem);
+  background: linear-gradient(115deg, var(--surface), var(--hero-tint));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.legal-page header span { color: var(--muted); font-size: .9rem; }
+.legal-page h1 { font-size: clamp(2rem, 4vw, 3.2rem); margin: .55rem 0; line-height: 1.12; }
+.legal-page h2 { font-size: 1.35rem; margin: 0; }
+.legal-page p { max-width: 70ch; margin: .65rem 0 0; line-height: 1.75; }
+.legal-columns {
+  display: grid;
+  grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
+  gap: clamp(1.25rem, 5vw, 4rem);
+  align-items: start;
+  margin-block: 2rem;
+}
+.legal-columns nav {
+  display: grid;
+  gap: .2rem;
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  position: sticky;
+  top: 10rem;
+  max-height: calc(100dvh - 11rem);
+  overflow-y: auto;
+}
+.legal-columns nav :is(a,strong) { padding: .6rem .7rem; border-radius: .6rem; }
+.legal-columns nav a { color: var(--text); text-decoration: none; }
+.legal-columns nav a:is(:hover,:focus-visible) { background: var(--soft); color: var(--primary-dark); }
+.legal-columns section { scroll-margin-top: 11rem; padding-bottom: 1.5rem; }
+.legal-columns section + section { border-top: 1px solid var(--border); padding-top: 1.5rem; }
+.legal-columns section:target h2 { color: var(--primary); }
+.legal-columns section a { color: var(--primary-dark); text-decoration: underline; }
+@media (max-width: 52rem), (max-height: 35rem) {
+  .legal-columns { grid-template-columns: minmax(0, 1fr); }
+  .legal-columns nav { position: static; max-height: none; }
+}

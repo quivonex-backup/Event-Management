@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -16,6 +17,9 @@ import {
   type AuthSession,
   type AuthUser,
 } from "../api/auth";
+import { ApiError, SESSION_EXPIRED_EVENT } from "../api/client";
+
+import { disableWebNotifications } from "../lib/webNotifications";
 
 export type PortalView = "customer" | "supplier";
 
@@ -26,14 +30,55 @@ export type SiteLocation = {
   city_name?: string;
 };
 
+type AuthContextValue = {
+  user: AuthUser | null;
+  loading: boolean;
+  portalView: PortalView;
+  setPortalView: (view: PortalView) => void;
+
+  location: SiteLocation;
+  setLocation: (next: SiteLocation) => void;
+
+  welcomeOpen: boolean;
+  openWelcome: () => void;
+  dismissWelcome: () => void;
+
+  setAuthenticatedSession: (session: AuthSession) => void;
+
+  updateUserAndTokens: (
+    user: AuthUser,
+    tokens?: {
+      access: string;
+      refresh: string;
+    },
+  ) => void;
+
+  refreshUser: () => Promise<void>;
+  logout: () => Promise<void>;
+};
+
 const PORTAL_VIEW_KEY = "event-management.portal-view";
 const SITE_LOCATION_KEY = "event-management.site-location";
 const WELCOME_SEEN_PREFIX = "event-management.welcome-seen.";
 
+const AuthContext = createContext<AuthContextValue | undefined>(
+  undefined,
+);
+
+function isSupplier(user: AuthUser | null): boolean {
+  return Boolean(
+    user?.is_supplier ||
+      user?.role?.toUpperCase() === "SUPPLIER",
+  );
+}
+
 function hasSeenWelcome(userId: number | undefined): boolean {
   if (!userId) return true;
+
   try {
-    return localStorage.getItem(`${WELCOME_SEEN_PREFIX}${userId}`) === "1";
+    return (
+      localStorage.getItem(`${WELCOME_SEEN_PREFIX}${userId}`) === "1"
+    );
   } catch {
     return false;
   }
@@ -41,181 +86,342 @@ function hasSeenWelcome(userId: number | undefined): boolean {
 
 function markWelcomeSeen(userId: number | undefined): void {
   if (!userId) return;
+
   try {
     localStorage.setItem(`${WELCOME_SEEN_PREFIX}${userId}`, "1");
   } catch {
-    // Ignore storage error
+    // The interface remains usable when browser storage is unavailable.
   }
 }
 
 function getStoredPortalView(): PortalView | null {
   try {
-    const val = sessionStorage.getItem(PORTAL_VIEW_KEY);
-    return val === "customer" || val === "supplier" ? val : null;
+    const value = sessionStorage.getItem(PORTAL_VIEW_KEY);
+
+    return value === "customer" || value === "supplier"
+      ? value
+      : null;
   } catch {
     return null;
   }
 }
 
-function getStoredLocation(): SiteLocation {
+function storePortalView(view: PortalView): void {
   try {
-    const raw = localStorage.getItem(SITE_LOCATION_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as SiteLocation;
-    return typeof parsed === "object" && parsed !== null ? parsed : {};
+    sessionStorage.setItem(PORTAL_VIEW_KEY, view);
   } catch {
-    return {};
+    // Keep the selected view in memory when storage is unavailable.
   }
 }
-
-type AuthContextValue = {
-  user: AuthUser | null;
-  loading: boolean;
-  portalView: PortalView;
-  setPortalView: (view: PortalView) => void;
-  location: SiteLocation;
-  setLocation: (next: SiteLocation) => void;
-  welcomeOpen: boolean;
-  openWelcome: () => void;
-  dismissWelcome: () => void;
-  setAuthenticatedSession: (session: AuthSession) => void;
-  updateUserAndTokens: (
-    user: AuthUser,
-    tokens?: { access: string; refresh: string },
-  ) => void;
-  refreshUser: () => Promise<void>;
-  logout: () => Promise<void>;
-};
-
-const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 function resolvePortalView(
   user: AuthUser | null,
   preferred: PortalView | null,
 ): PortalView {
-  if (user?.is_supplier || user?.role === "SUPPLIER") {
-    return preferred ?? "supplier";
-  }
-  return "customer";
+  if (!isSupplier(user)) return "customer";
+
+  return preferred ?? "supplier";
 }
 
-export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(() => {
-    return getSession("user")?.user ?? null;
-  });
-  const [loading, setLoading] = useState(() => Boolean(getSession("user")));
-  const [portalView, setPortalViewState] = useState<PortalView>(() =>
-    resolvePortalView(getSession("user")?.user ?? null, getStoredPortalView()),
+function isValidId(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value > 0
   );
-  const [location, setLocationState] = useState<SiteLocation>(getStoredLocation);
-  const [welcomeOpen, setWelcomeOpen] = useState<boolean>(() => {
-    const initialUser = getSession("user")?.user;
-    return Boolean(initialUser && !hasSeenWelcome(initialUser.id));
+}
+
+function normalizeLocation(value: unknown): SiteLocation {
+  if (typeof value !== "object" || value === null) return {};
+
+  const source = value as Record<string, unknown>;
+  const result: SiteLocation = {};
+
+  if (isValidId(source.state_id)) {
+    result.state_id = source.state_id;
+
+    if (typeof source.state_name === "string") {
+      result.state_name = source.state_name.trim();
+    }
+  }
+
+  if (isValidId(source.city_id)) {
+    result.city_id = source.city_id;
+
+    if (typeof source.city_name === "string") {
+      result.city_name = source.city_name.trim();
+    }
+  }
+
+  return result;
+}
+
+function getStoredLocation(): SiteLocation {
+  try {
+    const raw = localStorage.getItem(SITE_LOCATION_KEY);
+
+    return raw ? normalizeLocation(JSON.parse(raw)) : {};
+  } catch {
+    return {};
+  }
+}
+
+function safelyClearSession(): void {
+  try {
+    clearSession("user");
+  } catch {
+    // In-memory authentication is cleared independently.
+  }
+}
+
+function persistUpdatedSession(session: AuthSession): void {
+  try {
+    saveSession(session, "user");
+  } catch {
+    // A storage failure should not discard a valid in-memory account.
+  }
+}
+
+export function AuthProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const [initialSession] = useState(() => getSession("user"));
+
+  const [user, setUser] = useState<AuthUser | null>(
+    initialSession?.user ?? null,
+  );
+
+  const userRef = useRef<AuthUser | null>(
+    initialSession?.user ?? null,
+  );
+
+  const sessionVersion = useRef(0);
+
+  const [loading, setLoading] = useState(
+    Boolean(initialSession),
+  );
+
+  const [portalView, setPortalViewState] = useState<PortalView>(
+    () =>
+      resolvePortalView(
+        initialSession?.user ?? null,
+        getStoredPortalView(),
+      ),
+  );
+
+  const portalViewRef = useRef(portalView);
+
+  const [location, setLocationState] = useState<SiteLocation>(
+    getStoredLocation,
+  );
+
+  const [welcomeOpen, setWelcomeOpen] = useState(() => {
+    const initialUser = initialSession?.user;
+
+    return Boolean(
+      initialUser && !hasSeenWelcome(initialUser.id),
+    );
   });
 
-  const openWelcome = useCallback(() => {
-    setWelcomeOpen(true);
+  const applyUser = useCallback((nextUser: AuthUser | null) => {
+    userRef.current = nextUser;
+    setUser(nextUser);
   }, []);
 
-  const dismissWelcome = useCallback(() => {
-    markWelcomeSeen(user?.id);
+  const applyPortalView = useCallback((next: PortalView) => {
+    portalViewRef.current = next;
+    setPortalViewState(next);
+    storePortalView(next);
+  }, []);
+
+  const resetAuthentication = useCallback(() => {
+    safelyClearSession();
+    applyUser(null);
+    applyPortalView("customer");
     setWelcomeOpen(false);
-  }, [user?.id]);
-
-  const setPortalView = useCallback(
-    (view: PortalView) => {
-      const next = resolvePortalView(user, view);
-      setPortalViewState(next);
-      try {
-        sessionStorage.setItem(PORTAL_VIEW_KEY, next);
-      } catch {
-        // Ignore storage error
-      }
-    },
-    [user],
-  );
-
-  const setLocation = useCallback((next: SiteLocation) => {
-    setLocationState(next);
-    try {
-      localStorage.setItem(SITE_LOCATION_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage error
-    }
-  }, []);
-
-  const refreshUser = useCallback(async () => {
-    const existing = getSession("user");
-    if (!existing) {
-      setUser(null);
-      setLoading(false);
-      return;
-    }
-
-    try {
-      const me = await getCurrentUser("user");
-      setUser(me);
-      const latestSession = getSession("user") ?? existing;
-      saveSession({ ...latestSession, user: me }, "user");
-      setPortalViewState((curr) => resolvePortalView(me, curr));
-    } catch {
-      clearSession("user");
-      setUser(null);
-      setPortalViewState("customer");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    setLoading(false);
+  }, [applyUser, applyPortalView]);
 
   useEffect(() => {
-    void refreshUser();
-  }, [refreshUser]);
+    function handleExpiredSession() {
+      sessionVersion.current += 1;
+      resetAuthentication();
+    }
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleExpiredSession);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleExpiredSession);
+  }, [resetAuthentication]);
 
-  const setAuthenticatedSession = useCallback((session: AuthSession) => {
-    saveSession(session, "user");
-    setUser(session.user);
-    setPortalViewState(resolvePortalView(session.user, getStoredPortalView()));
-    setLoading(false);
-    if (!hasSeenWelcome(session.user?.id)) {
+  const openWelcome = useCallback(() => {
+    if (userRef.current) {
       setWelcomeOpen(true);
     }
   }, []);
 
-  const updateUserAndTokens = useCallback(
-    (nextUser: AuthUser, tokens?: { access: string; refresh: string }) => {
-      const existing = getSession("user");
-      if (existing) {
-        saveSession(
-          {
-            access: tokens?.access ?? existing.access,
-            refresh: tokens?.refresh ?? existing.refresh,
-            user: nextUser,
-          },
-          "user",
-        );
-      }
-      setUser(nextUser);
-      setPortalViewState(resolvePortalView(nextUser, getStoredPortalView()));
+  const dismissWelcome = useCallback(() => {
+    markWelcomeSeen(userRef.current?.id);
+    setWelcomeOpen(false);
+  }, []);
+
+  const setPortalView = useCallback(
+    (view: PortalView) => {
+      applyPortalView(
+        resolvePortalView(userRef.current, view),
+      );
     },
-    [],
+    [applyPortalView],
+  );
+
+  const setLocation = useCallback((next: SiteLocation) => {
+    const normalized = normalizeLocation(next);
+
+    setLocationState(normalized);
+
+    try {
+      localStorage.setItem(
+        SITE_LOCATION_KEY,
+        JSON.stringify(normalized),
+      );
+    } catch {
+      // Location selection still works without persistent storage.
+    }
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    const version = ++sessionVersion.current;
+    const existing = getSession("user");
+
+    if (!existing) {
+      resetAuthentication();
+      return;
+    }
+
+    try {
+      const account = await getCurrentUser("user");
+
+      if (version !== sessionVersion.current) return;
+
+      const latest = getSession("user") ?? existing;
+
+      persistUpdatedSession({
+        ...latest,
+        user: account,
+      });
+
+      applyUser(account);
+
+      applyPortalView(
+        resolvePortalView(account, portalViewRef.current),
+      );
+    } catch (requestError) {
+      if (version !== sessionVersion.current) return;
+
+      if (
+        requestError instanceof ApiError &&
+        requestError.status === 401
+      ) {
+        resetAuthentication();
+      }
+
+      // Preserve the saved account on temporary network/server errors.
+      // Backend permissions remain authoritative for every request.
+    } finally {
+      if (version === sessionVersion.current) {
+        setLoading(false);
+      }
+    }
+  }, [applyUser, applyPortalView, resetAuthentication]);
+
+  useEffect(() => {
+    void refreshUser();
+
+    return () => {
+      sessionVersion.current += 1;
+    };
+  }, [refreshUser]);
+
+  const setAuthenticatedSession = useCallback(
+    (session: AuthSession) => {
+      // Persist before updating the interface so failures reach the caller.
+      saveSession(session, "user");
+
+      sessionVersion.current += 1;
+
+      applyUser(session.user);
+
+      applyPortalView(
+        resolvePortalView(
+          session.user,
+          getStoredPortalView(),
+        ),
+      );
+
+      setLoading(false);
+      setWelcomeOpen(!hasSeenWelcome(session.user.id));
+    },
+    [applyUser, applyPortalView],
+  );
+
+  const updateUserAndTokens = useCallback(
+    (
+      nextUser: AuthUser,
+      tokens?: {
+        access: string;
+        refresh: string;
+      },
+    ) => {
+      const existing = getSession("user");
+
+      if (
+        !userRef.current ||
+        userRef.current.id !== nextUser.id ||
+        (existing && existing.user.id !== nextUser.id)
+      ) {
+        return;
+      }
+
+      sessionVersion.current += 1;
+
+      if (existing) {
+        persistUpdatedSession({
+          access: tokens?.access ?? existing.access,
+          refresh: tokens?.refresh ?? existing.refresh,
+          user: nextUser,
+        });
+      }
+
+      applyUser(nextUser);
+
+      applyPortalView(
+        resolvePortalView(
+          nextUser,
+          portalViewRef.current,
+        ),
+      );
+
+      setLoading(false);
+    },
+    [applyUser, applyPortalView],
   );
 
   const logout = useCallback(async () => {
+    const version = ++sessionVersion.current;
+
     try {
-      await apiLogout("user");
+      const account = userRef.current;
+      if (account) {
+        await disableWebNotifications(portalViewRef.current, account.id).catch(() => undefined);
+      }
+      if (version === sessionVersion.current) await apiLogout("user");
     } catch {
-      clearSession("user");
+      // Local sign-out should still complete if the API is unavailable.
     } finally {
-      setUser(null);
-      setWelcomeOpen(false);
-      setPortalViewState("customer");
-      try {
-        sessionStorage.removeItem(PORTAL_VIEW_KEY);
-      } catch {
-        // Ignore storage error
+      if (version === sessionVersion.current) {
+        resetAuthentication();
       }
     }
-  }, []);
+  }, [resetAuthentication]);
 
   return (
     <AuthContext.Provider
@@ -240,10 +446,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error("useAuth must be used inside AuthProvider.");
+export function useAuth(): AuthContextValue {
+  const context = useContext(AuthContext);
+
+  if (!context) {
+    throw new Error(
+      "useAuth must be used inside AuthProvider.",
+    );
   }
-  return ctx;
+
+  return context;
 }

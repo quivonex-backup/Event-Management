@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 
 import {
   cancelCustomerRequest,
@@ -20,12 +20,12 @@ import {
   type RequestTimelineEvent,
 } from "../../api/platform";
 import {
-  Breadcrumbs,
   ConfirmModal,
   SkeletonCardGrid,
   StatusBadge,
   Stepper,
 } from "../../components/ui/PlatformUI";
+import PortalWorkspace from "../../components/website/PortalWorkspace";
 import SupportNotificationsPanel from "../../components/website/SupportNotificationsPanel";
 import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
@@ -63,7 +63,8 @@ function timelineStepFromStatus(status: string): number {
 }
 
 export function CustomerPortalPage({ section }: { section: Section }) {
-  const { user, location: siteLocation } = useAuth();
+  const { user, loading: accountLoading, setPortalView, location: siteLocation } = useAuth();
+  const location = useLocation();
   const { showToast } = usePackage();
   const { requestId } = useParams();
 
@@ -89,13 +90,17 @@ export function CustomerPortalPage({ section }: { section: Section }) {
   const [reviewDelivered, setReviewDelivered] = useState(true);
   const [reviewComment, setReviewComment] = useState("");
 
+  const listVersion = useRef(0);
+  const detailVersion = useRef(0);
+
   async function loadPortalLists() {
     if (!user) return;
+    const version = ++listVersion.current;
     setLoading(true);
     setApiError("");
     const [reqRes, revRes] = await Promise.allSettled([
       searchCustomerRequests({
-        ...(statusTab !== "ALL" ? { status: statusTab } : {}),
+        ...(section === "requests" && statusTab !== "ALL" ? { status: statusTab } : {}),
         ...(siteLocation.state_id ? { state_id: siteLocation.state_id } : {}),
         ...(siteLocation.city_id ? { city_id: siteLocation.city_id } : {}),
         page: 1,
@@ -103,6 +108,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
       }),
       searchCustomerReviews(1, 20),
     ]);
+    if (version !== listVersion.current) return;
     if (reqRes.status === "fulfilled") {
       setRequests(reqRes.value.results ?? []);
     } else {
@@ -122,24 +128,30 @@ export function CustomerPortalPage({ section }: { section: Section }) {
 
   useEffect(() => {
     void loadPortalLists();
+    return () => { listVersion.current += 1; };
   }, [user, section, statusTab, siteLocation.state_id, siteLocation.city_id]);
 
   async function loadRequestDetail(id: number) {
+    const version = ++detailVersion.current;
     setLoadingDetail(true);
+    setDetail(null);
+    setTimeline([]);
     try {
       const [detRes, tlRes] = await Promise.all([
         getCustomerRequestDetail(id),
         getCustomerRequestTimeline(id),
       ]);
+      if (version !== detailVersion.current) return;
       setDetail(detRes);
       setTimeline(tlRes ?? []);
     } catch (err) {
+      if (version !== detailVersion.current) return;
       showToast(
         err instanceof Error ? err.message : "Could not load request details.",
         { tone: "error" },
       );
     } finally {
-      setLoadingDetail(false);
+      if (version === detailVersion.current) setLoadingDetail(false);
     }
   }
 
@@ -150,7 +162,19 @@ export function CustomerPortalPage({ section }: { section: Section }) {
       return;
     }
     void loadRequestDetail(Number(requestId));
+    return () => { detailVersion.current += 1; };
   }, [user, requestId, section]);
+
+  if (user && section === "create") {
+    return (
+      <Navigate
+        to={requestId ? `/package-builder?draftId=${encodeURIComponent(requestId)}` : "/package-builder"}
+        replace
+      />
+    );
+  }
+
+  if (accountLoading) return <div className="container ek-page" role="status">Loading your workspace...</div>;
 
   if (!user) {
     return (
@@ -162,7 +186,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
             Sign in with your Event Karya account to manage requests, view matched connections, unlock phone &amp; email contacts, and leave verified reviews.
           </p>
           <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-            <Link className="btn btn-primary" to="/login?redirect=/customer/dashboard">
+            <Link className="btn btn-primary" to={`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`}>
               Sign In
             </Link>
             <Link className="btn btn-accent" to="/package-builder">
@@ -211,44 +235,40 @@ export function CustomerPortalPage({ section }: { section: Section }) {
     }
   }
 
+  const heading = section === "detail"
+    ? { title: requestId ? `Request #${requestId}` : "Request details", description: "Review your event details, supplier connections, and request timeline." }
+    : section === "reviews"
+      ? { title: "Reviews", description: "Review completed services and see replies from suppliers." }
+      : section === "support"
+        ? { title: location.pathname.endsWith("/support") ? "Help & support" : "Notifications", description: "Catch up on event updates or ask the Event Karya team for help." }
+        : section === "requests"
+          ? { title: "Event requests", description: "Find your drafts, track open requests, and review completed events." }
+          : { title: "Your event workspace", description: "Plan an event, check a request, or pick up where you left off." };
+
+  const requestRows = section === "dashboard" ? requests.slice(0, 5) : filteredRequests;
+
   return (
-    <div className="container ek-page">
-      <Breadcrumbs
-        items={[
-          { label: "Home", to: "/" },
-          { label: "My Requests Dashboard" },
-        ]}
-      />
-
-      <header className="ek-page-header" style={{ marginBottom: "1rem" }}>
-        <div>
-          <h1>My Requests Dashboard</h1>
-          <p className="text-muted" style={{ margin: "0.25rem 0 0" }}>
-            Live event requests, supplier connections, timelines, reviews, and support tickets.
-          </p>
-        </div>
-        <Link className="btn btn-primary btn-sm" to="/package-builder">
-          + New Event Request
+    <PortalWorkspace
+      workspace="Customer workspace"
+      title={heading.title}
+      description={heading.description}
+      links={[
+        { label: "Overview", to: "/customer/dashboard", icon: "overview", active: section === "dashboard" },
+        { label: "Event requests", to: "/customer/requests", icon: "requests", active: section === "requests" || section === "detail" },
+        { label: "Reviews", to: "/customer/reviews", icon: "reviews", active: section === "reviews", count: toReview.length },
+        { label: "Notifications", to: "/customer/notifications", icon: "alerts", active: section === "support" && !location.pathname.endsWith("/support") },
+        { label: "Help & support", to: "/customer/support", icon: "leads", active: location.pathname.endsWith("/support") },
+        { label: "Profile & security", to: "/account/profile", icon: "account" },
+      ]}
+      action={section === "detail"
+        ? <Link className="btn btn-secondary" to="/customer/requests">Back to requests</Link>
+        : <Link className="btn btn-primary" to="/package-builder">New event request</Link>}
+      switchAction={user.is_supplier && (
+        <Link className="btn btn-secondary" to="/supplier/dashboard" onClick={() => setPortalView("supplier")}>
+          Switch to supplier
         </Link>
-      </header>
-
-      <nav style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "1.25rem" }}>
-        {[
-          { label: "Requests & Connections", to: "/customer/dashboard", active: section === "dashboard" || section === "requests" || section === "detail" },
-          { label: `Reviews${toReview.length ? ` (${toReview.length})` : ""}`, to: "/customer/reviews", active: section === "reviews" },
-          { label: "Notifications & Support", to: "/customer/notifications", active: section === "support" },
-          { label: "Profile & Settings", to: "/account/profile", active: false },
-        ].map((t) => (
-          <Link
-            key={t.to}
-            to={t.to}
-            className={`btn btn-sm ${t.active ? "btn-primary" : "btn-secondary"}`}
-          >
-            {t.label}
-          </Link>
-        ))}
-      </nav>
-
+      )}
+    >
       {/* NOTIFICATIONS & SUPPORT */}
       {section === "support" && <SupportNotificationsPanel scope="customer" />}
 
@@ -352,46 +372,37 @@ export function CustomerPortalPage({ section }: { section: Section }) {
       {/* REQUESTS LIST & DETAIL */}
       {(section === "dashboard" || section === "requests" || section === "detail" || section === "create") && (
         <div style={{ display: "grid", gap: "1.4rem" }}>
-          <section className="card" style={{ display: "grid", gap: "0.9rem" }}>
-            <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
-              {[
-                { key: "ALL", label: "All" },
-                { key: "DRAFT", label: "Draft" },
-                { key: "SUBMITTED", label: "Submitted" },
-                { key: "UNDER_REVIEW", label: "Under Review" },
-                { key: "SUPPLIERS_CONTACTED", label: "Suppliers Contacted" },
-                { key: "CONFIRMED", label: "Confirmed" },
-                { key: "COMPLETED", label: "Completed" },
-                { key: "CANCELLED", label: "Cancelled" },
-              ].map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  className={`btn btn-sm ${statusTab === t.key ? "btn-primary" : "btn-secondary"}`}
-                  onClick={() => setStatusTab(t.key)}
-                >
-                  {t.label}
-                </button>
-              ))}
+          {section !== "detail" && <section className="card" style={{ display: "grid", gap: "1rem" }}>
+            <div className="ek-portal-item-actions" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <h2 className="ek-portal-section-heading">{section === "dashboard" ? "Recent requests" : "Find a request"}</h2>
+              {section === "dashboard" && <Link to="/customer/requests">View all requests</Link>}
             </div>
-
-            <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap" }}>
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter by request ID, event type, or city..."
-                style={{ flex: "1 1 15rem" }}
-              />
-              <input
-                type="date"
-                value={dateFilter}
-                onChange={(e) => setDateFilter(e.target.value)}
-                style={{ width: "auto" }}
-                aria-label="Filter by event date"
-              />
-            </div>
-
+            {section === "requests" && (
+              <div className="ek-portal-toolbar">
+                <label>
+                  Search requests
+                  <input type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder="Request ID, event, or city" />
+                </label>
+                <label>
+                  Status
+                  <select value={statusTab} onChange={(event) => setStatusTab(event.target.value)}>
+                    <option value="ALL">All statuses</option>
+                    <option value="DRAFT">Draft</option>
+                    <option value="SUBMITTED">Submitted</option>
+                    <option value="UNDER_REVIEW">Under review</option>
+                    <option value="SUPPLIERS_CONTACTED">Suppliers contacted</option>
+                    <option value="CONFIRMED">Confirmed</option>
+                    <option value="COMPLETED">Completed</option>
+                    <option value="CANCELLED">Cancelled</option>
+                  </select>
+                </label>
+                <label>
+                  Event date
+                  <input type="date" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} />
+                </label>
+              </div>
+            )}
             {apiError && (
               <div className="alert alert-error" role="alert">
                 {apiError}
@@ -400,35 +411,30 @@ export function CustomerPortalPage({ section }: { section: Section }) {
 
             {loading ? (
               <SkeletonCardGrid count={3} />
-            ) : filteredRequests.length === 0 ? (
-              <div style={{ textAlign: "center", paddingBlock: "2.25rem", display: "grid", gap: "0.75rem", justifyItems: "center" }}>
-                <span style={{ fontSize: "2rem" }}>📋</span>
-                <h3 style={{ margin: 0 }}>No requests found</h3>
-                <p className="text-muted" style={{ margin: 0 }}>
-                  Create your event package request to get matched with verified local suppliers.
-                </p>
-                <Link className="btn btn-primary" to="/package-builder">
-                  Build Your First Package →
-                </Link>
+            ) : apiError ? (
+              <button className="btn btn-secondary" style={{ justifySelf: "start" }} onClick={() => void loadPortalLists()}>Retry</button>
+            ) : requestRows.length === 0 ? (
+              <div className="ek-portal-empty">
+                <h3>{section === "requests" && (searchQuery || statusTab !== "ALL" || dateFilter) ? "No matching requests" : "No event requests yet"}</h3>
+                {section === "requests" && (searchQuery || statusTab !== "ALL" || dateFilter) ? (
+                  <button type="button" className="btn btn-secondary" onClick={() => { setSearchQuery(""); setStatusTab("ALL"); setDateFilter(""); }}>Clear filters</button>
+                ) : (
+                  <>
+                    <p className="text-muted">Start an event plan to tell us what you need.</p>
+                    <Link className="btn btn-primary" to="/package-builder">Build an event plan</Link>
+                  </>
+                )}
               </div>
             ) : (
               <div style={{ display: "grid", gap: "0.75rem" }}>
-                {filteredRequests.map((req) => (
+                {requestRows.map((req) => (
                   <div
                     key={req.id}
-                    className="card"
-                    style={{
-                      padding: "1rem",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: "0.85rem",
-                    }}
+                    className="ek-portal-item"
                   >
                     <div style={{ display: "grid", gap: "0.25rem" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                        <strong>🎉 #{req.id} {req.event_type.name}</strong>
+                        <strong>{req.event_type.name} ? #{req.id}</strong>
                         <StatusBadge status={req.status} />
                       </div>
                       <span className="text-muted ek-small">
@@ -438,7 +444,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                     </div>
 
                     <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-                      <Link className="btn btn-primary btn-sm" to={`/customer/requests/${req.id}`}>
+                      <Link className="btn btn-secondary btn-sm" to={`/customer/requests/${req.id}`}>
                         View Details
                       </Link>
                       {req.status === "DRAFT" && (
@@ -461,7 +467,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                 ))}
               </div>
             )}
-          </section>
+          </section>}
 
           {/* REQUEST DETAIL WORKSPACE */}
           {section === "detail" && (
@@ -485,6 +491,25 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                       </div>
                       <StatusBadge status={detail.status} />
                     </div>
+
+                    <dl style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 12rem), 1fr))",
+                      gap: "0.75rem", margin: 0,
+                    }}>
+                      <div style={{ minWidth: 0 }}>
+                        <dt className="ek-caption text-muted">Venue type</dt>
+                        <dd style={{ margin: "0.25rem 0 0", overflowWrap: "anywhere" }}>
+                          {detail.venue_type?.name || "Not specified"}
+                        </dd>
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <dt className="ek-caption text-muted">Venue name</dt>
+                        <dd style={{ margin: "0.25rem 0 0", overflowWrap: "anywhere" }}>
+                          {detail.venue || "Not specified"}
+                        </dd>
+                      </div>
+                    </dl>
 
                     {detail.status === "CANCELLED" ? (
                       <div className="alert alert-error">
@@ -718,14 +743,19 @@ export function CustomerPortalPage({ section }: { section: Section }) {
         danger
         onConfirm={async () => {
           if (deleteDraftId) {
-            await deleteCustomerRequest(deleteDraftId).catch(() => undefined);
-            setRequests((p) => p.filter((x) => x.id !== deleteDraftId));
+            try {
+              await deleteCustomerRequest(deleteDraftId);
+              setRequests((previous) => previous.filter((item) => item.id !== deleteDraftId));
+              showToast("Draft deleted.", { tone: "success" });
+            } catch (error) {
+              showToast(error instanceof Error ? error.message : "Could not delete the draft.", { tone: "error" });
+            }
           }
           setDeleteDraftId(null);
         }}
         onCancel={() => setDeleteDraftId(null)}
       />
-    </div>
+    </PortalWorkspace>
   );
 }
 

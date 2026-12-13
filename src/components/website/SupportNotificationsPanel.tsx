@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import {
   closeSupportTicket,
@@ -16,446 +16,549 @@ import {
   type TicketCategory,
 } from "../../api/platform";
 
-const TICKET_CATEGORIES: TicketCategory[] = [
-  "PAYMENT",
-  "REQUEST",
-  "DELIVERY",
-  "LISTING",
-  "ACCOUNT",
-  "OTHER",
+type Scope = "customer" | "supplier";
+import { useAuth } from "../../context/AuthContext";
+import { disableWebNotifications, enableWebNotifications, supportsWebNotifications, webNotificationsEnabled } from "../../lib/webNotifications";
+
+type Tab = "notifications" | "support";
+const PAGE_SIZE = 20;
+const CATEGORIES: TicketCategory[] = [
+  "PAYMENT", "REQUEST", "DELIVERY", "LISTING", "ACCOUNT", "OTHER",
 ];
 
-function groupNotificationsByDate(list: NotificationItem[]) {
-  const now = new Date();
-  const todayStr = now.toDateString();
-  const yest = new Date(now);
-  yest.setDate(now.getDate() - 1);
-  const yestStr = yest.toDateString();
+function errorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
+}
 
-  const groups: Record<"Today" | "Yesterday" | "Earlier", NotificationItem[]> = {
-    Today: [],
-    Yesterday: [],
-    Earlier: [],
+function dateLabel(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleString();
+}
+
+function positiveId(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+    ? value : null;
+}
+
+function groupNotifications(items: NotificationItem[]) {
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const groups: Record<string, NotificationItem[]> = {
+    Today: [], Yesterday: [], Earlier: [],
   };
-
-  for (const item of list) {
-    const dStr = new Date(item.created_at).toDateString();
-    if (dStr === todayStr) groups.Today.push(item);
-    else if (dStr === yestStr) groups.Yesterday.push(item);
-    else groups.Earlier.push(item);
+  for (const item of items) {
+    const day = new Date(item.created_at).toDateString();
+    const key = day === today.toDateString() ? "Today"
+      : day === yesterday.toDateString() ? "Yesterday" : "Earlier";
+    groups[key].push(item);
   }
   return groups;
 }
 
-export function SupportNotificationsPanel({
-  scope,
-}: {
-  scope: "customer" | "supplier";
+function Pagination({ page, pages, disabled, onChange }: {
+  page: number;
+  pages: number;
+  disabled: boolean;
+  onChange: (page: number) => void;
 }) {
-  const navigate = useNavigate();
-  const [subTab, setSubTab] = useState<"notifications" | "support">(
-    "notifications",
+  if (pages <= 1) return null;
+  return (
+    <nav className="sn-pagination" aria-label="Results pagination">
+      <button type="button" className="btn btn-secondary" disabled={disabled || page <= 1}
+        onClick={() => onChange(page - 1)}>Previous</button>
+      <span className="sn-muted">Page {page} of {pages}</span>
+      <button type="button" className="btn btn-secondary" disabled={disabled || page >= pages}
+        onClick={() => onChange(page + 1)}>Next</button>
+    </nav>
   );
+}
 
-  // Notifications
+export function SupportNotificationsPanel({ scope }: { scope: Scope }) {
+  return <SupportWorkspace key={scope} scope={scope} />;
+}
+
+function SupportWorkspace({ scope }: { scope: Scope }) {
+  const { user } = useAuth();
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMessage, setPushMessage] = useState("");
+
+  async function toggleBrowserNotifications() {
+    if (!user || pushBusy) return;
+    setPushBusy(true);
+    setPushMessage("");
+    try {
+      if (webNotificationsEnabled(user.id)) {
+        await disableWebNotifications(scope, user.id);
+        setPushMessage("Browser notifications turned off.");
+      } else {
+        await enableWebNotifications(scope, user.id);
+        setPushMessage("Browser notifications turned on.");
+      }
+    } catch (error) {
+      setPushMessage(errorMessage(error, "Could not update browser notifications."));
+    } finally {
+      setPushBusy(false);
+    }
+  }
+  const navigate = useNavigate();
+  const location = useLocation();
+  const id = useId();
+  const notificationVersion = useRef(0);
+  const ticketVersion = useRef(0);
+  const detailVersion = useRef(0);
+  const notificationLock = useRef(false);
+  const ticketLock = useRef(false);
+  const mounted = useRef(true);
+  const createFile = useRef<HTMLInputElement>(null);
+  const replyFile = useRef<HTMLInputElement>(null);
+  const selectedId = useRef<number | null>(null);
+
+  const [tab, setTab] = useState<Tab>(() =>
+    location.pathname.endsWith("/support") ? "support" : "notifications",
+  );
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [filterUnreadOnly, setFilterUnreadOnly] = useState(false);
-  const [loadingNotif, setLoadingNotif] = useState(true);
-  const [notifError, setNotifError] = useState("");
+  const [unread, setUnread] = useState(0);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [notificationPage, setNotificationPage] = useState(1);
+  const [notificationPages, setNotificationPages] = useState(1);
+  const [notificationLoading, setNotificationLoading] = useState(true);
+  const [notificationError, setNotificationError] = useState("");
+  const [notificationBusy, setNotificationBusy] = useState(false);
+  const [notificationAttempt, setNotificationAttempt] = useState(0);
 
-  // Support tickets
   const [tickets, setTickets] = useState<SupportTicketSummary[]>([]);
-  const [selectedTicket, setSelectedTicket] =
-    useState<SupportTicketDetail | null>(null);
-  const [loadingTickets, setLoadingTickets] = useState(false);
-  const [ticketError, setTicketError] = useState("");
-  const [ticketStatusFilter, setTicketStatusFilter] = useState("");
-
-  // New ticket form
+  const [status, setStatus] = useState("");
+  const [ticketPage, setTicketPage] = useState(1);
+  const [ticketPages, setTicketPages] = useState(1);
+  const [ticketLoading, setTicketLoading] = useState(false);
+  const [ticketListError, setTicketListError] = useState("");
+  const [ticketAttempt, setTicketAttempt] = useState(0);
+  const [selectedTicket, setSelectedTicket] = useState<SupportTicketDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+  const [ticketBusy, setTicketBusy] = useState<"create" | "reply" | "close" | null>(null);
+  const [actionError, setActionError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [showCreate, setShowCreate] = useState(false);
   const [subject, setSubject] = useState("");
   const [category, setCategory] = useState<TicketCategory>("OTHER");
   const [message, setMessage] = useState("");
   const [attachment, setAttachment] = useState<File | null>(null);
-  const [creatingTicket, setCreatingTicket] = useState(false);
-
-  // Reply form
-  const [replyText, setReplyText] = useState("");
+  const [reply, setReply] = useState("");
   const [replyAttachment, setReplyAttachment] = useState<File | null>(null);
-  const [replying, setReplying] = useState(false);
 
-  async function loadNotifications(unreadOnly = filterUnreadOnly) {
-    setLoadingNotif(true);
-    setNotifError("");
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      notificationVersion.current++;
+      ticketVersion.current++;
+      detailVersion.current++;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (location.pathname.endsWith("/support")) setTab("support");
+    if (location.pathname.endsWith("/notifications")) setTab("notifications");
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const version = ++notificationVersion.current;
+    setNotificationLoading(true);
+    setNotificationError("");
+    void searchNotifications(scope, {
+      ...(unreadOnly ? { is_read: false } : {}),
+      page: notificationPage, page_size: PAGE_SIZE,
+    }).then((result) => {
+      if (!mounted.current || version !== notificationVersion.current) return;
+      const pages = Math.max(1, result.total_pages);
+      if (notificationPage > pages) {
+        setNotificationPage(pages);
+        return;
+      }
+      setNotifications(result.results ?? []);
+      setUnread(result.unread_count ?? 0);
+      setNotificationPages(pages);
+    }).catch((error: unknown) => {
+      if (mounted.current && version === notificationVersion.current) {
+        setNotificationError(errorMessage(error, "Could not load notifications."));
+      }
+    }).finally(() => {
+      if (mounted.current && version === notificationVersion.current) setNotificationLoading(false);
+    });
+    return () => { notificationVersion.current++; };
+  }, [scope, unreadOnly, notificationPage, notificationAttempt]);
+
+  useEffect(() => {
+    if (tab !== "support") return;
+    const version = ++ticketVersion.current;
+    setTicketLoading(true);
+    setTicketListError("");
+    void searchSupportTickets(scope, {
+      ...(status ? { status } : {}), page: ticketPage, page_size: PAGE_SIZE,
+    }).then((result) => {
+      if (!mounted.current || version !== ticketVersion.current) return;
+      const pages = Math.max(1, result.total_pages);
+      if (ticketPage > pages) {
+        setTicketPage(pages);
+        return;
+      }
+      setTickets(result.results ?? []);
+      setTicketPages(pages);
+    }).catch((error: unknown) => {
+      if (mounted.current && version === ticketVersion.current) {
+        setTicketListError(errorMessage(error, "Could not load tickets."));
+      }
+    }).finally(() => {
+      if (mounted.current && version === ticketVersion.current) setTicketLoading(false);
+    });
+    return () => { ticketVersion.current++; };
+  }, [scope, tab, status, ticketPage, ticketAttempt]);
+
+  async function notificationAction(task: () => Promise<unknown>) {
+    if (notificationLock.current) return;
+    notificationLock.current = true;
+    setNotificationBusy(true);
+    setNotificationError("");
     try {
-      const res = await searchNotifications(scope, {
-        ...(unreadOnly ? { is_read: false } : {}),
-        page: 1,
-        page_size: 25,
-      });
-      setNotifications(res.results ?? []);
-      setUnreadCount(res.unread_count ?? 0);
-    } catch (err) {
-      setNotifications([]);
-      setUnreadCount(0);
-      setNotifError(
-        err instanceof Error ? err.message : "Could not load notifications.",
-      );
+      await task();
+      window.dispatchEvent(new Event("website-notifications-updated"));
+      if (mounted.current) setNotificationAttempt((value) => value + 1);
+    } catch (error) {
+      if (mounted.current) setNotificationError(errorMessage(error, "Could not update notifications."));
     } finally {
-      setLoadingNotif(false);
+      notificationLock.current = false;
+      if (mounted.current) setNotificationBusy(false);
     }
   }
 
-  async function loadTickets(status = ticketStatusFilter) {
-    setLoadingTickets(true);
-    setTicketError("");
+  async function openTicket(ticketId: number) {
+    if (ticketLock.current) return;
+    if (selectedTicket?.id !== ticketId && (reply.trim() || replyAttachment)) {
+      if (!window.confirm("Discard your unsent reply and open another ticket?")) return;
+    }
+    const version = ++detailVersion.current;
+    selectedId.current = ticketId;
+    setDetailLoading(true);
+    setDetailError("");
+    setActionError("");
+    setNotice("");
+    setSelectedTicket(null);
+    setReply("");
+    setReplyAttachment(null);
     try {
-      const res = await searchSupportTickets(scope, {
-        ...(status ? { status } : {}),
-        page: 1,
-        page_size: 25,
-      });
-      setTickets(res.results ?? []);
-    } catch (err) {
-      setTicketError(
-        err instanceof Error ? err.message : "Could not load support tickets.",
-      );
+      const result = await getSupportTicketDetail(scope, ticketId);
+      if (mounted.current && version === detailVersion.current) setSelectedTicket(result);
+    } catch (error) {
+      if (mounted.current && version === detailVersion.current) {
+        setDetailError(errorMessage(error, "Could not open this ticket."));
+      }
     } finally {
-      setLoadingTickets(false);
+      if (mounted.current && version === detailVersion.current) setDetailLoading(false);
     }
   }
 
-  useEffect(() => {
-    void loadNotifications(filterUnreadOnly);
-  }, [scope, filterUnreadOnly]);
-
-  useEffect(() => {
-    if (subTab === "support") {
-      void loadTickets(ticketStatusFilter);
-    }
-  }, [subTab, scope, ticketStatusFilter]);
-
-  function openNotificationTarget(item: NotificationItem) {
-    const data = item.data ?? {};
-    const requestId = data.request_id;
-    const leadId = data.lead_id;
-    const ticketId = data.ticket_id;
-
+  async function openNotification(item: NotificationItem) {
+    if (notificationLock.current) return;
     if (!item.is_read) {
-      void markNotificationsRead(scope, { ids: [item.id] }).catch(() => undefined);
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === item.id ? { ...n, is_read: true } : n)),
-      );
-      setUnreadCount((c) => Math.max(0, c - 1));
+      await notificationAction(() => markNotificationsRead(scope, { ids: [item.id] }));
     }
+    if (!mounted.current) return;
+    const data = item.data ?? {};
+    const requestId = positiveId(data.request_id);
+    const leadId = positiveId(data.lead_id);
+    const ticketId = positiveId(data.ticket_id);
+    if (item.kind.startsWith("ticket.") && ticketId) {
+      setTab("support");
+      void openTicket(ticketId);
+    } else if (scope === "customer") {
+      navigate(item.kind === "review.request" ? "/customer/reviews"
+        : requestId ? `/customer/requests/${requestId}` : "/customer/dashboard");
+    } else {
+      navigate(leadId ? `/supplier/leads/${leadId}`
+        : item.kind.startsWith("lead.") ? "/supplier/leads"
+        : item.kind.startsWith("listing.") ? "/supplier/listings"
+        : item.kind.startsWith("payment.") || item.kind.startsWith("subscription.") ? "/supplier/payments"
+        : item.kind.startsWith("supplier.") ? "/supplier/profile" : "/supplier/dashboard");
+    }
+  }
 
-    if (item.kind.startsWith("ticket.") && typeof ticketId === "number") {
-      setSubTab("support");
-      void openTicketChat(ticketId);
+  async function mutateTicket(kind: "create" | "reply" | "close", event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    if (ticketLock.current || detailLoading) return;
+    setActionError("");
+    setNotice("");
+    if (kind === "create" && (!subject.trim() || !message.trim())) {
+      setActionError("Enter a subject and message.");
       return;
     }
-
-    if (scope === "customer") {
-      if (item.kind === "review.request") navigate("/customer/reviews");
-      else if (typeof requestId === "number") navigate(`/customer/requests/${requestId}`);
-      else navigate("/customer/dashboard");
-    } else {
-      if (item.kind.startsWith("lead.") || typeof leadId === "number") navigate("/supplier/leads");
-      else if (item.kind.startsWith("listing.")) navigate("/supplier/listings");
-      else if (item.kind.startsWith("payment.") || item.kind.startsWith("subscription.")) navigate("/supplier/payments");
-      else if (item.kind.startsWith("supplier.")) navigate("/supplier/profile");
+    if (kind !== "create" && !selectedTicket) return;
+    if (kind === "reply" && !reply.trim()) {
+      setActionError("Enter your reply before sending.");
+      return;
     }
-  }
-
-  async function openTicketChat(id: number) {
-    setTicketError("");
+    if (kind === "close" && !window.confirm("Close this support ticket?")) return;
+    ticketLock.current = true;
+    setTicketBusy(kind);
     try {
-      setSelectedTicket(await getSupportTicketDetail(scope, id));
-    } catch (err) {
-      setTicketError(
-        err instanceof Error ? err.message : "Could not open support ticket.",
-      );
-    }
-  }
-
-  async function handleCreateTicket(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setCreatingTicket(true);
-    setTicketError("");
-    try {
-      const created = await createSupportTicket(scope, {
-        subject: subject.trim(),
-        category,
-        message: message.trim(),
-        attachment,
-      });
-      setSubject("");
-      setMessage("");
-      setAttachment(null);
-      setSelectedTicket(created);
-      await loadTickets(ticketStatusFilter);
-    } catch (err) {
-      setTicketError(
-        err instanceof Error ? err.message : "Could not create support ticket.",
-      );
+      const result = kind === "create"
+        ? await createSupportTicket(scope, { subject: subject.trim(), category, message: message.trim(), attachment })
+        : kind === "reply"
+          ? await replySupportTicket(scope, { id: selectedTicket!.id, message: reply.trim(), attachment: replyAttachment })
+          : await closeSupportTicket(scope, selectedTicket!.id);
+      if (!mounted.current) return;
+      detailVersion.current++;
+      selectedId.current = result.id;
+      setSelectedTicket(result);
+      setTicketAttempt((value) => value + 1);
+      if (kind === "create") {
+        setSubject(""); setMessage(""); setAttachment(null); setCategory("OTHER");
+        setReply(""); setReplyAttachment(null); setShowCreate(false);
+        if (createFile.current) createFile.current.value = "";
+      }
+      if (kind === "reply") {
+        setReply(""); setReplyAttachment(null);
+        if (replyFile.current) replyFile.current.value = "";
+      }
+      setNotice(kind === "create" ? "Ticket created." : kind === "reply" ? "Reply sent." : "Ticket closed.");
+    } catch (error) {
+      if (mounted.current) setActionError(errorMessage(error, "Could not complete this action. Please retry."));
     } finally {
-      setCreatingTicket(false);
+      ticketLock.current = false;
+      if (mounted.current) setTicketBusy(null);
     }
   }
 
-  async function handleReplyTicket(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedTicket || !replyText.trim()) return;
-    setReplying(true);
-    setTicketError("");
-    try {
-      const updated = await replySupportTicket(scope, {
-        id: selectedTicket.id,
-        message: replyText.trim(),
-        attachment: replyAttachment,
-      });
-      setSelectedTicket(updated);
-      setReplyText("");
-      setReplyAttachment(null);
-      await loadTickets(ticketStatusFilter);
-    } catch (err) {
-      setTicketError(
-        err instanceof Error ? err.message : "Could not send reply.",
-      );
-    } finally {
-      setReplying(false);
-    }
-  }
-
-  const grouped = groupNotificationsByDate(
-    filterUnreadOnly ? notifications.filter((n) => !n.is_read) : notifications,
-  );
+  const grouped = groupNotifications(notifications);
+  const ticketDisabled = ticketBusy !== null || detailLoading;
 
   return (
-    <div style={{ display: "grid", gap: "1rem" }}>
-      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-        <button
-          type="button"
-          className={`btn btn-sm ${subTab === "notifications" ? "btn-primary" : "btn-secondary"}`}
-          onClick={() => setSubTab("notifications")}
-        >
-          Notifications ({unreadCount} unread)
+    <div className="sn-workspace">
+      <style>{`
+        .sn-workspace{display:grid;gap:16px;min-width:0;color:var(--text)}
+        .sn-workspace *{box-sizing:border-box}
+        .sn-tabs,.sn-toolbar,.sn-actions,.sn-pagination{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+        .sn-toolbar{justify-content:space-between}
+        .sn-tabs{padding:5px;border:1px solid var(--border);border-radius:12px;background:var(--surface);width:fit-content;max-width:100%}
+        .sn-workspace .btn{min-height:44px;padding:10px 13px;border-radius:9px;font-size:13px;white-space:normal}
+        .sn-workspace button:disabled{opacity:.6;cursor:not-allowed}
+        .sn-workspace :is(button,input,textarea,select,a):focus-visible{outline:2px solid var(--primary);outline-offset:3px}
+        .sn-panel{min-width:0;padding:20px;border:1px solid var(--border);border-radius:13px;background:var(--surface)}
+        .sn-panel h2{margin:0;color:var(--text);font-size:18px;line-height:1.4}
+        .sn-panel h3{margin:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+        .sn-muted{color:var(--muted);font-size:12px;line-height:1.6}
+        .sn-empty{margin:0;padding:24px 0;color:var(--muted);font-size:14px;line-height:1.7}
+        .sn-error,.sn-notice{margin:12px 0;padding:12px;border:1px solid var(--border);border-left:3px solid var(--error,#b42318);border-radius:9px;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+        .sn-error{color:var(--error,#b42318)}
+        .sn-notice{border-left-color:var(--success,#15803d)}
+        .sn-group{display:grid;gap:10px;margin-top:20px}
+        .sn-group-title{margin:0;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+        .sn-notification{display:grid;gap:8px;padding:14px;border:1px solid var(--border);border-radius:10px;min-width:0}
+        .sn-notification[data-unread="true"]{background:var(--soft,var(--surface));border-left:3px solid var(--primary)}
+        .sn-open-notification{display:grid;gap:7px;width:100%;min-width:0;border:0;padding:4px 0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
+        .sn-open-notification strong{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+        .sn-body{margin:0;font-size:13px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+        .sn-ticket-grid{display:grid;grid-template-columns:minmax(230px,.75fr) minmax(0,1.25fr);gap:16px;align-items:start}
+        .sn-ticket-list{display:grid;gap:8px;margin-top:14px}
+        .sn-ticket-option{display:grid;gap:6px;width:100%;min-height:48px;padding:12px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);font:inherit;text-align:left;cursor:pointer}
+        .sn-ticket-option[aria-pressed="true"]{border-color:var(--primary);background:var(--soft,var(--surface))}
+        .sn-ticket-option strong{font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+        .sn-status{font-size:11px;color:var(--primary);font-weight:700}
+        .sn-form{display:grid;gap:14px;margin-top:16px}
+        .sn-field{display:grid;gap:7px;min-width:0}
+        .sn-field label{font-size:13px;font-weight:600}
+        .sn-workspace :is(input,select,textarea){width:100%;min-width:0;min-height:44px;padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);font:inherit;font-size:16px}
+        .sn-workspace input[type="file"]{font-size:12px;padding:8px}
+        .sn-workspace textarea{resize:vertical;line-height:1.6}
+        .sn-filter{display:grid;gap:6px;margin-top:14px}
+        .sn-filter label{font-size:12px;color:var(--muted)}
+        .sn-messages{display:grid;gap:12px;margin-top:18px}
+        .sn-message{min-width:0;padding:13px;border:1px solid var(--border);border-radius:10px}
+        .sn-message[data-staff="true"]{background:var(--soft,var(--surface))}
+        .sn-message strong{font-size:12px;overflow-wrap:anywhere}
+        .sn-message a{display:inline-flex;align-items:center;min-height:44px;color:var(--primary);font-size:12px;overflow-wrap:anywhere}
+        .sn-reply{margin-top:20px;padding-top:16px;border-top:1px solid var(--border)}
+        .sn-pagination{justify-content:space-between;margin-top:18px}
+        @media(max-width:760px){.sn-ticket-grid{grid-template-columns:minmax(0,1fr)}.sn-panel{padding:16px}.sn-tabs{width:100%}.sn-tabs>.btn{flex:1}.sn-panel h2{font-size:17px}}
+        @media(hover:hover){.sn-ticket-option:hover{border-color:var(--primary)}.sn-open-notification:hover strong{text-decoration:underline}}
+      `}</style>
+
+      <div className="sn-tabs" role="group" aria-label="Choose notifications or support">
+        <button type="button" className={`btn ${tab === "notifications" ? "btn-primary" : "btn-secondary"}`}
+          aria-pressed={tab === "notifications"} onClick={() => setTab("notifications")}>
+          Notifications{unread > 0 ? ` (${unread} unread)` : ""}
         </button>
-        <button
-          type="button"
-          className={`btn btn-sm ${subTab === "support" ? "btn-primary" : "btn-secondary"}`}
-          onClick={() => setSubTab("support")}
-        >
-          Help &amp; Support Tickets
-        </button>
+        <button type="button" className={`btn ${tab === "support" ? "btn-primary" : "btn-secondary"}`}
+          aria-pressed={tab === "support"} onClick={() => setTab("support")}>Help & support</button>
       </div>
 
-      {subTab === "notifications" && (
-        <section className="card" style={{ display: "grid", gap: "1rem" }}>
-          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "0.65rem", alignItems: "center" }}>
-            <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Notifications</h2>
-            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setFilterUnreadOnly((prev) => !prev)}
-              >
-                {filterUnreadOnly ? "Show All" : "Unread Only"}
+      {tab === "notifications" ? (
+        <section className="sn-panel" aria-label="Notifications" aria-busy={notificationLoading || notificationBusy}>
+          <div className="sn-toolbar">
+            <h2>Notifications</h2>
+            <div className="sn-actions">
+              <button type="button" className="btn btn-secondary" disabled={notificationBusy}
+                aria-pressed={unreadOnly} onClick={() => { setUnreadOnly((value) => !value); setNotificationPage(1); }}>
+                {unreadOnly ? "Show all" : "Unread only"}
               </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={unreadCount === 0}
-                onClick={() => {
-                  setNotifications((p) => p.map((n) => ({ ...n, is_read: true })));
-                  setUnreadCount(0);
-                  void markNotificationsRead(scope, { all: true }).catch(() => undefined);
-                }}
-              >
-                Mark All as Read
-              </button>
+              <button type="button" className="btn btn-secondary" disabled={notificationLoading || notificationBusy}
+                onClick={() => setNotificationAttempt((value) => value + 1)}>Refresh</button>
+              <button type="button" className="btn btn-secondary" disabled={unread === 0 || notificationBusy || notificationLoading}
+                onClick={() => void notificationAction(() => markNotificationsRead(scope, { all: true }))}>Mark all read</button>
             </div>
           </div>
-
-          {loadingNotif ? (
-            <p className="text-muted">Loading notifications…</p>
-          ) : notifError ? (
-            <div className="alert alert-error" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-              <span>{notifError}</span>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void loadNotifications(filterUnreadOnly)}>
-                Retry
+          {user && supportsWebNotifications() && (
+            <div className="sn-actions">
+              <button type="button" className="btn btn-secondary" disabled={pushBusy} onClick={() => void toggleBrowserNotifications()}>
+                {webNotificationsEnabled(user.id) ? "Turn off browser notifications" : "Turn on browser notifications"}
               </button>
+              {pushMessage && <span role="status">{pushMessage}</span>}
             </div>
-          ) : notifications.length === 0 ? (
-            <p className="text-muted" style={{ margin: 0 }}>
-              No notifications yet.
-            </p>
-          ) : (
-            (["Today", "Yesterday", "Earlier"] as const).map((groupLabel) => {
-              const items = grouped[groupLabel];
-              if (items.length === 0) return null;
-              return (
-                <div key={groupLabel} style={{ display: "grid", gap: "0.55rem" }}>
-                  <strong className="ek-caption text-muted" style={{ textTransform: "uppercase", letterSpacing: "0.08em" }}>
-                    {groupLabel}
-                  </strong>
-                  {items.map((n) => (
-                    <article
-                      key={n.id}
-                      className="card"
-                      style={{
-                        padding: "0.9rem",
-                        background: n.is_read ? "var(--surface)" : "var(--soft)",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        gap: "0.75rem",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                      }}
-                    >
-                      <div
-                        style={{ display: "grid", gap: "0.25rem", cursor: "pointer", flex: "1 1 18rem" }}
-                        onClick={() => openNotificationTarget(n)}
-                      >
-                        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                          <strong>{n.title}</strong>
-                          {!n.is_read && <span className="badge">Unread</span>}
-                        </div>
-                        <p className="text-muted ek-small" style={{ margin: 0 }}>{n.body}</p>
-                        <span className="text-muted ek-caption">
-                          {new Date(n.created_at).toLocaleString()}
-                        </span>
-                      </div>
-
-                      <div style={{ display: "flex", gap: "0.4rem" }}>
-                        {!n.is_read && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() =>
-                              void markNotificationsRead(scope, { ids: [n.id] }).then(() =>
-                                loadNotifications(),
-                              )
+          )}
+          {notificationError && <div className="sn-error" role="alert">{notificationError}{" "}
+            <button type="button" className="btn btn-secondary" disabled={notificationLoading || notificationBusy}
+              onClick={() => setNotificationAttempt((value) => value + 1)}>Retry</button>
+          </div>}
+          {notificationLoading ? <p className="sn-empty" role="status">Loading notifications…</p>
+            : notificationError ? null : notifications.length === 0
+              ? <p className="sn-empty">{unreadOnly ? "You’re all caught up. No unread notifications." : "No notifications yet. Your updates will appear here."}</p>
+              : Object.entries(grouped).map(([label, items]) => items.length > 0 && (
+                <div className="sn-group" key={label}>
+                  <h3 className="sn-group-title">{label}</h3>
+                  {items.map((item) => (
+                    <article key={item.id} className="sn-notification" data-unread={!item.is_read}>
+                      <button type="button" className="sn-open-notification" disabled={notificationBusy}
+                        onClick={() => void openNotification(item)}>
+                        <strong>{item.title}{!item.is_read && <span className="sn-status"> · Unread</span>}</strong>
+                        <span className="sn-body">{item.body}</span>
+                        <span className="sn-muted">{dateLabel(item.created_at)}</span>
+                      </button>
+                      <div className="sn-actions">
+                        {!item.is_read && <button type="button" className="btn btn-secondary" disabled={notificationBusy}
+                          onClick={() => void notificationAction(() => markNotificationsRead(scope, { ids: [item.id] }))}>Mark read</button>}
+                        <button type="button" className="btn btn-secondary" disabled={notificationBusy}
+                          aria-label={`Delete notification: ${item.title}`}
+                          onClick={() => {
+                            if (window.confirm("Delete this notification?")) {
+                              void notificationAction(() => deleteNotifications(scope, { ids: [item.id] }));
                             }
-                          >
-                            Mark read
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() =>
-                            void deleteNotifications(scope, { ids: [n.id] }).then(() =>
-                              loadNotifications(),
-                            )
-                          }
-                        >
-                          Delete
-                        </button>
+                          }}>Delete</button>
                       </div>
                     </article>
                   ))}
                 </div>
-              );
-            })
-          )}
+              ))}
+          {!notificationError && <Pagination page={notificationPage} pages={notificationPages}
+            disabled={notificationLoading || notificationBusy} onChange={setNotificationPage} />}
         </section>
-      )}
+      ) : (
+        <>
+          <div className="sn-toolbar">
+            <div><h2 style={{ margin: 0, fontSize: 18 }}>Help & support</h2>
+              <p className="sn-muted" style={{ margin: "5px 0 0" }}>Create a ticket or continue an existing conversation.</p></div>
+            <button type="button" className="btn btn-primary" disabled={ticketDisabled}
+              aria-expanded={showCreate} onClick={() => setShowCreate((value) => !value)}>
+              {showCreate ? "Hide new ticket form" : "Create a ticket"}
+            </button>
+          </div>
+          {actionError && <p className="sn-error" role="alert">{actionError}</p>}
+          {notice && <p className="sn-notice" role="status">{notice}</p>}
+          {showCreate && (
+            <section className="sn-panel">
+              <h2>New support ticket</h2>
+              <form className="sn-form" onSubmit={(event) => void mutateTicket("create", event)} aria-busy={ticketBusy === "create"}>
+                <div className="sn-field"><label htmlFor={`${id}-subject`}>Subject *</label>
+                  <input id={`${id}-subject`} required maxLength={150} value={subject} disabled={ticketDisabled}
+                    onChange={(event) => setSubject(event.target.value)} placeholder="Briefly describe your issue" /></div>
+                <div className="sn-field"><label htmlFor={`${id}-category`}>Category</label>
+                  <select id={`${id}-category`} value={category} disabled={ticketDisabled}
+                    onChange={(event) => setCategory(event.target.value as TicketCategory)}>
+                    {CATEGORIES.map((value) => <option key={value} value={value}>{value.charAt(0) + value.slice(1).toLowerCase()}</option>)}
+                  </select></div>
+                <div className="sn-field"><label htmlFor={`${id}-message`}>Message *</label>
+                  <textarea id={`${id}-message`} rows={4} required maxLength={5000} value={message} disabled={ticketDisabled}
+                    onChange={(event) => setMessage(event.target.value)} placeholder="Include the details our team needs to help." /></div>
+                <div className="sn-field"><label htmlFor={`${id}-attachment`}>Attachment (optional)</label>
+                  <input ref={createFile} id={`${id}-attachment`} type="file" accept=".pdf,image/jpeg,image/png,image/webp"
+                    disabled={ticketDisabled} onChange={(event) => setAttachment(event.target.files?.[0] ?? null)} />
+                  <span className="sn-muted">PDF, JPG, PNG or WebP. Server upload limits apply.</span></div>
+                <div><button type="submit" className="btn btn-primary" disabled={ticketDisabled}>
+                  {ticketBusy === "create" ? "Creating ticket…" : "Submit ticket"}</button></div>
+              </form>
+            </section>
+          )}
+          <div className="sn-ticket-grid">
+            <section className="sn-panel" aria-busy={ticketLoading}>
+              <div className="sn-toolbar"><h2>My tickets</h2>
+                <button type="button" className="btn btn-secondary" disabled={ticketLoading}
+                  onClick={() => setTicketAttempt((value) => value + 1)}>Refresh</button></div>
+              <div className="sn-filter"><label htmlFor={`${id}-status`}>Ticket status</label>
+                <select id={`${id}-status`} value={status} onChange={(event) => { setStatus(event.target.value); setTicketPage(1); }}>
+                  <option value="">All statuses</option><option value="OPEN">Open</option>
+                  <option value="RESOLVED">Resolved</option><option value="CLOSED">Closed</option>
+                </select></div>
+              {ticketListError && <p className="sn-error" role="alert">{ticketListError}</p>}
+              {ticketLoading ? <p className="sn-empty" role="status">Loading tickets…</p>
+                : ticketListError ? <button type="button" className="btn btn-secondary"
+                  onClick={() => setTicketAttempt((value) => value + 1)}>Retry loading tickets</button>
+                  : tickets.length === 0 ? <p className="sn-empty">No tickets match this status. Create a ticket if you need help.</p>
+                    : <div className="sn-ticket-list">{tickets.map((ticket) => (
+                      <button key={ticket.id} type="button" className="sn-ticket-option" disabled={ticketBusy !== null}
+                        aria-pressed={selectedTicket?.id === ticket.id} onClick={() => void openTicket(ticket.id)}>
+                        <strong>{ticket.subject}</strong><span className="sn-status">{ticket.status_label || ticket.status}</span>
+                        <span className="sn-muted">Updated {dateLabel(ticket.last_message_at)}</span>
+                      </button>
+                    ))}</div>}
+              {!ticketListError && <Pagination page={ticketPage} pages={ticketPages}
+                disabled={ticketLoading} onChange={setTicketPage} />}
+            </section>
 
-      {subTab === "support" && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 20rem), 1fr))", gap: "1rem", alignItems: "start" }}>
-          <section className="card" style={{ display: "grid", gap: "0.9rem" }}>
-            <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Open Support Ticket</h2>
-            {ticketError && <p className="alert alert-error">{ticketError}</p>}
-            <form onSubmit={handleCreateTicket} style={{ display: "grid", gap: "0.8rem" }}>
-              <div className="field">
-                <label htmlFor="t-subj">Subject</label>
-                <input id="t-subj" required maxLength={150} value={subject} onChange={(e) => setSubject(e.target.value)} />
-              </div>
-              <div className="field">
-                <label htmlFor="t-cat">Category</label>
-                <select id="t-cat" value={category} onChange={(e) => setCategory(e.target.value as TicketCategory)}>
-                  {TICKET_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="t-msg">Message</label>
-                <textarea id="t-msg" rows={3} required maxLength={5000} value={message} onChange={(e) => setMessage(e.target.value)} />
-              </div>
-              <input type="file" accept=".pdf,image/jpeg,image/png,image/webp" onChange={(e) => setAttachment(e.target.files?.[0] ?? null)} />
-              <button type="submit" className="btn btn-primary" disabled={creatingTicket}>
-                {creatingTicket ? "Submitting…" : "Create Support Ticket"}
-              </button>
-            </form>
-
-            <div style={{ borderTop: "1px solid var(--border)", paddingTop: "0.9rem", display: "grid", gap: "0.6rem" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong>My Tickets</strong>
-                <select value={ticketStatusFilter} onChange={(e) => setTicketStatusFilter(e.target.value)} style={{ width: "auto" }}>
-                  <option value="">All Statuses</option>
-                  <option value="OPEN">OPEN</option>
-                  <option value="RESOLVED">RESOLVED</option>
-                  <option value="CLOSED">CLOSED</option>
-                </select>
-              </div>
-              {loadingTickets ? (
-                <p className="text-muted">Loading tickets…</p>
-              ) : tickets.length === 0 ? (
-                <p className="text-muted ek-small">No support tickets found.</p>
-              ) : (
-                tickets.map((t) => (
-                  <button key={t.id} type="button" className="card" style={{ padding: "0.75rem", textAlign: "left", cursor: "pointer" }} onClick={() => void openTicketChat(t.id)}>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <strong>#{t.id} {t.subject}</strong>
-                      <span className="badge">{t.status_label || t.status}</span>
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
-          </section>
-
-          <section className="card" style={{ display: "grid", gap: "0.9rem" }}>
-            {!selectedTicket ? (
-              <p className="text-muted" style={{ margin: 0 }}>
-                Select a ticket to view support messages or open a new ticket on the left.
-              </p>
-            ) : (
-              <>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <strong>#{selectedTicket.id} {selectedTicket.subject}</strong>
-                  {selectedTicket.status !== "CLOSED" && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => void closeSupportTicket(scope, selectedTicket.id).then(setSelectedTicket)}
-                    >
-                      Close Ticket
-                    </button>
-                  )}
-                </div>
-                <div style={{ display: "grid", gap: "0.6rem" }}>
-                  {selectedTicket.messages.map((m) => (
-                    <div key={m.id} style={{ padding: "0.75rem", borderRadius: "10px", background: m.is_staff ? "var(--soft)" : "var(--surface)", border: "1px solid var(--border)" }}>
-                      <strong className="ek-small">{m.author_name}</strong>
-                      <p style={{ margin: "0.25rem 0 0" }}>{m.text}</p>
-                    </div>
-                  ))}
-                </div>
-                {selectedTicket.status !== "CLOSED" && (
-                  <form onSubmit={handleReplyTicket} style={{ display: "grid", gap: "0.55rem" }}>
-                    <textarea rows={2} required value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Write a reply..." />
-                    <button type="submit" className="btn btn-primary btn-sm" disabled={replying}>
-                      Send Reply
-                    </button>
-                  </form>
-                )}
-              </>
-            )}
-          </section>
-        </div>
+            <section className="sn-panel" aria-busy={detailLoading || ticketBusy !== null}>
+              {detailLoading ? <p className="sn-empty" role="status">Opening conversation…</p>
+                : detailError ? <div className="sn-error" role="alert">{detailError}{" "}
+                  <button type="button" className="btn btn-secondary" onClick={() => {
+                    if (selectedId.current) void openTicket(selectedId.current);
+                  }}>Retry</button></div>
+                  : !selectedTicket ? <><h2>Ticket conversation</h2>
+                    <p className="sn-empty">Select a ticket to view messages and reply.</p></>
+                    : <>
+                      <div className="sn-toolbar"><div style={{ minWidth: 0 }}><h3>{selectedTicket.subject}</h3>
+                        <span className="sn-status">{selectedTicket.status_label || selectedTicket.status}</span></div>
+                        {selectedTicket.status !== "CLOSED" && <button type="button" className="btn btn-secondary"
+                          disabled={ticketDisabled} onClick={() => void mutateTicket("close")}>
+                          {ticketBusy === "close" ? "Closing…" : "Close ticket"}</button>}
+                      </div>
+                      <div className="sn-messages">
+                        {selectedTicket.messages.length === 0 && <p className="sn-muted">No messages are available.</p>}
+                        {selectedTicket.messages.map((item) => (
+                          <article key={item.id} className="sn-message" data-staff={item.is_staff}>
+                            <div className="sn-toolbar"><strong>{item.author_name}{item.is_staff ? " · Support" : ""}</strong>
+                              <span className="sn-muted">{dateLabel(item.created_at)}</span></div>
+                            <p className="sn-body" style={{ marginTop: 7 }}>{item.text}</p>
+                            {item.attachment_url && /^https?:\/\//i.test(item.attachment_url) && (
+                              <a href={item.attachment_url} target="_blank" rel="noopener noreferrer">
+                                {item.attachment_name || "Open attachment"} ↗
+                              </a>
+                            )}
+                          </article>
+                        ))}
+                      </div>
+                      {selectedTicket.status === "CLOSED" ? <p className="sn-muted" style={{ marginTop: 16 }}>This ticket is closed. Create a new ticket if you need more help.</p>
+                        : <form className="sn-form sn-reply" key={selectedTicket.id} onSubmit={(event) => void mutateTicket("reply", event)}>
+                          <div className="sn-field"><label htmlFor={`${id}-reply`}>Your reply *</label>
+                            <textarea id={`${id}-reply`} rows={3} maxLength={5000} required value={reply} disabled={ticketDisabled}
+                              onChange={(event) => setReply(event.target.value)} placeholder="Write your reply…" /></div>
+                          <div className="sn-field"><label htmlFor={`${id}-reply-file`}>Attachment (optional)</label>
+                            <input ref={replyFile} id={`${id}-reply-file`} type="file" accept=".pdf,image/jpeg,image/png,image/webp"
+                              disabled={ticketDisabled} onChange={(event) => setReplyAttachment(event.target.files?.[0] ?? null)} /></div>
+                          <div><button type="submit" className="btn btn-primary" disabled={ticketDisabled}>
+                            {ticketBusy === "reply" ? "Sending reply…" : "Send reply"}</button></div>
+                        </form>}
+                    </>}
+            </section>
+          </div>
+        </>
       )}
     </div>
   );

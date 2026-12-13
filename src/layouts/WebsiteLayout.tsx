@@ -1,161 +1,544 @@
 import { useState } from "react";
-import { Link, NavLink, Outlet } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
+import FirstVisitTerms from "../components/website/FirstVisitTerms";
+import PackageComparison from "../components/website/PackageComparison";
 import WebsiteHeader from "../components/website/WebsiteHeader";
 import WebsiteFooter from "../components/website/WebsiteFooter";
 import WelcomeGuideModal from "../components/website/WelcomeGuideModal";
 import { BackToTopButton } from "../components/ui/PlatformUI";
+
 import { formatINR } from "../api/platform";
 import { useAuth } from "../context/AuthContext";
 import { usePackage } from "../context/PackageContext";
 
-export function WebsiteLayout() {
-  const { user, portalView } = useAuth();
-  const { items, shortlistIds, estimatedTotal, toasts, dismissToast } =
-    usePackage();
-  const [drawerHidden, setDrawerHidden] = useState(false);
+type IconName = "home" | "search" | "package" | "requests" | "profile";
 
-  const workspaceRoute =
-    user?.is_supplier && portalView === "supplier"
-      ? "/supplier/dashboard"
-      : "/customer/dashboard";
-
+function NavigationIcon({ name }: { name: IconName }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        minHeight: "100dvh",
-        backgroundColor: "var(--page)",
-        color: "var(--text)",
-      }}
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
     >
-      <WebsiteHeader />
-
-      <main id="main-content" style={{ flex: 1 }}>
-        <Outlet />
-      </main>
-
-      <WebsiteFooter />
-
-      <WelcomeGuideModal />
-
-      {/* Mobile Bottom Navigation */}
-      <nav className="ek-mobile-bottom-nav" aria-label="Mobile quick navigation">
-        <NavLink to="/" end className="ek-mobile-nav-item">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-            <polyline points="9 22 9 12 15 12 15 22" />
-          </svg>
-          <span>Home</span>
-        </NavLink>
-        <NavLink to="/services" className="ek-mobile-nav-item">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <span>Services</span>
-        </NavLink>
-        <NavLink to="/package-builder" className="ek-mobile-nav-item">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-          </svg>
-          <span>Packages{items.length > 0 ? ` (${items.length})` : ""}</span>
-        </NavLink>
-        <NavLink to={workspaceRoute} className="ek-mobile-nav-item">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <polyline points="14 2 14 8 20 8" />
-            <line x1="9" y1="15" x2="15" y2="15" />
-          </svg>
-          <span>{user?.is_supplier && portalView === "supplier" ? "Leads" : "Requests"}</span>
-        </NavLink>
-        <NavLink to={user ? "/account/profile" : "/login"} className="ek-mobile-nav-item">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-            <circle cx="12" cy="7" r="4" />
-          </svg>
-          <span>{user ? "Profile" : "Login"}</span>
-        </NavLink>
-      </nav>
-
-      {/* Global Toast Notifications */}
-      {toasts.length > 0 && (
-        <div className="ek-toast-stack" role="status" aria-live="polite">
-          {toasts.map((t) => (
-            <div key={t.id} className="ek-toast" data-tone={t.tone ?? "info"}>
-              <span>{t.text}</span>
-              <div style={{ display: "flex", gap: "0.45rem", alignItems: "center", flexShrink: 0 }}>
-                {t.actionTo && t.actionLabel && (
-                  <Link
-                    to={t.actionTo}
-                    onClick={() => dismissToast(t.id)}
-                    style={{ color: "#fde68a", fontWeight: 700, fontSize: "0.82rem", whiteSpace: "nowrap" }}
-                  >
-                    {t.actionLabel}
-                  </Link>
-                )}
-                <button
-                  type="button"
-                  onClick={() => dismissToast(t.id)}
-                  aria-label="Dismiss notification"
-                  style={{
-                    border: 0,
-                    background: "transparent",
-                    color: "#fff",
-                    cursor: "pointer",
-                    fontWeight: 700,
-                  }}
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
+      {name === "home" && (
+        <>
+          <path d="m3 10 9-7 9 7v10H3z" />
+          <path d="M9 20v-7h6v7" />
+        </>
       )}
 
-      {/* Sticky Shortlist & Package Drawer on Desktop */}
-      {!drawerHidden && (items.length > 0 || shortlistIds.length > 0) && (
-        <aside className="ek-shortlist-drawer" aria-label="Package and shortlist summary">
-          {items.length > 0 && (
-            <span style={{ fontSize: "0.86rem", fontWeight: 600 }}>
-              ✨ <strong>{items.length}</strong> in package ·{" "}
-              <strong style={{ color: "#fde68a" }}>{formatINR(estimatedTotal)}</strong>
+      {name === "search" && (
+        <>
+          <circle cx="10.5" cy="10.5" r="7.5" />
+          <path d="m16 16 5 5" />
+        </>
+      )}
+
+      {name === "package" && (
+        <>
+          <path d="m12 3 9 5-9 5-9-5z" />
+          <path d="M3 8v9l9 5 9-5V8" />
+          <path d="M12 13v9M7.5 5.5l9 5" />
+        </>
+      )}
+
+      {name === "requests" && (
+        <>
+          <rect x="5" y="4" width="14" height="17" rx="2" />
+          <path d="M9 4V2h6v2M9 10h6M9 14h6M9 18h4" />
+        </>
+      )}
+
+      {name === "profile" && (
+        <>
+          <circle cx="12" cy="7" r="4" />
+          <path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+export function WebsiteLayout() {
+  const { pathname } = useLocation();
+  const { user, portalView } = useAuth();
+
+  const {
+    items,
+    shortlistIds,
+    estimatedTotal,
+    toasts,
+    dismissToast,
+  } = usePackage();
+
+  const [drawerHidden, setDrawerHidden] = useState(false);
+
+  const supplierView = Boolean(
+    (user?.is_supplier ||
+      user?.role?.toUpperCase() === "SUPPLIER") &&
+      portalView === "supplier",
+  );
+
+  const requestsPath = supplierView
+    ? "/supplier/leads"
+    : "/customer/requests";
+
+  const requestsLink = user
+    ? requestsPath
+    : `/login?redirect=${encodeURIComponent(requestsPath)}`;
+
+  const authPage = [
+    "/login",
+    "/register",
+    "/forgot-password",
+    "/reset-password",
+    "/verify-email",
+  ].some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`),
+  );
+
+  const hasSelections = items.length > 0 || shortlistIds.length > 0;
+
+  const showSummary =
+    hasSelections &&
+    !drawerHidden &&
+    !authPage &&
+    pathname !== "/package-builder";
+
+  const navigation = [
+    {
+      to: "/",
+      label: "Home",
+      icon: "home" as IconName,
+      end: true,
+    },
+    {
+      to: "/services",
+      label: "Services",
+      icon: "search" as IconName,
+    },
+    {
+      to: "/package-builder",
+      label: "My plan",
+      icon: "package" as IconName,
+      count: items.length,
+    },
+    {
+      to: requestsLink,
+      label: supplierView ? "Leads" : "Requests",
+      icon: "requests" as IconName,
+      requiresLogin: !user,
+    },
+    {
+      to: user ? "/account/profile" : "/login",
+      label: user ? "Account" : "Sign in",
+      icon: "profile" as IconName,
+    },
+  ];
+
+  return (
+    <div className="ek-site-layout">
+      <style>{`
+        .ek-site-layout {
+          display: flex;
+          flex-direction: column;
+          min-height: 100vh;
+          min-height: 100dvh;
+          min-width: 0;
+          background: var(--page, var(--background));
+          color: var(--text);
+        }
+
+        .ek-site-layout,
+        .ek-site-layout *,
+        .ek-site-layout *::before,
+        .ek-site-layout *::after {
+          box-sizing: border-box;
+        }
+
+        .ek-site-content {
+          flex: 1;
+          width: 100%;
+          min-width: 0;
+        }
+
+        .ek-site-content img,
+        .ek-site-content video {
+          max-width: 100%;
+        }
+
+        .ek-site-skip {
+          position: fixed;
+          top: 8px;
+          left: 12px;
+          z-index: 2000;
+          padding: 12px 16px;
+          border: 1px solid var(--border);
+          border-radius: 9px;
+          background: var(--surface);
+          color: var(--primary);
+          transform: translateY(-160%);
+        }
+
+        .ek-site-skip:focus {
+          transform: translateY(0);
+        }
+
+        .ek-site-bottom-nav {
+          display: none;
+        }
+
+        .ek-site-plan-summary {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto auto;
+          align-items: center;
+          gap: 10px;
+          width: min(520px, calc(100% - 24px));
+          margin: 12px max(12px, var(--container-gutter)) 0 auto;
+          padding: 10px 12px;
+          border: 1px solid var(--border);
+          border-radius: 14px;
+          background: var(--surface);
+          color: var(--text);
+          box-shadow: 0 8px 30px rgb(0 0 0 / 12%);
+        }
+
+        .ek-site-plan-copy {
+          display: grid;
+          gap: 4px;
+          min-width: 0;
+          overflow-wrap: anywhere;
+        }
+
+        .ek-site-plan-copy strong {
+          font-size: 13px;
+          overflow-wrap: anywhere;
+        }
+
+        .ek-site-plan-copy span {
+          color: var(--muted);
+          font-size: 12px;
+          line-height: 1.5;
+        }
+
+        .ek-site-plan-summary .btn {
+          min-height: 44px;
+          padding: 10px 14px;
+          border-radius: 9px;
+          font-size: 13px;
+        }
+
+        .ek-site-dismiss {
+          display: grid;
+          place-items: center;
+          flex: 0 0 44px;
+          width: 44px;
+          min-height: 44px;
+          padding: 0;
+          border: 1px solid var(--border);
+          border-radius: 9px;
+          background: transparent;
+          color: inherit;
+          cursor: pointer;
+        }
+
+        .ek-site-toasts {
+          position: fixed;
+          top: max(16px, env(safe-area-inset-top));
+          right: max(16px, env(safe-area-inset-right));
+          z-index: 1200;
+          display: grid;
+          gap: 10px;
+          width: min(400px, calc(100vw - 32px));
+          max-height: calc(100dvh - 32px);
+          overflow-y: auto;
+        }
+
+        .ek-site-toast {
+          display: flex;
+          align-items: flex-start;
+          gap: 10px;
+          padding: 12px;
+          border: 1px solid var(--border);
+          border-left: 4px solid var(--primary);
+          border-radius: 12px;
+          background: var(--surface);
+          color: var(--text);
+          box-shadow: 0 8px 26px rgb(0 0 0 / 12%);
+        }
+
+        .ek-site-toast[data-tone="success"] {
+          border-left-color: var(--success, #15803d);
+        }
+
+        .ek-site-toast[data-tone="error"] {
+          border-left-color: var(--error, #b42318);
+        }
+
+        .ek-site-toast-copy {
+          display: grid;
+          gap: 6px;
+          flex: 1;
+          min-width: 0;
+          align-self: center;
+          font-size: 13px;
+          line-height: 1.6;
+          overflow-wrap: anywhere;
+        }
+
+        .ek-site-toast-copy a {
+          color: var(--primary);
+          font-weight: 700;
+        }
+
+        @media (max-width: 30rem) {
+          .ek-site-plan-summary {
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: 6px;
+            margin-inline: auto;
+          }
+
+          .ek-site-plan-summary .btn {
+            grid-column: 1 / -1;
+            grid-row: 2;
+          }
+
+          .ek-site-plan-summary .ek-site-dismiss {
+            grid-area: 1 / 2;
+          }
+        }
+
+        .ek-site-bottom-link:focus-visible,
+        .ek-site-dismiss:focus-visible,
+        .ek-site-plan-summary a:focus-visible,
+        .ek-site-toast a:focus-visible {
+          outline: 2px solid var(--primary);
+          outline-offset: 3px;
+        }
+
+        @media (hover: hover) {
+          .ek-site-bottom-link:hover,
+          .ek-site-dismiss:hover {
+            background: var(--soft, var(--surface));
+            color: var(--primary);
+          }
+        }
+
+        @media (max-width: 959px) {
+          .ek-site-layout {
+            padding-bottom: calc(72px + env(safe-area-inset-bottom));
+          }
+
+          .ek-site-bottom-nav {
+            position: fixed;
+            inset-inline: 0;
+            bottom: 0;
+            z-index: 90;
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            align-items: stretch;
+            gap: 3px;
+            padding:
+              6px
+              max(6px, env(safe-area-inset-right))
+              calc(6px + env(safe-area-inset-bottom))
+              max(6px, env(safe-area-inset-left));
+            border-top: 1px solid var(--border);
+            background: var(--surface);
+            box-shadow: 0 -3px 16px rgb(0 0 0 / 4%);
+          }
+
+          .ek-site-bottom-link {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            min-width: 0;
+            min-height: 54px;
+            padding: 5px 2px;
+            border-radius: 9px;
+            color: var(--muted);
+            text-decoration: none;
+            text-align: center;
+            font-size: 11px;
+            line-height: 1.3;
+            overflow-wrap: anywhere;
+          }
+
+          .ek-site-bottom-link.active {
+            background: var(--soft, var(--surface));
+            color: var(--primary);
+            font-weight: 700;
+          }
+
+          .ek-site-bottom-icon {
+            position: relative;
+            display: grid;
+            place-items: center;
+          }
+
+          .ek-site-bottom-count {
+            position: absolute;
+            top: -7px;
+            left: 13px;
+            display: grid;
+            place-items: center;
+            min-width: 16px;
+            min-height: 16px;
+            padding: 1px 4px;
+            border-radius: 99px;
+            background: var(--primary);
+            color: var(--on-primary, #fff);
+            font-size: 9px;
+            font-weight: 700;
+          }
+
+
+
+          .ek-site-toasts {
+            top: max(12px, env(safe-area-inset-top));
+            right: 12px;
+            width: min(400px, calc(100vw - 24px));
+          }
+        }
+      `}</style>
+
+      <a className="ek-site-skip" href="#main-content">
+        Skip to content
+      </a>
+
+      <WebsiteHeader />
+
+      {showSummary && (
+        <aside
+          className="ek-site-plan-summary"
+          aria-label="Event plan and shortlist summary"
+        >
+          <div className="ek-site-plan-copy">
+            <strong>
+              {items.length > 0
+                ? `${items.length} ${
+                    items.length === 1 ? "service" : "services"
+                  } in your plan`
+                : "Your shortlist is ready"}
+            </strong>
+
+            <span>
+              {items.length > 0 && (
+                <>Estimated total: {formatINR(estimatedTotal)}</>
+              )}
+
+              {items.length > 0 && shortlistIds.length > 0 && " · "}
+
+              {shortlistIds.length > 0 &&
+                `${shortlistIds.length} shortlisted`}
             </span>
-          )}
-          {shortlistIds.length > 0 && (
-            <span style={{ fontSize: "0.84rem", opacity: 0.9 }}>
-              ♥ <strong>{shortlistIds.length}</strong> shortlisted
-            </span>
-          )}
-          <Link className="btn btn-accent btn-sm" style={{ borderRadius: "999px" }} to="/package-builder">
-            Open Builder →
+          </div>
+
+          <Link className="btn btn-primary" to="/package-builder">
+            Open my plan →
           </Link>
+
           <button
             type="button"
+            className="ek-site-dismiss"
+            aria-label="Hide event plan summary"
             onClick={() => setDrawerHidden(true)}
-            aria-label="Close package summary"
-            title="Close"
-            style={{
-              width: "1.75rem",
-              height: "1.75rem",
-              borderRadius: "999px",
-              border: "1px solid rgba(255,255,255,0.28)",
-              background: "rgba(255,255,255,0.14)",
-              color: "#ffffff",
-              cursor: "pointer",
-              display: "grid",
-              placeItems: "center",
-              fontSize: "0.85rem",
-              fontWeight: 700,
-              flexShrink: 0,
-            }}
           >
-            ✕
+            <span aria-hidden="true">×</span>
           </button>
         </aside>
       )}
+
+      <div id="main-content" className="ek-site-content" tabIndex={-1}>
+        <Outlet />
+        <PackageComparison />
+      </div>
+
+      <WebsiteFooter />
+      <FirstVisitTerms />
+      <WelcomeGuideModal />
+
+      <nav
+        className="ek-site-bottom-nav"
+        aria-label="Mobile quick navigation"
+      >
+        {navigation.map((item) => (
+          <NavLink
+            key={item.label}
+            to={item.to}
+            end={item.end}
+            className={({ isActive }) =>
+              `ek-site-bottom-link${
+                isActive && !item.requiresLogin ? " active" : ""
+              }`
+            }
+            aria-label={
+              item.count
+                ? `${item.label}, ${item.count} services selected`
+                : item.label
+            }
+          >
+            <span className="ek-site-bottom-icon">
+              <NavigationIcon name={item.icon} />
+
+              {Boolean(item.count) && (
+                <span className="ek-site-bottom-count" aria-hidden="true">
+                  {(item.count ?? 0) > 99 ? "99+" : item.count}
+                </span>
+              )}
+            </span>
+
+            <span>{item.label}</span>
+          </NavLink>
+        ))}
+      </nav>
+
+      <div
+        className="ek-site-toasts"
+        role="status"
+        aria-live="polite"
+        aria-relevant="additions text"
+      >
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className="ek-site-toast"
+            data-tone={toast.tone ?? "info"}
+          >
+            <div className="ek-site-toast-copy">
+              <span>{toast.text}</span>
+
+              {toast.actionTo && toast.actionLabel && (
+                <Link
+                  to={toast.actionTo}
+                  onClick={() => dismissToast(toast.id)}
+                >
+                  {toast.actionLabel}
+                </Link>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="ek-site-dismiss"
+              aria-label="Dismiss notification"
+              onClick={() => dismissToast(toast.id)}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          </div>
+        ))}
+      </div>
 
       <BackToTopButton />
     </div>

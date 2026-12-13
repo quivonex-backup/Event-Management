@@ -1,15 +1,25 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 
 import {
   changePassword,
   deleteAccountPhoto,
-  sendVerificationOTP,
   updateAccount,
   uploadAccountPhoto,
-  verifyAccountOTP,
 } from "../../api/auth";
+
 import { extractFieldErrors } from "../../api/client";
+
 import {
   fetchBrowseListingDetail,
   fetchStates,
@@ -23,12 +33,30 @@ import {
   type PublicListingDetail,
   type StateItem,
 } from "../../api/platform";
-import { Breadcrumbs, OtpInputBoxes } from "../../components/ui/PlatformUI";
+
 import SupportNotificationsPanel from "../../components/website/SupportNotificationsPanel";
 import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
 
 type SettingsTab = "profile" | "saved" | "security" | "support";
+
+function resolveTab(
+  query: URLSearchParams,
+  initialTab: "profile" | "password",
+): SettingsTab {
+  const requested = query.get("tab");
+
+  if (
+    requested === "profile" ||
+    requested === "saved" ||
+    requested === "security" ||
+    requested === "support"
+  ) {
+    return requested;
+  }
+
+  return initialTab === "password" ? "security" : "profile";
+}
 
 export function AccountPage({
   initialTab = "profile",
@@ -36,495 +64,1443 @@ export function AccountPage({
   initialTab?: "profile" | "password";
 }) {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const { user, refreshUser, logout } = useAuth();
-  const { shortlistIds, toggleShortlist, showToast } = usePackage();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [tab, setTab] = useState<SettingsTab>(() => {
-    const qTab = searchParams.get("tab");
-    if (qTab === "saved" || qTab === "security" || qTab === "support") {
-      return qTab;
-    }
-    return initialTab === "password" ? "security" : "profile";
-  });
+  const {
+    user,
+    loading: checkingSession,
+    portalView,
+    setPortalView,
+    updateUserAndTokens,
+    logout,
+  } = useAuth();
 
-  // Live Profile fields
-  const [fullName, setFullName] = useState(
-    [user?.first_name, user?.last_name].filter(Boolean).join(" "),
-  );
-  const [phone, setPhone] = useState(user?.phone ?? "");
-  const [cpAddress, setCpAddress] = useState("");
-  const [cpStateId, setCpStateId] = useState<number | "">("");
-  const [cpCityId, setCpCityId] = useState<number | "">("");
-  const [cpPincode, setCpPincode] = useState("");
+  const {
+    shortlistIds,
+    toggleShortlist,
+    showToast,
+  } = usePackage();
+
+  const tab = resolveTab(searchParams, initialTab);
+
+  const profilePending = useRef(false);
+  const passwordPending = useRef(false);
+  const photoPending = useRef(false);
+  const logoutPending = useRef(false);
+
+  const photoInput = useRef<HTMLInputElement>(null);
+  const locationRevision = useRef(0);
+  const userId = user?.id;
+
+  const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [address, setAddress] = useState("");
+  const [stateId, setStateId] = useState<number | "">("");
+  const [cityId, setCityId] = useState<number | "">("");
+  const [pincode, setPincode] = useState("");
+
   const [states, setStates] = useState<StateItem[]>([]);
   const [cities, setCities] = useState<CityItem[]>([]);
-  const [savingProfile, setSavingProfile] = useState(false);
+
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileReady, setProfileReady] = useState(false);
+  const [profileLoadError, setProfileLoadError] = useState("");
   const [profileError, setProfileError] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [profileSuccess, setProfileSuccess] = useState("");
+  const [profileErrors, setProfileErrors] = useState<Record<string, string>>({});
+  const [profileAttempt, setProfileAttempt] = useState(0);
+  const [savingProfile, setSavingProfile] = useState(false);
 
-  // Live email verification for legacy unverified accounts
-  const [verifyOtpSent, setVerifyOtpSent] = useState(false);
-  const [verifyOtpCode, setVerifyOtpCode] = useState("");
+  const [locationError, setLocationError] = useState("");
+  const [citiesLoading, setCitiesLoading] = useState(false);
+  const [cityAttempt, setCityAttempt] = useState(0);
+  const [pincodeLoading, setPincodeLoading] = useState(false);
+  const [pincodeMessage, setPincodeMessage] = useState("");
 
-  // Live Saved Suppliers resolved from backend browse/listings/detail/
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState("");
+  const [photoBroken, setPhotoBroken] = useState(false);
+
   const [savedListings, setSavedListings] = useState<PublicListingDetail[]>([]);
-  const [loadingSaved, setLoadingSaved] = useState(false);
+  const [savedLoading, setSavedLoading] = useState(false);
+  const [savedFailed, setSavedFailed] = useState(0);
+  const [savedAttempt, setSavedAttempt] = useState(0);
 
-  // Change Password
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordErrors, setPasswordErrors] = useState<Record<string, string>>({});
+
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+
+  const supplierAccount = Boolean(
+    user?.is_supplier ||
+      user?.role?.toUpperCase() === "SUPPLIER",
+  );
+
+  const supportScope =
+    supplierAccount && portalView === "supplier"
+      ? "supplier"
+      : "customer";
 
   useEffect(() => {
-    if (!user) return;
-    setFullName([user.first_name, user.last_name].filter(Boolean).join(" "));
-    setPhone(user.phone ?? "");
-    Promise.allSettled([fetchStates(), getCustomerProfile()]).then(([st, cp]) => {
-      if (st.status === "fulfilled" && Array.isArray(st.value)) setStates(st.value);
-      if (cp.status === "fulfilled") {
-        if (cp.value.full_name) setFullName(cp.value.full_name);
-        setCpStateId(cp.value.state_id ?? "");
-        setCpCityId(cp.value.city_id ?? "");
-        setCpPincode(cp.value.pincode ?? "");
-        setCpAddress(cp.value.address ?? "");
-      }
-    });
-  }, [user]);
+    if (!userId) return;
 
-  useEffect(() => {
-    if (!cpStateId) {
-      setCities([]);
-      return;
-    }
-    searchCities({ state_id: Number(cpStateId), page_size: 200 })
-      .then((res) => setCities(res.results ?? []))
-      .catch(() => undefined);
-  }, [cpStateId]);
-
-  useEffect(() => {
-    if (tab !== "saved") return;
-    if (shortlistIds.length === 0) {
-      setSavedListings([]);
-      return;
-    }
     let active = true;
-    setLoadingSaved(true);
-    Promise.allSettled(
-      shortlistIds.map((id) => fetchBrowseListingDetail({ id })),
-    ).then((results) => {
+
+    setProfileLoading(true);
+    setProfileReady(false);
+    setProfileLoadError("");
+    setLocationError("");
+
+    void Promise.allSettled([
+      fetchStates(),
+      getCustomerProfile(),
+    ]).then(([statesResult, profileResult]) => {
       if (!active) return;
-      const resolved: PublicListingDetail[] = [];
-      for (const r of results) {
-        if (r.status === "fulfilled") resolved.push(r.value);
+
+      if (statesResult.status === "fulfilled") {
+        setStates(statesResult.value);
+      } else {
+        setLocationError("Could not load states. Retry loading your profile.");
       }
-      setSavedListings(resolved);
-      setLoadingSaved(false);
+
+      if (profileResult.status === "fulfilled") {
+        const profile = profileResult.value;
+
+        setFullName(profile.full_name ?? "");
+        setPhone(profile.phone ?? "");
+        setAddress(profile.address ?? "");
+        setStateId(profile.state_id ?? "");
+        setCityId(profile.city_id ?? "");
+        setPincode(profile.pincode ?? "");
+        setProfileReady(true);
+      } else {
+        setProfileLoadError(
+          profileResult.reason instanceof Error
+            ? profileResult.reason.message
+            : "Could not load your profile.",
+        );
+      }
+
+      setProfileLoading(false);
     });
+
+    return () => {
+      active = false;
+      locationRevision.current += 1;
+    };
+  }, [userId, profileAttempt]);
+
+  useEffect(() => {
+    setPhotoBroken(false);
+  }, [user?.photo_url]);
+
+  useEffect(() => {
+    let active = true;
+
+    if (!stateId) {
+      setCities([]);
+      setCitiesLoading(false);
+      return;
+    }
+
+    setCitiesLoading(true);
+    setLocationError("");
+
+    void searchCities({
+      state_id: Number(stateId),
+      page_size: 200,
+    })
+      .then((result) => {
+        if (active) setCities(result.results ?? []);
+      })
+      .catch((requestError: unknown) => {
+        if (!active) return;
+
+        setCities([]);
+        setLocationError(
+          requestError instanceof Error
+            ? requestError.message
+            : "Could not load cities. Please retry.",
+        );
+      })
+      .finally(() => {
+        if (active) setCitiesLoading(false);
+      });
+
     return () => {
       active = false;
     };
-  }, [tab, shortlistIds]);
+  }, [stateId, cityAttempt]);
 
-  if (!user) {
-    return (
-      <div className="container ek-page" style={{ maxWidth: "38rem" }}>
-        <section className="card" style={{ display: "grid", gap: "1rem", textAlign: "center", justifyItems: "center" }}>
-          <h1 style={{ margin: 0, color: "var(--primary-dark)" }}>Profile &amp; Settings</h1>
-          <p className="text-muted" style={{ margin: 0 }}>
-            Sign in with your Event Karya account to manage your profile, saved suppliers, notifications, and password.
-          </p>
-          <Link className="btn btn-primary" to="/login?redirect=/account/profile">
-            Login / Register →
-          </Link>
-        </section>
-      </div>
-    );
+  useEffect(() => {
+    if (tab !== "saved" || !userId) return;
+
+    let active = true;
+
+    setSavedFailed(0);
+
+    if (shortlistIds.length === 0) {
+      setSavedListings([]);
+      setSavedLoading(false);
+      return;
+    }
+
+    setSavedLoading(true);
+
+    void Promise.allSettled(
+      shortlistIds.map((id) => fetchBrowseListingDetail({ id })),
+    ).then((results) => {
+      if (!active) return;
+
+      const listings: PublicListingDetail[] = [];
+      let failures = 0;
+
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          listings.push(result.value);
+        } else {
+          failures++;
+        }
+      }
+
+      setSavedListings(listings);
+      setSavedFailed(failures);
+      setSavedLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [tab, userId, shortlistIds, savedAttempt]);
+
+  function chooseTab(next: SettingsTab) {
+    const query = new URLSearchParams(searchParams);
+    query.set("tab", next);
+    setSearchParams(query);
   }
 
-  async function handleSaveProfile(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function handleSaveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (
+      profilePending.current ||
+      !profileReady ||
+      !user
+    ) {
+      return;
+    }
+
+    profilePending.current = true;
     setSavingProfile(true);
     setProfileError("");
-    setFieldErrors({});
+    setProfileSuccess("");
+    setProfileErrors({});
+
+    let accountSaved = false;
+
     try {
-      const parts = fullName.trim().split(" ");
-      await updateAccount({
-        first_name: parts[0] || "",
+      const parts = fullName.trim().split(/\s+/).filter(Boolean);
+
+      const account = await updateAccount({
+        first_name: parts[0] ?? "",
         last_name: parts.slice(1).join(" "),
         phone: phone.trim(),
       });
+
+      accountSaved = true;
+      updateUserAndTokens(account);
+
       await updateCustomerProfile({
         full_name: fullName.trim(),
-        city_id: cpCityId === "" ? null : Number(cpCityId),
-        address: cpAddress.trim(),
-        pincode: cpPincode.trim(),
+        city_id: cityId === "" ? null : Number(cityId),
+        address: address.trim(),
+        pincode: pincode.trim(),
       });
-      await refreshUser();
-      showToast("Profile settings saved!", { tone: "success" });
-    } catch (err) {
-      setFieldErrors(extractFieldErrors(err));
+
+      setProfileSuccess("Your profile changes have been saved.");
+      showToast("Profile updated.", { tone: "success" });
+    } catch (requestError) {
+      setProfileErrors(extractFieldErrors(requestError));
+
+      const detail =
+        requestError instanceof Error
+          ? requestError.message
+          : "Please try again.";
+
       setProfileError(
-        err instanceof Error ? err.message : "Could not save profile changes.",
+        accountSaved
+          ? `Name and phone were saved, but the remaining profile details could not be saved. ${detail}`
+          : `Could not save your profile. ${detail}`,
       );
     } finally {
+      profilePending.current = false;
       setSavingProfile(false);
     }
   }
 
-  async function handleChangePassword(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (newPassword !== confirmPassword) {
-      showToast("New passwords do not match.", { tone: "error" });
-      return;
-    }
+  async function handlePincodeLookup() {
+    if (!/^\d{6}$/.test(pincode) || pincodeLoading) return;
+
+    const revision = ++locationRevision.current;
+    const requestedPincode = pincode;
+
+    setPincodeLoading(true);
+    setPincodeMessage("");
+
     try {
-      await changePassword(oldPassword, newPassword, "user");
-      showToast("Password updated. Please sign in again.", { tone: "success" });
-      await logout();
-      navigate("/login");
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not change password.", {
-        tone: "error",
-      });
+      const result = await lookupPincode(requestedPincode);
+
+      if (revision !== locationRevision.current) return;
+
+      if (result.found && result.results[0]) {
+        setStateId(result.results[0].state_id);
+        setCityId(result.results[0].city_id);
+        setPincodeMessage("Location filled from your pincode. Please check it.");
+      } else {
+        setPincodeMessage(
+          "No location found. Select your state and city manually.",
+        );
+      }
+    } catch {
+      if (revision === locationRevision.current) {
+        setPincodeMessage(
+          "Could not look up this pincode. Select your location manually.",
+        );
+      }
+    } finally {
+      if (revision === locationRevision.current) {
+        setPincodeLoading(false);
+      }
     }
   }
 
+  async function handlePhoto(file: File) {
+    if (photoPending.current) return;
+
+    setPhotoError("");
+
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setPhotoError("Choose a JPG, PNG or WebP image.");
+      return;
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      setPhotoError("Choose an image smaller than 2 MB.");
+      return;
+    }
+
+    photoPending.current = true;
+    setPhotoBusy(true);
+
+    try {
+      const account = await uploadAccountPhoto(file);
+      updateUserAndTokens(account);
+      showToast("Profile photo updated.", { tone: "success" });
+    } catch (requestError) {
+      setPhotoError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Could not upload your photo.",
+      );
+    } finally {
+      photoPending.current = false;
+      setPhotoBusy(false);
+
+      if (photoInput.current) {
+        photoInput.current.value = "";
+      }
+    }
+  }
+
+  async function removePhoto() {
+    if (photoPending.current) return;
+
+    if (!window.confirm("Remove your profile photo?")) return;
+
+    photoPending.current = true;
+    setPhotoBusy(true);
+    setPhotoError("");
+
+    try {
+      const account = await deleteAccountPhoto();
+      updateUserAndTokens(account);
+      showToast("Profile photo removed.", { tone: "success" });
+    } catch (requestError) {
+      setPhotoError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Could not remove your photo.",
+      );
+    } finally {
+      photoPending.current = false;
+      setPhotoBusy(false);
+    }
+  }
+
+  async function handleChangePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (passwordPending.current) return;
+
+    setPasswordError("");
+    setPasswordErrors({});
+
+    if (newPassword !== confirmPassword) {
+      setPasswordErrors({
+        confirm_password: "Passwords do not match.",
+      });
+      return;
+    }
+
+    passwordPending.current = true;
+    setPasswordBusy(true);
+
+    try {
+      await changePassword(oldPassword, newPassword, "user");
+
+      setOldPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+
+      showToast("Password updated. Sign in again to continue.", {
+        tone: "success",
+      });
+
+      await logout();
+      navigate("/login", { replace: true });
+    } catch (requestError) {
+      setPasswordErrors(extractFieldErrors(requestError));
+      setPasswordError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Could not change your password.",
+      );
+    } finally {
+      passwordPending.current = false;
+      setPasswordBusy(false);
+    }
+  }
+
+  async function handleLogout() {
+    if (logoutPending.current) return;
+
+    logoutPending.current = true;
+    setLoggingOut(true);
+    setLogoutError("");
+
+    try {
+      await logout();
+      navigate("/", { replace: true });
+    } catch (requestError) {
+      setLogoutError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Could not sign out. Please retry.",
+      );
+    } finally {
+      logoutPending.current = false;
+      setLoggingOut(false);
+    }
+  }
+
+  function profileFieldError(name: string) {
+    const text =
+      profileErrors[name] ||
+      (name === "city_id" ? profileErrors.city : "");
+
+    return text ? (
+      <span className="account-error" role="alert">
+        {text}
+      </span>
+    ) : null;
+  }
+
+  const initials = (fullName || user?.email || "EK")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+
+  const loginPath = `/login?redirect=${encodeURIComponent(
+    `${location.pathname}${location.search}`,
+  )}`;
+
   return (
-    <div className="container ek-page">
+    <main className="account-page">
       <style>{`
-        .ek-settings-layout {
+        .account-page {
+          width: 100%;
+          max-width: 1200px;
+          margin-inline: auto;
+          padding: clamp(16px, 3vw, 32px);
+          color: var(--text);
+          box-sizing: border-box;
+        }
+
+        .account-page *,
+        .account-page *::before,
+        .account-page *::after {
+          box-sizing: border-box;
+        }
+
+        .account-page-header,
+        .account-row {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+        }
+
+        .account-page-header {
+          margin-bottom: 20px;
+        }
+
+        .account-page h1 {
+          margin: 0;
+          color: var(--text);
+          font-size: clamp(23px, 2.5vw, 29px);
+          line-height: 1.3;
+        }
+
+        .account-page h2 {
+          margin: 0;
+          color: var(--text);
+          font-size: 18px;
+          line-height: 1.4;
+        }
+
+        .account-description {
+          margin: 7px 0 0;
+          color: var(--muted);
+          font-size: 13px;
+          line-height: 1.65;
+          overflow-wrap: anywhere;
+        }
+
+        .account-layout {
           display: grid;
-          grid-template-columns: 16rem minmax(0, 1fr);
-          gap: 1.5rem;
+          grid-template-columns: 210px minmax(0, 1fr);
+          gap: 20px;
           align-items: start;
         }
 
-        .ek-settings-nav {
-          display: grid;
-          gap: 0.35rem;
+        .account-panel,
+        .account-sidebar {
+          min-width: 0;
+          padding: 22px;
+          border: 1px solid var(--border);
+          border-radius: 14px;
+          background: var(--surface);
         }
 
-        @media (max-width: 56rem) {
-          .ek-settings-layout { grid-template-columns: 1fr; }
-          .ek-settings-nav {
-            display: flex;
-            flex-wrap: wrap;
+        .account-sidebar {
+          display: grid;
+          gap: 6px;
+          padding: 10px;
+        }
+
+        .account-sidebar button {
+          min-height: 46px;
+          padding: 10px 12px;
+          border: 0;
+          border-radius: 9px;
+          background: transparent;
+          color: var(--muted);
+          font: inherit;
+          font-size: 13px;
+          font-weight: 600;
+          text-align: left;
+          cursor: pointer;
+          overflow-wrap: anywhere;
+        }
+
+        .account-sidebar button[aria-current="page"] {
+          background: var(--primary);
+          color: var(--on-primary, #fff);
+        }
+
+        .account-sidebar .account-signout {
+          margin-top: 6px;
+          border-top: 1px solid var(--border);
+          border-radius: 0;
+          color: var(--error, #b42318);
+        }
+
+        .account-content,
+        .account-stack {
+          display: grid;
+          gap: 18px;
+          min-width: 0;
+        }
+
+        .account-banner {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 14px 16px;
+          margin-bottom: 18px;
+          border: 1px solid var(--border);
+          border-left: 3px solid var(--primary);
+          border-radius: 10px;
+          background: var(--surface);
+          font-size: 13px;
+          line-height: 1.6;
+        }
+
+        .account-banner p {
+          margin: 0;
+        }
+
+        .account-form {
+          display: grid;
+          gap: 17px;
+          margin-top: 20px;
+        }
+
+        .account-fields {
+          display: grid;
+          gap: 17px;
+          min-width: 0;
+          margin: 0;
+          padding: 0;
+          border: 0;
+        }
+
+        .account-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 16px;
+        }
+
+        .account-field {
+          display: grid;
+          align-content: start;
+          gap: 7px;
+          min-width: 0;
+        }
+
+        .account-field label {
+          font-size: 13px;
+          font-weight: 600;
+        }
+
+        .account-field input,
+        .account-field select,
+        .account-field textarea {
+          width: 100%;
+          min-width: 0;
+          min-height: 46px;
+          padding: 11px 12px;
+          border: 1px solid var(--border);
+          border-radius: 9px;
+          background: var(--surface);
+          color: var(--text);
+          font: inherit;
+          font-size: 16px;
+        }
+
+        .account-field textarea {
+          min-height: 86px;
+          resize: vertical;
+        }
+
+        .account-hint {
+          margin: 0;
+          color: var(--muted);
+          font-size: 12px;
+          line-height: 1.6;
+        }
+
+        .account-error {
+          color: var(--error, #b42318);
+          font-size: 12px;
+          line-height: 1.6;
+          overflow-wrap: anywhere;
+        }
+
+        .account-page .alert {
+          margin: 14px 0 0;
+          font-size: 13px;
+          line-height: 1.65;
+          overflow-wrap: anywhere;
+        }
+
+        .account-page .btn {
+          min-height: 46px;
+          padding: 10px 14px;
+          border-radius: 9px;
+          font-size: 13px;
+          white-space: normal;
+        }
+
+        .account-page button:disabled {
+          cursor: not-allowed;
+          opacity: .65;
+        }
+
+        .account-page input:focus-visible,
+        .account-page select:focus-visible,
+        .account-page textarea:focus-visible,
+        .account-page button:focus-visible,
+        .account-page a:focus-visible {
+          outline: 2px solid var(--primary);
+          outline-offset: 3px;
+        }
+
+        .account-photo-row {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 16px;
+          margin-top: 20px;
+          padding-bottom: 20px;
+          border-bottom: 1px solid var(--border);
+        }
+
+        .account-avatar {
+          display: grid;
+          place-items: center;
+          flex: 0 0 64px;
+          width: 64px;
+          height: 64px;
+          overflow: hidden;
+          border: 1px solid var(--border);
+          border-radius: 50%;
+          background: var(--soft, var(--surface));
+          color: var(--primary);
+          font-size: 21px;
+          font-weight: 700;
+        }
+
+        .account-avatar img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+        }
+
+        .account-photo-actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin-bottom: 6px;
+        }
+
+        .account-saved-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 12px;
+          margin-top: 18px;
+        }
+
+        .account-saved-card {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          min-width: 0;
+          padding: 16px;
+          border: 1px solid var(--border);
+          border-radius: 11px;
+        }
+
+        .account-saved-card strong {
+          font-size: 14px;
+          overflow-wrap: anywhere;
+        }
+
+        .account-saved-actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin-top: auto;
+          padding-top: 8px;
+        }
+
+        .account-saved-actions .btn {
+          flex: 1;
+        }
+
+        .account-security {
+          max-width: 620px;
+        }
+
+        .account-password {
+          position: relative;
+        }
+
+        .account-password input {
+          padding-right: 66px;
+        }
+
+        .account-password button {
+          position: absolute;
+          inset-block: 1px;
+          right: 2px;
+          min-width: 60px;
+          border: 0;
+          border-radius: 8px;
+          background: transparent;
+          color: var(--primary);
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+
+        .account-empty {
+          display: grid;
+          justify-items: start;
+          gap: 12px;
+          padding-block: 20px;
+        }
+
+        .account-empty p {
+          margin: 0;
+        }
+
+        .account-guest {
+          max-width: 520px;
+          margin-inline: auto;
+        }
+
+        @media (max-width: 800px) {
+          .account-layout {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 16px;
+          }
+
+          .account-sidebar {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+
+          .account-sidebar .account-signout {
+            grid-column: 1 / -1;
+          }
+        }
+
+        @media (max-width: 540px) {
+          .account-grid,
+          .account-saved-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+
+          .account-panel {
+            padding: 18px 16px;
+          }
+
+          .account-page-header {
+            align-items: flex-start;
+          }
+
+          .account-page h2 {
+            font-size: 17px;
           }
         }
       `}</style>
 
-      <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: "Profile & Settings" }]} />
-
-      <header className="ek-page-header" style={{ marginBottom: "1rem" }}>
-        <div>
-          <h1>Profile &amp; Settings</h1>
-          <p className="text-muted" style={{ margin: "0.25rem 0 0" }}>
-            Signed in as <strong>{user.email}</strong>
-            {user.phone ? ` · ${user.phone}` : ""}
+      {checkingSession ? (
+        <section className="account-panel account-guest" role="status">
+          <h1>Opening your account…</h1>
+          <p className="account-description">
+            Please wait while we check your session.
           </p>
-        </div>
-        {!user.is_supplier && (
-          <Link className="btn btn-accent btn-sm" to="/supplier/profile">
-            Become a Supplier →
-          </Link>
-        )}
-      </header>
+        </section>
+      ) : !user ? (
+        <section className="account-panel account-guest account-stack">
+          <h1>Your account</h1>
 
-      {!user.is_verified && (
-        <div className="alert alert-warn" style={{ marginBottom: "1rem", display: "grid", gap: "0.6rem" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
-            <strong>Your email address is not verified yet.</strong>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={async () => {
-                try {
-                  const res = await sendVerificationOTP("user");
-                  setVerifyOtpSent(true);
-                  showToast(res.message || "Verification OTP sent to your email.", { tone: "info" });
-                } catch (err) {
-                  showToast(err instanceof Error ? err.message : "Could not send code.", { tone: "error" });
-                }
+          <p className="account-description">
+            Sign in to update your profile, view saved services and
+            manage your account.
+          </p>
+
+          <Link className="btn btn-primary" to={loginPath}>
+            Sign in →
+          </Link>
+        </section>
+      ) : (
+        <>
+          <header className="account-page-header">
+            <div>
+              <h1>Profile & settings</h1>
+              <p className="account-description">{user.email}</p>
+            </div>
+
+            <Link
+              className="btn btn-secondary"
+              to={
+                supplierAccount
+                  ? "/supplier/profile"
+                  : "/supplier/profile"
+              }
+              onClick={() => {
+                if (supplierAccount) setPortalView("supplier");
               }}
             >
-              Send Verification OTP
-            </button>
-          </div>
-          {verifyOtpSent && (
-            <div style={{ display: "flex", gap: "0.65rem", alignItems: "center", flexWrap: "wrap" }}>
-              <OtpInputBoxes value={verifyOtpCode} onChange={setVerifyOtpCode} />
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={async () => {
-                  try {
-                    await verifyAccountOTP(verifyOtpCode, "user");
-                    await refreshUser();
-                    setVerifyOtpSent(false);
-                    showToast("Email verified!", { tone: "success" });
-                  } catch (err) {
-                    showToast(err instanceof Error ? err.message : "Invalid code.", { tone: "error" });
-                  }
-                }}
-              >
-                Confirm OTP
-              </button>
+              {supplierAccount ? "Business profile →" : "Become a supplier →"}
+            </Link>
+          </header>
+
+          {!user.is_verified && (
+            <div className="account-banner">
+              <p>
+                <strong>Verify your email</strong>
+                <br />
+                Confirm your email address to complete account verification.
+              </p>
+
+              <Link className="btn btn-primary" to="/verify-email">
+                Verify email
+              </Link>
             </div>
           )}
-        </div>
-      )}
 
-      <div className="ek-settings-layout">
-        <aside className="card ek-settings-nav" style={{ padding: "0.75rem" }}>
-          {(
-            [
-              ["profile", "👤 My Profile"],
-              ["saved", `♥ Saved Suppliers (${shortlistIds.length})`],
-              ["security", "🔒 Password & Security"],
-              ["support", "🔔 Notifications & Support"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              className={`btn btn-sm ${tab === key ? "btn-primary" : "btn-ghost"}`}
-              style={{ justifyContent: "flex-start" }}
-              onClick={() => setTab(key)}
-            >
-              {label}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            style={{ justifyContent: "flex-start", color: "var(--error)" }}
-            onClick={() => {
-              void logout();
-              navigate("/");
-            }}
-          >
-            🚪 Logout
-          </button>
-        </aside>
-
-        <div>
-          {tab === "profile" && (
-            <section className="card" style={{ display: "grid", gap: "1.15rem" }}>
-              <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>My Profile</h2>
-
-              {profileError && (
-                <p className="alert alert-error" role="alert" style={{ margin: 0 }}>
-                  {profileError}
-                </p>
-              )}
-
-              <div style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
-                {user.photo_url ? (
-                  <img
-                    src={user.photo_url}
-                    alt={fullName}
-                    style={{ width: "68px", height: "68px", borderRadius: "999px", objectFit: "cover", border: "2px solid var(--primary)" }}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      width: "68px",
-                      height: "68px",
-                      borderRadius: "999px",
-                      background: "var(--soft)",
-                      display: "grid",
-                      placeItems: "center",
-                      fontSize: "1.3rem",
-                      fontWeight: 800,
-                      color: "var(--primary)",
-                    }}
-                  >
-                    {(fullName || user.email || "EK").slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-
-                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                  <label className="btn btn-secondary btn-sm" style={{ cursor: "pointer" }}>
-                    Upload Avatar (max 2MB)
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      hidden
-                      onChange={async (e) => {
-                        const f = e.target.files?.[0];
-                        if (!f) return;
-                        try {
-                          await uploadAccountPhoto(f);
-                          await refreshUser();
-                          showToast("Avatar updated!", { tone: "success" });
-                        } catch (err) {
-                          showToast(err instanceof Error ? err.message : "Upload failed.", { tone: "error" });
-                        }
-                      }}
-                    />
-                  </label>
-                  {user.photo_url && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => void deleteAccountPhoto().then(refreshUser)}
-                    >
-                      Remove
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <form onSubmit={handleSaveProfile} style={{ display: "grid", gap: "0.9rem" }}>
-                <div className="ek-grid-2">
-                  <label className="field">
-                    <span>Full Name</span>
-                    <input value={fullName} onChange={(e) => setFullName(e.target.value)} />
-                  </label>
-
-                  <label className="field">
-                    <span>Mobile Number</span>
-                    <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+919876543210" />
-                  </label>
-                </div>
-
-                <label className="field">
-                  <span>Email Address</span>
-                  <input value={user.email} disabled />
-                </label>
-
-                <div className="ek-grid-2">
-                  <label className="field">
-                    <span>State</span>
-                    <select
-                      value={cpStateId}
-                      onChange={(e) => {
-                        setCpStateId(e.target.value ? Number(e.target.value) : "");
-                        setCpCityId("");
-                      }}
-                    >
-                      <option value="">Select state</option>
-                      {states.map((s) => (
-                        <option key={s.id} value={s.id}>{s.name}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="field">
-                    <span>City</span>
-                    <select
-                      value={cpCityId}
-                      onChange={(e) => setCpCityId(e.target.value ? Number(e.target.value) : "")}
-                    >
-                      <option value="">Select city</option>
-                      {cities.map((c) => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <div className="ek-grid-2">
-                  <label className="field">
-                    <span>Pincode</span>
-                    <input
-                      maxLength={6}
-                      value={cpPincode}
-                      onChange={(e) => setCpPincode(e.target.value.replace(/\D/g, ""))}
-                      onBlur={async () => {
-                        if (cpPincode.length === 6) {
-                          const res = await lookupPincode(cpPincode).catch(() => null);
-                          if (res?.found && res.results[0]) {
-                            setCpStateId(res.results[0].state_id);
-                            setCpCityId(res.results[0].city_id);
-                          }
-                        }
-                      }}
-                    />
-                    {fieldErrors.pincode && (
-                      <span className="field-error">{fieldErrors.pincode}</span>
-                    )}
-                  </label>
-
-                  <label className="field">
-                    <span>Address</span>
-                    <input value={cpAddress} onChange={(e) => setCpAddress(e.target.value)} />
-                  </label>
-                </div>
-
-                <button type="submit" className="btn btn-primary" disabled={savingProfile} style={{ width: "fit-content" }}>
-                  {savingProfile ? "Saving…" : "Save Changes"}
+          <div className="account-layout">
+            <nav className="account-sidebar" aria-label="Account settings">
+              {(
+                [
+                  ["profile", "My profile"],
+                  ["saved", `Saved services (${shortlistIds.length})`],
+                  ["security", "Password & security"],
+                  ["support", "Support & notifications"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-current={tab === key ? "page" : undefined}
+                  onClick={() => chooseTab(key)}
+                >
+                  {label}
                 </button>
-              </form>
-            </section>
-          )}
+              ))}
 
-          {tab === "saved" && (
-            <section className="card" style={{ display: "grid", gap: "1rem" }}>
-              <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>
-                Saved Suppliers ({shortlistIds.length})
-              </h2>
-              {loadingSaved ? (
-                <p className="text-muted">Loading saved suppliers…</p>
-              ) : savedListings.length === 0 ? (
-                <div style={{ textAlign: "center", paddingBlock: "2rem" }}>
-                  <p className="text-muted">No saved suppliers available.</p>
-                  <Link className="btn btn-primary btn-sm" to="/services">
-                    Explore Suppliers →
-                  </Link>
-                </div>
-              ) : (
-                <div className="ek-grid">
-                  {savedListings.map((s) => (
-                    <div key={s.id} className="card" style={{ padding: "0.95rem", display: "grid", gap: "0.55rem" }}>
-                      <strong>{s.supplier?.business_name || s.business_name}</strong>
-                      <span className="ek-small text-muted">
-                        {s.title} · {s.supplier?.city || s.supplier_city || "India"}
-                      </span>
-                      <strong style={{ color: "var(--primary)" }}>
-                        {formatINR(s.price)} {formatPriceUnit(s.price_unit)}
-                      </strong>
-                      <div style={{ display: "flex", gap: "0.45rem" }}>
-                        <Link className="btn btn-primary btn-sm" style={{ flex: 1 }} to={`/services/${s.id}`}>
-                          View
-                        </Link>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => toggleShortlist(s.id, s.business_name)}
-                        >
-                          Remove
-                        </button>
-                      </div>
+              <button
+                type="button"
+                className="account-signout"
+                disabled={loggingOut || passwordBusy || savingProfile || photoBusy}
+                onClick={() => void handleLogout()}
+              >
+                {loggingOut ? "Signing out…" : "Sign out"}
+              </button>
+
+              {logoutError && (
+                <span className="account-error" role="alert">
+                  {logoutError}
+                </span>
+              )}
+            </nav>
+
+            <div className="account-content">
+              {tab === "profile" && (
+                <section className="account-panel">
+                  <h2>Personal information</h2>
+                  <p className="account-description">
+                    Keep your contact details and location up to date.
+                  </p>
+
+                  {profileLoading ? (
+                    <p className="account-description" role="status">
+                      Loading your profile…
+                    </p>
+                  ) : profileLoadError ? (
+                    <div className="account-empty">
+                      <p className="account-error" role="alert">
+                        {profileLoadError}
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => setProfileAttempt((value) => value + 1)}
+                      >
+                        Retry loading profile
+                      </button>
                     </div>
-                  ))}
-                </div>
+                  ) : (
+                    <>
+                      <div className="account-photo-row">
+                        <div className="account-avatar">
+                          {user.photo_url && !photoBroken ? (
+                            <img
+                              src={user.photo_url}
+                              alt="Your profile"
+                              onError={() => setPhotoBroken(true)}
+                            />
+                          ) : (
+                            <span aria-hidden="true">{initials}</span>
+                          )}
+                        </div>
+
+                        <div>
+                          <input
+                            ref={photoInput}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            hidden
+                            onChange={(event) => {
+                              const file = event.target.files?.[0];
+                              if (file) void handlePhoto(file);
+                            }}
+                          />
+
+                          <div className="account-photo-actions">
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              disabled={photoBusy || savingProfile}
+                              onClick={() => photoInput.current?.click()}
+                            >
+                              {photoBusy ? "Updating…" : "Upload photo"}
+                            </button>
+
+                            {(user.photo_url || user.photo) && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                disabled={photoBusy || savingProfile}
+                                onClick={() => void removePhoto()}
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+
+                          <p className="account-hint">
+                            JPG, PNG or WebP. Maximum 2 MB.
+                          </p>
+                        </div>
+                      </div>
+
+                      {photoError && (
+                        <p className="account-error" role="alert">
+                          {photoError}
+                        </p>
+                      )}
+
+                      {profileError && (
+                        <p className="alert alert-error" role="alert">
+                          {profileError}
+                        </p>
+                      )}
+
+                      {profileSuccess && (
+                        <p className="alert alert-success" role="status">
+                          {profileSuccess}
+                        </p>
+                      )}
+
+                      <form
+                        className="account-form"
+                        onSubmit={handleSaveProfile}
+                        aria-busy={savingProfile}
+                      >
+                        <fieldset
+                          className="account-fields"
+                          disabled={savingProfile || photoBusy}
+                        >
+                          <div className="account-grid">
+                            <div className="account-field">
+                              <label htmlFor="account-name">Full name</label>
+                              <input
+                                id="account-name"
+                                autoComplete="name"
+                                value={fullName}
+                                onChange={(event) => setFullName(event.target.value)}
+                              />
+                              {profileFieldError("full_name")}
+                              {profileFieldError("first_name")}
+                              {profileFieldError("last_name")}
+                            </div>
+
+                            <div className="account-field">
+                              <label htmlFor="account-phone">Mobile number</label>
+                              <input
+                                id="account-phone"
+                                type="tel"
+                                autoComplete="tel"
+                                placeholder="+919876543210"
+                                value={phone}
+                                onChange={(event) => setPhone(event.target.value)}
+                              />
+                              {profileFieldError("phone")}
+                            </div>
+                          </div>
+
+                          <div className="account-field">
+                            <label htmlFor="account-email">Email address</label>
+                            <input
+                              id="account-email"
+                              type="email"
+                              value={user.email}
+                              readOnly
+                            />
+                            <span className="account-hint">
+                              Your account email cannot be changed here.
+                            </span>
+                          </div>
+
+                          <div className="account-grid">
+                            <div className="account-field">
+                              <label htmlFor="account-state">State</label>
+                              <select
+                                id="account-state"
+                                value={stateId}
+                                onChange={(event) => {
+                                  locationRevision.current++;
+                                  setPincodeLoading(false);
+                                  setStateId(
+                                    event.target.value
+                                      ? Number(event.target.value)
+                                      : "",
+                                  );
+                                  setCityId("");
+                                  setPincodeMessage("");
+                                }}
+                              >
+                                <option value="">Select state</option>
+                                {states.map((state) => (
+                                  <option key={state.id} value={state.id}>
+                                    {state.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="account-field">
+                              <label htmlFor="account-city">City</label>
+                              <select
+                                id="account-city"
+                                value={cityId}
+                                disabled={!stateId || citiesLoading}
+                                onChange={(event) => {
+                                  locationRevision.current++;
+                                  setPincodeLoading(false);
+                                  setCityId(
+                                    event.target.value
+                                      ? Number(event.target.value)
+                                      : "",
+                                  );
+                                }}
+                              >
+                                <option value="">
+                                  {citiesLoading ? "Loading cities…" : "Select city"}
+                                </option>
+                                {cities.map((city) => (
+                                  <option key={city.id} value={city.id}>
+                                    {city.name}
+                                  </option>
+                                ))}
+                              </select>
+                              {profileFieldError("city_id")}
+                            </div>
+                          </div>
+
+                          {locationError && (
+                            <div className="account-stack">
+                              <span className="account-error" role="alert">
+                                {locationError}
+                              </span>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => {
+                                  if (states.length === 0) {
+                                    setProfileAttempt((value) => value + 1);
+                                  } else {
+                                    setCityAttempt((value) => value + 1);
+                                  }
+                                }}
+                              >
+                                Retry location options
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="account-field">
+                            <label htmlFor="account-pincode">Pincode</label>
+                            <input
+                              id="account-pincode"
+                              inputMode="numeric"
+                              autoComplete="postal-code"
+                              maxLength={6}
+                              pattern="[0-9]{6}"
+                              value={pincode}
+                              onChange={(event) => {
+                                locationRevision.current++;
+                                setPincodeLoading(false);
+                                setPincodeMessage("");
+                                setPincode(event.target.value.replace(/\D/g, ""));
+                              }}
+                              onBlur={() => void handlePincodeLookup()}
+                            />
+                            {profileFieldError("pincode")}
+                            {(pincodeLoading || pincodeMessage) && (
+                              <span className="account-hint" role="status">
+                                {pincodeLoading
+                                  ? "Checking pincode…"
+                                  : pincodeMessage}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="account-field">
+                            <label htmlFor="account-address">Address</label>
+                            <textarea
+                              id="account-address"
+                              autoComplete="street-address"
+                              rows={3}
+                              value={address}
+                              onChange={(event) => setAddress(event.target.value)}
+                            />
+                            {profileFieldError("address")}
+                          </div>
+
+                          <div>
+                            <button
+                              type="submit"
+                              className="btn btn-primary"
+                              disabled={savingProfile || pincodeLoading}
+                            >
+                              {savingProfile ? "Saving changes…" : "Save changes"}
+                            </button>
+                          </div>
+                        </fieldset>
+                      </form>
+                    </>
+                  )}
+                </section>
               )}
-            </section>
-          )}
 
-          {tab === "security" && (
-            <section className="card" style={{ display: "grid", gap: "0.85rem" }}>
-              <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Change Password</h2>
-              <p className="text-muted ek-small" style={{ margin: 0 }}>
-                Updating your password logs out all active sessions for security.
-              </p>
-              <form onSubmit={handleChangePassword} style={{ display: "grid", gap: "0.75rem" }}>
-                <input type="password" placeholder="Current password" required value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} />
-                <input type="password" placeholder="New password" required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
-                <input type="password" placeholder="Confirm password" required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
-                <button type="submit" className="btn btn-primary btn-sm" style={{ width: "fit-content" }}>
-                  Update Password
-                </button>
-              </form>
-            </section>
-          )}
+              {tab === "saved" && (
+                <section className="account-panel">
+                  <div className="account-row">
+                    <div>
+                      <h2>Saved services</h2>
+                      <p className="account-description">
+                        {shortlistIds.length} saved for later.
+                      </p>
+                    </div>
 
-          {tab === "support" && <SupportNotificationsPanel scope="customer" />}
-        </div>
-      </div>
-    </div>
+                    <Link className="btn btn-secondary" to="/services">
+                      Browse services
+                    </Link>
+                  </div>
+
+                  {savedLoading ? (
+                    <p className="account-description" role="status">
+                      Loading your saved services…
+                    </p>
+                  ) : (
+                    <>
+                      {savedFailed > 0 && (
+                        <div className="account-banner" style={{ marginTop: 16 }}>
+                          <p>
+                            {savedFailed} saved services could not be loaded.
+                            They may be unavailable or temporarily unreachable.
+                          </p>
+                          <button
+                            className="btn btn-secondary"
+                            type="button"
+                            onClick={() => setSavedAttempt((value) => value + 1)}
+                          >
+                            Retry
+                          </button>
+                        </div>
+                      )}
+
+                      {savedListings.length === 0 ? (
+                        <div className="account-empty">
+                          <p className="account-description">
+                            {shortlistIds.length === 0
+                              ? "Save services while browsing to find them here."
+                              : "No saved services could be displayed."}
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="account-saved-grid">
+                          {savedListings.map((listing) => (
+                            <article
+                              key={listing.id}
+                              className="account-saved-card"
+                            >
+                              <strong>{listing.title}</strong>
+
+                              <span className="account-hint">
+                                {listing.supplier?.business_name ||
+                                  listing.business_name}
+                              </span>
+
+                              <span className="account-hint">
+                                {listing.supplier?.city ||
+                                  listing.supplier_city ||
+                                  "Location not specified"}
+                              </span>
+
+                              <strong style={{ color: "var(--primary)" }}>
+                                {formatINR(listing.price)}{" "}
+                                {formatPriceUnit(listing.price_unit)}
+                              </strong>
+
+                              <div className="account-saved-actions">
+                                <Link
+                                  className="btn btn-primary"
+                                  to={`/services/${listing.id}`}
+                                >
+                                  View details
+                                </Link>
+
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  aria-label={`Remove ${listing.title} from saved services`}
+                                  onClick={() =>
+                                    toggleShortlist(
+                                      listing.id,
+                                      listing.business_name,
+                                    )
+                                  }
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </article>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
+              )}
+
+              {tab === "security" && (
+                <section className="account-panel">
+                  <div className="account-security">
+                    <h2>Password & security</h2>
+
+                    <p className="account-description">
+                      Choose a strong password. After updating it, you’ll
+                      sign in again.
+                    </p>
+
+                    {passwordError && (
+                      <p className="alert alert-error" role="alert">
+                        {passwordError}
+                      </p>
+                    )}
+
+                    <form
+                      className="account-form"
+                      onSubmit={handleChangePassword}
+                      aria-busy={passwordBusy}
+                    >
+                      <fieldset
+                        className="account-fields"
+                        disabled={passwordBusy || loggingOut}
+                      >
+                        {[
+                          {
+                            id: "account-old-password",
+                            name: "old_password",
+                            label: "Current password",
+                            value: oldPassword,
+                            setValue: setOldPassword,
+                            autocomplete: "current-password",
+                          },
+                          {
+                            id: "account-new-password",
+                            name: "new_password",
+                            label: "New password",
+                            value: newPassword,
+                            setValue: setNewPassword,
+                            autocomplete: "new-password",
+                          },
+                          {
+                            id: "account-confirm-password",
+                            name: "confirm_password",
+                            label: "Confirm new password",
+                            value: confirmPassword,
+                            setValue: setConfirmPassword,
+                            autocomplete: "new-password",
+                          },
+                        ].map((field, index) => (
+                          <div className="account-field" key={field.id}>
+                            <label htmlFor={field.id}>{field.label} *</label>
+
+                            <div className="account-password">
+                              <input
+                                id={field.id}
+                                name={field.name}
+                                type={showPasswords ? "text" : "password"}
+                                autoComplete={field.autocomplete}
+                                required
+                                value={field.value}
+                                onChange={(event) =>
+                                  field.setValue(event.target.value)
+                                }
+                                aria-invalid={Boolean(passwordErrors[field.name])}
+                              />
+
+                              {index === 0 && (
+                                <button
+                                  type="button"
+                                  aria-label={
+                                    showPasswords
+                                      ? "Hide all passwords"
+                                      : "Show all passwords"
+                                  }
+                                  aria-pressed={showPasswords}
+                                  onClick={() =>
+                                    setShowPasswords((value) => !value)
+                                  }
+                                >
+                                  {showPasswords ? "Hide" : "Show"}
+                                </button>
+                              )}
+                            </div>
+
+                            {passwordErrors[field.name] && (
+                              <span className="account-error" role="alert">
+                                {passwordErrors[field.name]}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+
+                        <p className="account-hint">
+                          Use a password you don’t use on another website.
+                          Your account’s password validation rules apply.
+                        </p>
+
+                        <div>
+                          <button type="submit" className="btn btn-primary">
+                            {passwordBusy
+                              ? "Updating password…"
+                              : "Update password"}
+                          </button>
+                        </div>
+                      </fieldset>
+                    </form>
+                  </div>
+                </section>
+              )}
+
+              {tab === "support" && (
+                <SupportNotificationsPanel scope={supportScope} />
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </main>
   );
 }
 

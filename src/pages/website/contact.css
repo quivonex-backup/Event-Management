@@ -1,0 +1,21 @@
+﻿.contact-page {
+  display:grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap:clamp(1.5rem,6vw,6rem);
+  align-items:start;
+  max-width:68rem;
+  padding-block:clamp(2rem,6vw,5rem);
+  line-height:1.6;
+  overflow-wrap:anywhere;
+}
+.contact-page h1 {font-size:clamp(2rem,5vw,3.6rem); margin:.5rem 0; line-height:1.15}
+.contact-page h2 {margin:0}
+.contact-page summary {cursor:pointer; font-weight:600}
+.contact-links, .contact-form form {display:grid; gap:1rem}
+.contact-links {margin:1.6rem 0}
+.contact-links a {display:grid; padding:.85rem 1rem; border-radius:1rem; background:var(--surface-elevated); color:var(--text)}
+.contact-links strong, .contact-links a:hover {color:var(--primary-dark); text-decoration:underline}
+.contact-page .contact-form {padding:clamp(1rem,3vw,2rem); border-radius:1.25rem}
+.contact-form :is(input, textarea, select) {width:100%; padding:.8rem; border-radius:.65rem; background:var(--surface); color:var(--text); border:1px solid var(--field-border); font:inherit}
+.contact-form textarea {resize:vertical}
+@media(max-width:45rem){.contact-page {grid-template-columns: minmax(0,1fr)}}

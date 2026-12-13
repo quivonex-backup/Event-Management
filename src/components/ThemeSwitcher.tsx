@@ -82,8 +82,9 @@ export default function ThemeSwitcher({ compact = false }: { compact?: boolean }
         }
 
         .ek-theme-dot {
-          width: 0.7rem;
-          height: 0.7rem;
+          width: .9rem;
+          height: .9rem;
+          box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%);
           border-radius: 999px;
           display: inline-block;
         }
@@ -121,14 +122,15 @@ export default function ThemeSwitcher({ compact = false }: { compact?: boolean }
           text-align: left;
         }
 
-        .ek-theme-option:hover {
+        .ek-theme-option:is(:hover, :focus-visible) {
+          border-color: var(--field-border);
           background: var(--soft);
         }
 
         .ek-theme-option[aria-checked="true"] {
           background: var(--soft);
           border-color: var(--primary);
-          color: var(--primary);
+          color: var(--primary-dark);
           font-weight: 700;
         }
 

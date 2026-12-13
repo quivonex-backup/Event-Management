@@ -1,3 +1,5 @@
+import planning from "../../assets/sky-planning.jpg";
+import reception from "../../assets/sky-reception.jpg";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 
@@ -87,8 +89,8 @@ export default function AboutPage() {
 
         /* Hero */
         .ek-about-hero {
-          background: linear-gradient(160deg, var(--plum-dark) 0%, var(--plum) 100%);
-          color: #ffffff;
+          background: linear-gradient(115deg, #fff, var(--hero-tint));
+          color: var(--text);
           padding-block: clamp(3rem, 8vw, 6rem);
         }
         .ek-about-hero h1 {
@@ -104,7 +106,7 @@ export default function AboutPage() {
           max-width: 38rem;
           font-size: clamp(1rem, 1.6vw, 1.15rem);
           line-height: 1.7;
-          color: rgba(255, 255, 255, 0.9);
+          color: var(--muted);
         }
         .ek-about-actions {
           display: flex;
@@ -128,7 +130,7 @@ export default function AboutPage() {
           color: var(--plum-dark);
           box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
         }
-        .ek-about-btn-light:hover { background: #fef2f8; color: var(--plum-dark); }
+        .ek-about-btn-light:hover { background: var(--soft); color: var(--plum-dark); }
         .ek-about-btn-ghost {
           border: 1px solid rgba(255, 255, 255, 0.55);
           color: #ffffff;
@@ -144,6 +146,18 @@ export default function AboutPage() {
           color: var(--plum);
         }
         .ek-about-btn-outline:hover { background: var(--soft); color: var(--plum-dark); }
+
+        .ek-about-intro {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          align-items: center;
+          gap: clamp(1.5rem, 5vw, 4rem);
+        }
+        .ek-about-photo { display: block; width: 100%; height: auto; border-radius: 1.25rem; }
+        .ek-about-story .ek-about-photo { margin-top: 1.5rem; }
+        .ek-about-hero .ek-about-btn-light { background: var(--primary); color: white; }
+        .ek-about-hero .ek-about-btn-ghost { border-color: var(--primary); color: var(--primary); }
+        .ek-about-hero .ek-about-btn:hover { background: var(--primary-dark); color: white; }
 
         /* Story */
         .ek-about-story {
@@ -277,7 +291,7 @@ export default function AboutPage() {
 
         @media (max-width: 59.99rem) {
           .ek-about-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-          .ek-about-story { grid-template-columns: 1fr; }
+          .ek-about-intro, .ek-about-story { grid-template-columns: 1fr; }
         }
         @media (max-width: 40rem) {
           .ek-about-panels { grid-template-columns: 1fr; }
@@ -293,28 +307,34 @@ export default function AboutPage() {
 
       {/* Hero */}
       <section className="ek-about-hero">
-        <div className="container">
-          <h1>Plan the whole event in one place.</h1>
-          <p>
-            Event Karya connects people planning weddings and events with the venues and
-            vendors who make them happen. Search, shortlist, send one brief and compare
-            quotes without the endless phone calls.
-          </p>
-          <div className="ek-about-actions">
-            <Link to="/services" className="ek-about-btn ek-about-btn-light">
-              Browse vendors
-            </Link>
-            <Link to="/package-builder" className="ek-about-btn ek-about-btn-ghost">
-              Build a package
-            </Link>
+        <div className="container ek-about-intro">
+          <div>
+            <h1>Plan the whole event in one place.</h1>
+            <p>
+              Event Karya connects people planning weddings and events with the venues and
+              vendors who make them happen. Search, shortlist, send one brief and compare
+              quotes without the endless phone calls.
+            </p>
+            <div className="ek-about-actions">
+              <Link to="/services" className="ek-about-btn ek-about-btn-light">
+                Browse vendors
+              </Link>
+              <Link to="/package-builder" className="ek-about-btn ek-about-btn-ghost">
+                Build a package
+              </Link>
+            </div>
           </div>
+          <img className="ek-about-photo" src={planning} width="1536" height="1024" alt="Event planners arranging flowers at a lakeside pavilion" />
         </div>
       </section>
 
       {/* Story */}
       <section className="ek-about-section">
         <div className="container ek-about-story">
-          <h2 className="ek-about-heading">Why we built Event Karya</h2>
+          <div>
+            <h2 className="ek-about-heading">Why we built Event Karya</h2>
+            <img className="ek-about-photo" loading="lazy" src={reception} width="1536" height="1024" alt="A lakeside reception with blue tableware and fresh flowers" />
+          </div>
           <div className="ek-about-story-body">
             <p>
               Planning an event usually means finding a venue, then a photographer, then a

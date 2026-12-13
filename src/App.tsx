@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import {
   BrowserRouter,
   Link,
@@ -17,20 +17,24 @@ import {
 } from "./lib/theme";
 import WebsiteLayout from "./layouts/WebsiteLayout";
 
-import ForgotPasswordPage from "./components/website/ForgotPasswordPage";
-import ResetPasswordPage from "./components/website/ResetPasswordPage";
-import AccountPage from "./pages/website/AccountPage";
-import CustomerPortalPage from "./pages/website/CustomerPortalPage";
+const ForgotPasswordPage = lazy(() => import("./components/website/ForgotPasswordPage"));
+const ResetPasswordPage = lazy(() => import("./components/website/ResetPasswordPage"));
+const AccountPage = lazy(() => import("./pages/website/AccountPage"));
+const CustomerPortalPage = lazy(() => import("./pages/website/CustomerPortalPage"));
 import HomePage from "./pages/website/HomePage";
-import LoginPage from "./pages/website/LoginPage";
-import PackageBuilderPage from "./pages/website/PackageBuilderPage";
-import RegisterPage from "./pages/website/RegisterPage";
-import ServiceDetailsPage from "./pages/website/ServiceDetailsPage";
-import ServicesPage from "./pages/website/ServicesPage";
-import SubscriptionPlansPage from "./pages/website/SubscriptionPlansPage";
-import SupplierPortalPage from "./pages/website/SupplierPortalPage";
-import VerifyEmailPage from "./pages/website/VerifyEmailPage";
-import AboutPage from "./pages/website/AboutPage";
+const LoginPage = lazy(() => import("./pages/website/LoginPage"));
+const PackageBuilderPage = lazy(() => import("./pages/website/PackageBuilderPage"));
+const RegisterPage = lazy(() => import("./pages/website/RegisterPage"));
+const ServiceDetailsPage = lazy(() => import("./pages/website/ServiceDetailsPage"));
+const ServicesPage = lazy(() => import("./pages/website/ServicesPage"));
+const SubscriptionPlansPage = lazy(() => import("./pages/website/SubscriptionPlansPage"));
+const SupplierPortalPage = lazy(() => import("./pages/website/SupplierPortalPage"));
+const VerifyEmailPage = lazy(() => import("./pages/website/VerifyEmailPage"));
+const WeddingIdeasPage = lazy(() => import("./pages/website/WeddingIdeasPage"));
+const InvitationPage = lazy(() => import("./pages/website/InvitationPage"));
+const LegalPage = lazy(() => import("./pages/website/LegalPage"));
+const ContactPage = lazy(() => import("./pages/website/ContactPage"));
+const AboutPage = lazy(() => import("./pages/website/AboutPage"));
 
 
 function NotFoundPage() {
@@ -89,13 +93,20 @@ export default function App() {
       <PackageProvider>
         <BrowserRouter>
           <ScrollToTop />
+          <Suspense fallback={<div className="container ek-page" role="status">Loading page...</div>}>
           <Routes>
             <Route element={<WebsiteLayout />}>
               <Route path="/" element={<HomePage />} />
               <Route path="/services" element={<ServicesPage />} />
+              <Route path="/venues" element={<ServicesPage venueOnly />} />
               <Route path="/services/:listingId" element={<ServiceDetailsPage />} />
               <Route path="/package-builder" element={<PackageBuilderPage />} />
               <Route path="/subscription-plans" element={<SubscriptionPlansPage />} />
+              <Route path="/privacy-policy" element={<LegalPage page="privacy" />} />
+              <Route path="/terms-and-conditions" element={<LegalPage page="terms" />} />
+              <Route path="/contact" element={<ContactPage />} />
+              <Route path="/wedding-ideas" element={<WeddingIdeasPage />} />
+              <Route path="/invitations" element={<InvitationPage />} />
               <Route path="/about" element={<AboutPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
@@ -241,6 +252,7 @@ export default function App() {
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>
+          </Suspense>
       </BrowserRouter>
       </PackageProvider>
     </AuthProvider>

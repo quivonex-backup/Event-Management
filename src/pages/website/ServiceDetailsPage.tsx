@@ -32,6 +32,8 @@ export function ServiceDetailsPage() {
   } = usePackage();
 
   const [listing, setListing] = useState<PublicListingDetail | null>(null);
+  const [reviewsFailed, setReviewsFailed] = useState(false);
+  const [reviewAttempt, setReviewAttempt] = useState(0);
   const [reviews, setReviews] = useState<PublicReviewItem[]>([]);
   const [reviewSummary, setReviewSummary] =
     useState<PublicReviewSummary | null>(null);
@@ -58,7 +60,7 @@ export function ServiceDetailsPage() {
         return;
       }
       try {
-        const [detailRes, reviewsRes] = await Promise.all([
+        const [detailRes, reviewsRes] = await Promise.allSettled([
           fetchBrowseListingDetail({
             id,
             ...(location.state_id ? { state_id: location.state_id } : {}),
@@ -67,9 +69,11 @@ export function ServiceDetailsPage() {
           searchBrowseReviews({ listing_id: id, page: 1, page_size: 20 }),
         ]);
         if (!active) return;
-        setListing(detailRes);
-        setReviews(reviewsRes.results ?? []);
-        setReviewSummary(reviewsRes.summary ?? null);
+        if (detailRes.status === "rejected") throw detailRes.reason;
+        setListing(detailRes.value);
+        setReviewsFailed(reviewsRes.status === "rejected");
+        setReviews(reviewsRes.status === "fulfilled" ? reviewsRes.value.results ?? [] : []);
+        setReviewSummary(reviewsRes.status === "fulfilled" ? reviewsRes.value.summary ?? null : null);
       } catch (err) {
         if (!active) return;
         setListing(null);
@@ -87,7 +91,7 @@ export function ServiceDetailsPage() {
     return () => {
       active = false;
     };
-  }, [listingId, location.state_id, location.city_id]);
+  }, [listingId, location.state_id, location.city_id, reviewAttempt]);
 
   const imageMedia = useMemo(() => {
     if (!listing?.media) return [];
@@ -111,6 +115,8 @@ export function ServiceDetailsPage() {
     if (!listing) return;
     addItem({
       listingId: listing.id,
+      rating_average: listing.rating_average,
+      rating_count: listing.rating_count,
       categoryId: listing.category.id,
       categoryName: listing.category.name,
       title: listing.title,
@@ -457,7 +463,12 @@ export function ServiceDetailsPage() {
                     </div>
                   )}
 
-                  {reviews.length === 0 ? (
+                  {reviewsFailed ? (
+                    <div className="alert alert-error" role="alert">
+                      Reviews could not be loaded.{" "}
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReviewAttempt((attempt) => attempt + 1)}>Retry</button>
+                    </div>
+                  ) : reviews.length === 0 ? (
                     <p className="text-muted" style={{ margin: 0 }}>
                       No verified customer reviews yet.
                     </p>

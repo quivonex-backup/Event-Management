@@ -15,25 +15,10 @@ import {
 } from "../../api/platform";
 import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
+import { isVenueCategory, VENUE_SEARCH_TYPES } from "../../lib/venue";
 import ThemeSwitcher from "../ThemeSwitcher";
 
-function notifIcon(kind: string): string {
-  if (kind.includes("quote") || kind.includes("ticket")) return "💬";
-  if (kind.includes("match") || kind.includes("connect") || kind.includes("supplier")) return "🤝";
-  if (kind.includes("lead")) return "📩";
-  if (kind.includes("payment") || kind.includes("subscription")) return "💳";
-  if (kind.includes("review")) return "⭐";
-  return "🔔";
-}
-
-const VENUE_TYPES = [
-  { label: "Banquet Halls", q: "banquet" },
-  { label: "Marriage Gardens / Lawns", q: "lawn" },
-  { label: "Wedding Resorts", q: "resort" },
-  { label: "Party & Function Halls", q: "party hall" },
-  { label: "Destination Venues", q: "destination" },
-  { label: "Hotels & Farmhouses", q: "hotel" },
-];
+const NOTIFICATION_DATE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 const FALLBACK_VENDOR_LABELS = [
   "Photographers",
@@ -46,11 +31,35 @@ const FALLBACK_VENDOR_LABELS = [
 
 type MegaKey = "venues" | "vendors";
 
+const drawerIcons = {
+  switch: "M3 7h17l-4-4M21 17H4l4 4",
+  logout: "M10 4H4v16h6M9 12h12m-5-5 5 5-5 5",
+  profile: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
+  dashboard: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  venue: "M3 21h18M5 21V9l7-6 7 6v12M10 21v-6h4v6",
+  search: "M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z",
+  plan: "M7 3h10v4H7zM7 5H4v16h16V5h-3M8 12h8M8 16h6",
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",
+  saved: "M20.8 5.7a5 5 0 0 0-7.1 0L12 7.4l-1.7-1.7a5 5 0 0 0-7.1 7.1L12 21l8.8-8.2a5 5 0 0 0 0-7.1Z",
+  info: "M12 11v5M12 7h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
+};
+
+function DrawerIcon({ name }: { name: keyof typeof drawerIcons }) {
+  return (
+    <span className="ek-drawer-icon" aria-hidden="true">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+        <path d={drawerIcons[name]} />
+      </svg>
+    </span>
+  );
+}
+
 export function WebsiteHeader() {
   const routerLocation = useLocation();
   const navigate = useNavigate();
   const headerRef = useRef<HTMLElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const menuDialogRef = useRef<HTMLDialogElement>(null);
 
   const {
     user,
@@ -73,12 +82,20 @@ export function WebsiteHeader() {
   const [openMega, setOpenMega] = useState<{ path: string; key: MegaKey } | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [bellTab, setBellTab] = useState<"all" | "unread">("all");
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notificationRefresh, setNotificationRefresh] = useState(0);
+  const [bellAttempt, setBellAttempt] = useState(0);
+  const [notificationPreview, setNotificationPreview] = useState<{
+    key: string;
+    items: NotificationItem[];
+    error?: boolean;
+  }>();
+  const [markingNotifications, setMarkingNotifications] = useState(false);
+  const [markNotificationsError, setMarkNotificationsError] = useState(false);
 
   const [states, setStates] = useState<StateItem[]>([]);
   const [cities, setCities] = useState<CityItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationCount, setNotificationCount] = useState<{ key: string; count: number }>();
 
   const menuOpen = openMenuPath === currentPath;
   const accountOpen = openAccountPath === currentPath;
@@ -87,6 +104,20 @@ export function WebsiteHeader() {
   const searchOpen = openSearchPath === currentPath;
   const megaKey: MegaKey | null =
     openMega && openMega.path === currentPath ? openMega.key : null;
+
+  useEffect(() => {
+    const dialog = menuDialogRef.current;
+    if (!dialog) return;
+
+    const mobile = window.matchMedia("(max-width: 59.99rem)");
+    function syncDrawer() {
+      if (menuOpen && mobile.matches && !dialog?.open) dialog?.showModal();
+      if ((!menuOpen || !mobile.matches) && dialog?.open) dialog.close();
+    }
+    syncDrawer();
+    mobile.addEventListener("change", syncDrawer);
+    return () => mobile.removeEventListener("change", syncDrawer);
+  }, [menuOpen]);
 
   useEffect(() => {
     function onScroll() {
@@ -154,34 +185,6 @@ export function WebsiteHeader() {
     };
   }, [siteLocation.state_id]);
 
-  useEffect(() => {
-    if (!user) {
-      setNotifications([]);
-      setUnreadCount(0);
-      return;
-    }
-    let active = true;
-    const scope =
-      user.is_supplier && portalView === "supplier" ? "supplier" : "customer";
-    getUnreadNotificationCount(scope)
-      .then((res) => {
-        if (active) setUnreadCount(res.unread_count ?? 0);
-      })
-      .catch(() => undefined);
-    searchNotifications(scope, { page: 1, page_size: 8 })
-      .then((res) => {
-        if (!active) return;
-        setNotifications(Array.isArray(res.results) ? res.results : []);
-        if (typeof res.unread_count === "number") setUnreadCount(res.unread_count);
-      })
-      .catch(() => {
-        if (active) setNotifications([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [user, portalView, routerLocation.pathname]);
-
   function closeMenus() {
     setOpenMenuPath(null);
     setOpenAccountPath(null);
@@ -220,46 +223,138 @@ export function WebsiteHeader() {
     effectivePortal === "supplier" ? "/supplier/dashboard" : "/customer/dashboard";
 
   const venueCat = useMemo(
-    () => categories.find((c) => /venue|hall/i.test(c.name)),
+    () => categories.find((c) => isVenueCategory(c.name)),
     [categories],
   );
-  const venueBase = venueCat
-    ? `/services?category=${venueCat.id}`
-    : `/services?q=${encodeURIComponent("venue")}`;
-  const venueLink = (q: string) =>
-    venueCat
-      ? `/services?category=${venueCat.id}&q=${encodeURIComponent(q)}`
-      : `/services?q=${encodeURIComponent(q)}`;
+  const venueBase = venueCat ? `/venues?category=${venueCat.id}` : "/venues";
+  const venueLink = (q: string) => `${venueBase}${venueCat ? "&" : "?"}search=${encodeURIComponent(q)}`;
 
-  const vendorCategories = categories.filter((c) => c.id !== venueCat?.id);
+  const vendorCategories = categories.filter((category) => !isVenueCategory(category.name));
 
-  const portalLinks =
-    effectivePortal === "supplier"
-      ? [
-          { label: "Supplier Dashboard", to: "/supplier/dashboard" },
-          { label: "Manage Listings", to: "/supplier/listings" },
-          { label: "Leads & Quotes", to: "/supplier/leads" },
-          { label: "Plans & Payments", to: "/supplier/payments" },
-          { label: "Supplier Profile", to: "/supplier/profile" },
-          { label: "Account Settings", to: "/account/profile" },
-        ]
-      : [
-          { label: "My Requests Dashboard", to: "/customer/dashboard" },
-          { label: "Build Event Package", to: "/package-builder" },
-          { label: "Saved Suppliers", to: "/account/profile?tab=saved" },
-          { label: "Notifications & Support", to: "/customer/notifications" },
-          { label: "Profile & Settings", to: "/account/profile" },
-          ...(!isSupplierAccount
-            ? [{ label: "Become a Supplier", to: "/supplier/profile" }]
-            : []),
-        ];
+  const portalLinks: Array<{ label: string; to: string; icon: keyof typeof drawerIcons; hint: string }> = [
+    { label: "Dashboard", to: dashboardRoute, icon: "dashboard", hint: "See recent activity and next steps" },
+    ...(effectivePortal === "supplier" ? [
+      { label: "Leads & quotes", to: "/supplier/leads", icon: "plan" as const, hint: "Review enquiries and send quotes" },
+      { label: "My listings", to: "/supplier/listings", icon: "venue" as const, hint: "Manage services, photos and prices" },
+    ] : [
+      { label: "My requests", to: "/customer/requests", icon: "plan" as const, hint: "Track requests and compare quotes" },
+      { label: "Saved suppliers", to: "/account/profile?tab=saved", icon: "saved" as const, hint: "Revisit your shortlist" },
+    ]),
+    { label: "Profile & settings", to: "/account/profile", icon: "profile", hint: "Update your account details" },
+  ];
 
-  const filteredNotifs =
-    bellTab === "unread" ? notifications.filter((n) => !n.is_read) : notifications;
+  function switchWorkspace() {
+    const next = effectivePortal === "supplier" ? "customer" : "supplier";
+    setPortalView(next);
+    closeMenus();
+    navigate(next === "supplier" ? "/supplier/dashboard" : "/customer/dashboard");
+  }
+
+  const notificationAccount = user ? `${user.id}:${effectivePortal}` : "";
+  const unreadCount = notificationCount?.key === notificationAccount ? notificationCount.count : 0;
+  const previewKey = `${notificationAccount}:${bellTab}:${notificationRefresh}:${bellAttempt}`;
+  const preview = notificationPreview?.key === previewKey ? notificationPreview : undefined;
+
+  useEffect(() => {
+    if (!notificationAccount) return;
+    let active = true;
+    let request = 0;
+
+    async function refreshUnread() {
+      if (document.visibilityState === "hidden") return;
+      const version = ++request;
+      try {
+        const result = await getUnreadNotificationCount(effectivePortal);
+        if (active && version === request) {
+          setNotificationCount({ key: notificationAccount, count: result.unread_count ?? 0 });
+        }
+      } catch {
+        // Keep the last known count while the connection is unavailable.
+      }
+    }
+
+    void refreshUnread();
+    const timer = window.setInterval(refreshUnread, 30_000);
+    window.addEventListener("focus", refreshUnread);
+    document.addEventListener("visibilitychange", refreshUnread);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshUnread);
+      document.removeEventListener("visibilitychange", refreshUnread);
+    };
+  }, [notificationAccount, effectivePortal, notificationRefresh, bellAttempt]);
+
+  useEffect(() => {
+    if (!notificationAccount) return;
+    function refreshPreview() {
+      setNotificationRefresh((value) => value + 1);
+    }
+    window.addEventListener("website-notifications-updated", refreshPreview);
+    return () => window.removeEventListener("website-notifications-updated", refreshPreview);
+  }, [notificationAccount]);
+
+  useEffect(() => {
+    if (!bellOpen || !notificationAccount) return;
+    let active = true;
+
+    void searchNotifications(effectivePortal, {
+      page: 1,
+      page_size: 8,
+      ...(bellTab === "unread" ? { is_read: false } : {}),
+    }).then((result) => {
+      if (active) setNotificationPreview({ key: previewKey, items: result.results ?? [] });
+    }).catch(() => {
+      if (active) setNotificationPreview({ key: previewKey, items: [], error: true });
+    });
+
+    return () => { active = false; };
+  }, [bellOpen, bellTab, effectivePortal, notificationAccount, previewKey]);
+
+  async function updateNotificationRead(id?: number) {
+    if (markingNotifications) return;
+    setMarkingNotifications(true);
+    setMarkNotificationsError(false);
+    try {
+      const result = await markNotificationsRead(effectivePortal, id === undefined ? { all: true } : { ids: [id] });
+      setNotificationCount((current) =>
+        current?.key === notificationAccount ? { key: notificationAccount, count: result.unread_count } : current,
+      );
+      window.dispatchEvent(new Event("website-notifications-updated"));
+    } catch {
+      setMarkNotificationsError(true);
+    } finally {
+      setMarkingNotifications(false);
+    }
+  }
+
+  const drawerLinks: { label: string; to: string; icon: keyof typeof drawerIcons; count?: number }[] = [
+    { label: "Venues", to: venueBase, icon: "venue" },
+    { label: "Find vendors", to: "/services", icon: "search" },
+    { label: "My event plan", to: "/package-builder", icon: "plan", count: packageItems.length },
+    ...(user ? [
+      { label: "Saved suppliers", to: "/account/profile?tab=saved", icon: "saved" as const, count: shortlistIds.length },
+      { label: "Notifications", to: `/${effectivePortal}/notifications`, icon: "bell" as const, count: unreadCount },
+    ] : []),
+    { label: "Subscription plans", to: "/subscription-plans", icon: "plan" },
+    { label: "Contact us", to: "/contact", icon: "info" },
+    { label: "About Event Karya", to: "/about", icon: "info" },
+  ];
 
   const locationLabel = siteLocation.city_name
     ? siteLocation.city_name
     : siteLocation.state_name || "All Cities";
+
+  function applyLocation() {
+    setOpenLocationPath(null);
+    if (routerLocation.pathname !== "/services" && routerLocation.pathname !== "/venues") return;
+    const params = new URLSearchParams(routerLocation.search);
+    params.delete("state_id");
+    params.delete("city_id");
+    params.delete("page");
+    const filters = params.toString();
+    navigate(`${routerLocation.pathname}${filters ? `?${filters}` : ""}`, { replace: true });
+  }
 
   function toggleMega(key: MegaKey) {
     setOpenMega(megaKey === key ? null : { path: currentPath, key });
@@ -289,9 +384,9 @@ export function WebsiteHeader() {
           box-sizing: border-box;
         }
 
-        /* Tier 1: WedMeGood-style Top Utility Strip */
+        /* Top utility strip */
         .ek-wmg-topbar {
-          background: var(--plum-dark);
+          background: var(--header-top-bg, var(--plum-dark));
           color: rgba(255, 255, 255, 0.94);
           font-size: 0.78rem;
           font-weight: 500;
@@ -350,14 +445,14 @@ export function WebsiteHeader() {
           white-space: nowrap;
         }
         .ek-wmg-top-link:hover {
-          color: #ffffff;
+          color: var(--header-highlight, #b9ffea);
           text-decoration: underline;
           text-underline-offset: 0.2em;
         }
 
         /* Tier 2: Signature Main Colored Navigation Bar */
         .ek-wmg-mainbar {
-          background: var(--plum);
+          background: var(--header-bg, var(--primary));
           color: #ffffff;
         }
         .ek-wmg-main-inner {
@@ -379,8 +474,8 @@ export function WebsiteHeader() {
           color: #ffffff;
         }
         .ek-wmg-brand-emblem {
-          width: 42px;
-          height: 34px;
+          width: 52px;
+          height: 42px;
           border-radius: 8px;
           background: #ffffff;
           overflow: hidden;
@@ -439,25 +534,25 @@ export function WebsiteHeader() {
           align-items: center;
           gap: 0.3rem;
           min-height: 2.5rem;
-          padding: 0.35rem 0.1rem;
+          padding: 0.35rem 0.4rem;
           border-bottom: 2px solid transparent;
           color: #ffffff;
-          font-size: 0.92rem;
-          font-weight: 600;
+          font-size: 18px;
+          font-weight: 500;
           text-decoration: none;
           white-space: nowrap;
-          opacity: 0.95;
-          transition: opacity 140ms ease, border-color 140ms ease;
+          transition: background-color 140ms ease, border-color 140ms ease;
         }
-        .ek-wmg-link:hover {
+        .ek-wmg-item:hover .ek-wmg-link, .ek-wmg-link:focus-visible {
+          background-color: rgb(255 255 255 / 9%);
           color: #ffffff;
-          opacity: 1;
-          border-bottom-color: rgba(255, 255, 255, 0.65);
+          border-bottom-color: rgb(255 255 255 / 60%);
+          border-radius: .4rem .4rem 0 0;
         }
         .ek-wmg-link[aria-current="page"] {
-          color: #ffffff;
+          color: var(--header-highlight, #b9ffea);
           opacity: 1;
-          border-bottom-color: #ffffff;
+          border-bottom-color: var(--header-highlight, #b9ffea);
         }
         .ek-wmg-caret {
           border: 0;
@@ -468,7 +563,9 @@ export function WebsiteHeader() {
           cursor: pointer;
           min-height: 2.25rem;
         }
-        .ek-wmg-caret:hover {
+        .ek-wmg-caret:is(:hover, :focus-visible, [aria-expanded="true"]) {
+          background: var(--plum-dark);
+          border-radius: 6px;
           color: #ffffff;
         }
 
@@ -561,9 +658,14 @@ export function WebsiteHeader() {
           text-decoration: none;
           white-space: nowrap;
         }
-        .ek-wmg-icon-btn:hover {
-          background: rgba(255, 255, 255, 0.24);
-          color: #ffffff;
+        .ek-wmg-icon-btn:is(:hover, [aria-expanded="true"]) {
+          background: rgb(255 255 255 / 16%);
+          border-color: var(--header-highlight, #b9ffea);
+          color: var(--header-highlight, #b9ffea);
+        }
+        .ek-wmg-header :is(.ek-wmg-top-link, .ek-wmg-city-trigger, .ek-theme-trigger, .ek-wmg-link, .ek-wmg-caret, .ek-wmg-icon-btn, .ek-wmg-login-btn):focus-visible {
+          outline: 2px solid var(--header-highlight, #b9ffea);
+          outline-offset: 3px;
         }
         .ek-wmg-login-btn {
           display: inline-flex;
@@ -581,17 +683,32 @@ export function WebsiteHeader() {
           white-space: nowrap;
           box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
         }
-        .ek-wmg-login-btn:hover {
-          background: #fef2f8;
+        .ek-wmg-login-btn:is(:hover, [aria-expanded="true"]) {
+          background: var(--soft-gold);
           color: var(--plum-dark);
+        }
+
+        .ek-wmg-account-wrap { position: relative; }
+        .ek-wmg-account-trigger { gap: 0.45rem; padding-inline: 0.65rem; }
+        .ek-wmg-avatar {
+          display: grid;
+          place-items: center;
+          flex-shrink: 0;
+          width: 1.5rem;
+          height: 1.5rem;
+          border-radius: 50%;
+          background: var(--plum-dark);
+          color: #fff;
+          font-size: 0.75rem;
         }
 
         /* Account name (truncates instead of pushing the nav) */
         .ek-wmg-tile { position: relative; }
         .ek-wmg-tile svg { flex-shrink: 0; }
-        .ek-wmg-shortlist-btn svg { color: #ffd6ea; }
+        .ek-wmg-shortlist-btn svg { color: var(--header-highlight, #b9ffea); }
 
         .ek-wmg-account-name {
+          font-size: 1.15rem;
           max-width: 6.5rem;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -615,7 +732,71 @@ export function WebsiteHeader() {
           z-index: 85;
         }
         .ek-popover[hidden] { display: none; }
+        .ek-wmg-bell-pop { width: min(25rem, calc(100vw - 2rem)); }
+        .ek-notification-heading, .ek-notification-tabs { display: flex; align-items: center; gap: .5rem; }
+        .ek-notification-heading { justify-content: space-between; }
+        .ek-notification-tabs > button { flex: 1; }
+        .ek-notification-list { display: grid; gap: .4rem; max-height: min(22rem, 48dvh); overflow-y: auto; overscroll-behavior: contain; }
+        .ek-notification-status { margin: 0; padding: .75rem; text-align: center; color: var(--muted); font-size: .85rem; }
+        .ek-notification-item {
+          display: flex;
+          align-items: flex-start;
+          gap: .6rem;
+          padding: .65rem;
+          border: 1px solid var(--border);
+          border-radius: 10px;
+          font-size: .85rem;
+        }
+        .ek-notification-item[data-unread="true"] { background: var(--soft); border-inline-start: 3px solid var(--primary); }
+        .ek-notification-copy { display: grid; gap: .25rem; min-width: 0; overflow-wrap: anywhere; }
+        .ek-notification-copy p { margin: 0; line-height: 1.45; }
+        .ek-notification-copy time { color: var(--muted); font-size: .75rem; }
+        .ek-notification-copy button { justify-self: start; }
         .ek-popover-left { left: 0; right: auto; }
+
+        .ek-wmg-account-panel {
+          width: min(21rem, calc(100vw - 1.5rem));
+          gap: 0.15rem;
+          padding: 0.6rem;
+          max-height: calc(100dvh - 8rem);
+          overflow-y: auto;
+          overscroll-behavior: contain;
+        }
+        .ek-wmg-account-panel .ek-account-header {
+          padding: 0.45rem 0.65rem 0.6rem;
+          margin-bottom: 0.25rem;
+          overflow-wrap: anywhere;
+        }
+        .ek-wmg-account-panel .ek-account-header span {
+          color: var(--muted);
+          font-size: 0.75rem;
+        }
+        .ek-wmg-account-panel .ek-account-link {
+          min-height: 44px;
+          justify-content: flex-start;
+          gap: .7rem;
+          line-height: 1.35;
+        }
+        .ek-wmg-account-panel .ek-account-link small {
+          display: block;
+          margin-top: .15rem;
+          color: var(--muted);
+          font-size: .76rem;
+          font-weight: 400;
+        }
+        .ek-wmg-account-panel a.ek-account-link::after {
+          content: "›";
+          margin-left: auto;
+          font-size: 1.15rem;
+          color: var(--muted);
+        }
+        .ek-wmg-account-panel .ek-account-link:focus-visible { outline: 2px solid var(--primary); }
+        .ek-wmg-account-footer .ek-account-link:last-child .ek-drawer-icon { color: inherit; background: transparent; }
+        .ek-wmg-account-footer {
+          border-top: 1px solid var(--border);
+          margin-top: 0.25rem;
+          padding-top: 0.25rem;
+        }
 
         .ek-account-header {
           display: grid;
@@ -687,24 +868,28 @@ export function WebsiteHeader() {
           font-size: 0.9rem;
         }
 
-        /* Desktop (>= 960px).
+        /* Desktop (>= 1120px).
            Columns are auto | 1fr | auto so the right-hand utilities
            can never overlap the centered links. */
-        @media (min-width: 60rem) {
+        @media (min-width: 70rem) {
           .ek-wmg-main-inner {
             display: grid;
-            grid-template-columns: auto minmax(0, 1fr) auto;
+            grid-template-columns: auto minmax(0, 1fr) auto auto;
             align-items: center;
-            gap: 1.25rem;
+            gap: 0.65rem;
           }
           .ek-wmg-brand { justify-self: start; }
           .ek-wmg-nav { display: contents; }
           .ek-wmg-links {
             justify-self: center;
+            width: 100%;
             justify-content: center;
-            flex-wrap: nowrap;
-            min-width: 0;
-            gap: 0.25rem 1.25rem;
+            gap: .25rem clamp(.4rem, 1vw, 1.2rem);
+          }
+          .ek-wmg-link {
+            font-size: clamp(.94rem, 1.14vw, 1.1rem);
+            padding-inline: .25rem;
+            min-height: 44px;
           }
           .ek-wmg-utils {
             justify-self: end;
@@ -716,18 +901,18 @@ export function WebsiteHeader() {
           .ek-wmg-account-name { max-width: 6rem; }
         }
 
-        /* Compact desktop (960px - 1280px or zoomed) */
-        @media (min-width: 60rem) and (max-width: 80rem) {
+        /* Compact desktop (1120px - 1280px or zoomed) */
+        @media (min-width: 70rem) and (max-width: 80rem) {
           .ek-wmg-tagline { display: none; }
-          .ek-wmg-links { gap: 0.2rem 0.7rem; }
-          .ek-wmg-link { font-size: 0.85rem; }
+          .ek-wmg-links { gap: .2rem .4rem; }
+          .ek-wmg-link { font-size: .9rem; padding-inline: 0.15rem; }
           .ek-wmg-icon-btn { padding: 0 0.6rem; font-size: 0.78rem; }
           .ek-wmg-login-btn { padding: 0 0.8rem; }
           .ek-wmg-account-name { max-width: 4.2rem; }
         }
 
-        /* Tablet & Mobile (< 960px) */
-        @media (max-width: 59.99rem) {
+        /* Tablet & Mobile (< 1120px) */
+        @media (max-width: 69.99rem) {
           .ek-wmg-tagline { display: none; }
           .ek-wmg-top-right a:first-child { display: none; }
           .ek-wmg-top-right { gap: 0.8rem; }
@@ -754,145 +939,189 @@ export function WebsiteHeader() {
             min-height: 3.5rem;
             padding-block: 0.5rem;
           }
-          .ek-wmg-brand { min-width: 0; }
-          .ek-wmg-mobile-actions {
-            display: inline-flex;
-            margin-left: auto;
-          }
-          .ek-wmg-mobile-actions .ek-wmg-icon-btn,
-          .ek-wmg-mobile-actions .ek-wmg-login-btn {
-            width: auto;
-            min-height: 2.3rem;
-          }
-
-          /* Search bar drops in right under the logo row, above the menu */
-          .ek-wmg-search-bar {
-            position: static;
-            order: 2;
-            width: 100%;
-            right: auto;
-          }
-
-          .ek-wmg-nav {
-            display: none;
-            order: 3;
-            width: 100%;
-            flex: none;
-            flex-direction: column;
-            align-items: stretch;
-            gap: 0.85rem;
-            padding: 0.75rem 0 0.5rem;
-            border-top: 1px solid rgba(255, 255, 255, 0.2);
-            max-height: calc(100dvh - 6.5rem);
-            overflow-y: auto;
-            overscroll-behavior: contain;
-          }
-          .ek-wmg-nav[data-open="true"] { display: flex; }
-          .ek-wmg-links {
-            display: grid;
-            grid-template-columns: 1fr;
-            gap: 0.3rem;
-            width: 100%;
-          }
-          .ek-wmg-item {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr) auto;
-            gap: 0.35rem;
-            align-items: center;
-          }
-          .ek-wmg-item:not(:has(.ek-wmg-caret)) {
-            grid-template-columns: minmax(0, 1fr);
-          }
-          .ek-wmg-link {
-            width: 100%;
-            min-height: 2.75rem;
-            padding: 0.55rem 0.85rem;
-            border-radius: 10px;
-            border-bottom: 0;
-            background: rgba(255, 255, 255, 0.1);
-          }
-          .ek-wmg-link[aria-current="page"] {
-            background: rgba(255, 255, 255, 0.24);
-          }
-          .ek-wmg-caret {
-            min-width: 2.75rem;
-            min-height: 2.75rem;
-            border-radius: 10px;
-            background: rgba(255, 255, 255, 0.14);
-          }
-          .ek-wmg-mega {
-            position: static;
-            grid-column: 1 / -1;
-            min-width: 0;
-            width: 100%;
-            grid-template-columns: 1fr;
-            box-shadow: none;
-            margin-top: 0.25rem;
-          }
-          .ek-wmg-mega-list { grid-template-columns: 1fr 1fr; }
-
-          /* Utilities: a row of icon tiles, then full-width actions */
-          .ek-wmg-utils {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: stretch;
-            justify-content: stretch;
-            gap: 0.5rem;
-            width: 100%;
-            padding-top: 0.75rem;
-            border-top: 1px solid rgba(255, 255, 255, 0.2);
-          }
-          .ek-wmg-bell-wrap { display: contents; }
-          .ek-wmg-tile {
-            flex: 1 1 0;
-            min-width: 5rem;
-            min-height: 3.4rem;
-            flex-direction: column;
-            gap: 0.25rem;
-            padding: 0.45rem 0.4rem;
-            border-radius: 14px;
-            font-size: 0.74rem;
-          }
-          .ek-wmg-tile .ek-bell-badge {
-            position: absolute;
-            top: 0.3rem;
-            right: 0.55rem;
-          }
-          .ek-wmg-search-btn { order: 1; }
-          .ek-wmg-shortlist-btn { order: 2; }
-          .ek-wmg-bell-btn { order: 3; }
-          .ek-wmg-bell-pop { order: 4; flex: 1 1 100%; }
-          .ek-wmg-toggle-btn { order: 5; flex: 1 1 100%; }
-          .ek-wmg-account-wrap { order: 6; flex: 1 1 100%; }
-          .ek-wmg-utils > .ek-wmg-login-btn { order: 7; flex: 1 1 100%; }
-          .ek-wmg-icon-btn,
-          .ek-wmg-login-btn {
-            justify-content: center;
-          }
-          .ek-wmg-toggle-btn,
-          .ek-wmg-account-wrap .ek-wmg-login-btn,
-          .ek-wmg-utils > .ek-wmg-login-btn {
-            width: 100%;
-          }
-          .ek-wmg-account-name { max-width: none; }
-          .ek-popover {
-            position: static;
-            width: 100%;
-            box-shadow: none;
-            margin-top: 0.3rem;
-          }
+          .ek-wmg-brand { flex: 1; min-width: 0; }
+          .ek-wmg-wordmark { overflow: hidden; text-overflow: ellipsis; }
+          .ek-wmg-account-wrap, .ek-wmg-nav { display: none; }
+          .ek-wmg-mobile-actions { display: inline-flex; }
+          .ek-wmg-menu-trigger { min-width: 44px; min-height: 44px; padding-inline: .65rem; }
         }
 
         /* Small phones (< 480px) */
         @media (max-width: 29.99rem) {
           .ek-wmg-wordmark { font-size: 1.05rem; }
-          .ek-wmg-brand-emblem { width: 38px; height: 30px; }
-          .ek-wmg-dash-btn { display: none; }
-          .ek-wmg-top-link { font-size: 0.74rem; }
-          .ek-wmg-city-trigger { max-width: 8.5rem; }
-          .ek-wmg-tile { min-width: 4.4rem; }
+          .ek-wmg-brand-emblem { width: 46px; height: 37px; }
+          .ek-wmg-top-right { gap: 0.45rem; }
+          .ek-wmg-top-link { font-size: 0.72rem; }
+          .ek-wmg-city-trigger { max-width: min(8.5rem, 32vw); }
+        }
+
+        html:has(.ek-mobile-drawer[open]) { overflow: hidden; }
+        .ek-mobile-drawer {
+          position: fixed;
+          inset: 0 0 0 auto;
+          width: min(26rem, calc(100% - 1.5rem));
+          max-width: none;
+          height: 100%;
+          max-height: none;
+          margin: 0;
+          padding: 0;
+          border: 0;
+          background: var(--surface);
+          color: var(--text);
+          box-shadow: -12px 0 36px rgb(18 27 38 / 18%);
+        }
+        .ek-mobile-drawer[open] { animation: ekDrawerEnter 220ms ease-out; }
+        .ek-mobile-drawer::backdrop { background: rgb(15 23 42 / 52%); }
+        @keyframes ekDrawerEnter { from { transform: translateX(100%); } to { transform: translateX(0); } }
+        .ek-drawer-body {
+          display: flex;
+          flex-direction: column;
+          min-height: 100%;
+          gap: 1.15rem;
+          padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) 1rem;
+        }
+        .ek-drawer-top { display: flex; align-items: center; gap: .65rem; }
+        .ek-drawer-identity { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+        .ek-drawer-identity small { color: var(--muted); }
+        .ek-drawer-close {
+          order: 1;
+          min-width: 44px;
+          min-height: 44px;
+          border: 1px solid var(--border);
+          border-radius: 10px;
+          background: var(--surface);
+          color: var(--text);
+          font-size: 1.25rem;
+          cursor: pointer;
+        }
+        .ek-drawer-icon {
+          display: grid;
+          place-items: center;
+          flex: 0 0 2rem;
+          width: 2rem;
+          height: 2rem;
+          border-radius: 8px;
+          background: var(--soft);
+          color: var(--primary-dark);
+        }
+        .ek-drawer-top > .ek-drawer-icon { border-radius: 50%; }
+        .ek-drawer-group { display: grid; gap: .35rem; }
+        .ek-drawer-group h2 {
+          margin: 0;
+          color: var(--muted);
+          font-size: .8rem;
+          font-weight: 700;
+        }
+        .ek-drawer-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+        .ek-drawer-row, .ek-drawer-tile {
+          display: flex;
+          align-items: center;
+          gap: .6rem;
+          min-width: 0;
+          min-height: 44px;
+          padding: .4rem .5rem;
+          border: 1px solid transparent;
+          border-radius: 10px;
+          color: var(--text);
+          font-size: .9rem;
+          font-weight: 600;
+          line-height: 1.35;
+          text-decoration: none;
+        }
+        .ek-drawer-profile, .ek-drawer-tile {
+          border-color: var(--border);
+          background: var(--surface);
+        }
+        .ek-drawer-profile { background: var(--soft-gold); }
+        .ek-drawer-row:is(:hover, [aria-current="page"]), .ek-drawer-tile:hover { background: var(--soft); }
+        .ek-drawer-row-label { flex: 1; overflow-wrap: anywhere; }
+        .ek-drawer-chevron { color: var(--muted); }
+        .ek-drawer-count { color: var(--primary-dark); font-size: .8rem; }
+        .ek-drawer-logout {
+          margin-top: auto;
+          min-height: 44px;
+          border: 1px solid color-mix(in srgb, var(--error) 35%, var(--border));
+          border-radius: 10px;
+          background: var(--surface);
+          color: var(--error);
+          font-weight: 700;
+          cursor: pointer;
+        }
+        .ek-mobile-drawer :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+        @media (prefers-reduced-motion: reduce) {
+          .ek-mobile-drawer[open] { animation: none; }
         }
       `}</style>
+
+      <dialog
+        ref={menuDialogRef}
+        id="website-mobile-drawer"
+        className="ek-mobile-drawer"
+        aria-labelledby="website-drawer-title"
+        onClose={() => {
+          if (!menuDialogRef.current?.open) setOpenMenuPath(null);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) closeMenus();
+        }}
+      >
+        <div className="ek-drawer-body">
+          <div className="ek-drawer-top">
+            <button type="button" className="ek-drawer-close" aria-label="Close menu" onClick={closeMenus}>
+              &times;
+            </button>
+            <DrawerIcon name="profile" />
+            <div className="ek-drawer-identity">
+              <strong id="website-drawer-title">{user ? displayName : "Event Karya"}</strong>
+              <small>{user ? "My account" : "Plan your event"}</small>
+            </div>
+          </div>
+
+          <Link to={user ? "/account/profile" : "/login"} className="ek-drawer-row ek-drawer-profile" onClick={closeMenus}>
+            <DrawerIcon name="profile" />
+            <span className="ek-drawer-row-label">{user ? "My profile" : "Sign in"}</span>
+            <span className="ek-drawer-chevron" aria-hidden="true">&rsaquo;</span>
+          </Link>
+
+          {user && (
+            <section className="ek-drawer-group" aria-labelledby="drawer-dashboards">
+              <h2 id="drawer-dashboards">My dashboards</h2>
+              <div className="ek-drawer-tiles">
+                <Link to="/customer/dashboard" className="ek-drawer-tile" onClick={() => { setPortalView("customer"); closeMenus(); }}>
+                  <DrawerIcon name="dashboard" /> Customer
+                </Link>
+                {isSupplierAccount ? (
+                  <Link to="/supplier/dashboard" className="ek-drawer-tile" onClick={() => { setPortalView("supplier"); closeMenus(); }}>
+                    <DrawerIcon name="venue" /> Supplier
+                  </Link>
+                ) : (
+                  <Link to="/customer/requests" className="ek-drawer-tile" onClick={closeMenus}>
+                    <DrawerIcon name="plan" /> Requests
+                  </Link>
+                )}
+              </div>
+            </section>
+          )}
+
+          <nav className="ek-drawer-group" aria-labelledby="drawer-explore">
+            <h2 id="drawer-explore">Explore</h2>
+            {drawerLinks.map(({ label, to, icon, count }) => (
+              <NavLink key={to} to={to} className="ek-drawer-row" onClick={closeMenus}>
+                <DrawerIcon name={icon} />
+                <span className="ek-drawer-row-label">{label}</span>
+                {Boolean(count) && <span className="ek-drawer-count">{count}</span>}
+                <span className="ek-drawer-chevron" aria-hidden="true">&rsaquo;</span>
+              </NavLink>
+            ))}
+          </nav>
+
+          {user && (
+            <button type="button" className="ek-drawer-logout" onClick={() => void handleLogout()}>
+              Log out
+            </button>
+          )}
+        </div>
+      </dialog>
 
       {/* Tier 1: WedMeGood-style Top Strip (City Selector + Reviews + Vendor CTA + Theme) */}
       <div className="ek-wmg-topbar">
@@ -985,7 +1214,7 @@ export function WebsiteHeader() {
                     onClick={() => {
                       setSiteLocation({});
                       setCities([]);
-                      setOpenLocationPath(null);
+                      applyLocation();
                     }}
                   >
                     Reset
@@ -994,7 +1223,7 @@ export function WebsiteHeader() {
                     type="button"
                     className="btn btn-primary btn-sm"
                     style={{ flex: 1 }}
-                    onClick={() => setOpenLocationPath(null)}
+                    onClick={applyLocation}
                   >
                     Apply
                   </button>
@@ -1012,7 +1241,7 @@ export function WebsiteHeader() {
               ✍ Write A Review
             </Link>
             <Link
-              to={user ? "/supplier/profile" : "/register"}
+              to={user ? "/supplier/profile" : "/register?redirect=%2Fsupplier%2Fprofile"}
               className="ek-wmg-top-link"
               onClick={closeMenus}
             >
@@ -1028,36 +1257,33 @@ export function WebsiteHeader() {
         <div className="container ek-wmg-main-inner">
           <NavLink to="/" className="ek-wmg-brand" onClick={closeMenus}>
             <span className="ek-wmg-brand-emblem">
-              <img src={`${import.meta.env.BASE_URL}ek-logo.webp`} alt="Event Karya" />
+              <img src={`${import.meta.env.BASE_URL}ek-logo.webp`} alt="" />
             </span>
             <span className="ek-wmg-wordmark">Event Karya</span>
           </NavLink>
 
           <div className="ek-wmg-mobile-actions">
-            {user && (
-              <Link
-                to={dashboardRoute}
-                className="ek-wmg-icon-btn ek-wmg-dash-btn"
-                onClick={closeMenus}
-              >
-                Dashboard
-              </Link>
-            )}
             <button
               type="button"
-              className="ek-wmg-login-btn"
+              className="ek-wmg-login-btn ek-wmg-menu-trigger"
+              aria-label={menuOpen ? "Close navigation" : "Open navigation"}
               aria-expanded={menuOpen}
-              aria-controls="website-main-nav"
-              onClick={() => setOpenMenuPath(menuOpen ? null : currentPath)}
+              aria-controls="website-mobile-drawer"
+              aria-haspopup="dialog"
+              onClick={() => {
+                closeMenus();
+                setOpenMenuPath(menuOpen ? null : currentPath);
+              }}
             >
-              {menuOpen ? "Close ✕" : "Menu ☰"}
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d={menuOpen ? "m6 6 12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"} />
+              </svg>
             </button>
           </div>
 
           <nav
             id="website-main-nav"
             className="ek-wmg-nav"
-            data-open={menuOpen}
             aria-label="Primary navigation"
           >
             <div className="ek-wmg-links">
@@ -1071,19 +1297,19 @@ export function WebsiteHeader() {
               <div
                 className="ek-wmg-item"
                 onMouseEnter={() => {
-                  if (window.matchMedia("(min-width: 60rem) and (hover: hover)").matches) {
+                  if (window.matchMedia("(min-width: 70rem) and (hover: hover)").matches) {
                     setOpenMega({ path: currentPath, key: "venues" });
                   }
                 }}
                 onMouseLeave={() => {
-                  if (window.matchMedia("(min-width: 60rem) and (hover: hover)").matches) {
+                  if (window.matchMedia("(min-width: 70rem) and (hover: hover)").matches) {
                     setOpenMega(null);
                   }
                 }}
               >
-                <Link to={venueBase} className="ek-wmg-link" onClick={closeMenus}>
+                <NavLink to={venueBase} className="ek-wmg-link" onClick={closeMenus}>
                   Venues
-                </Link>
+                </NavLink>
                 <button
                   type="button"
                   className="ek-wmg-caret"
@@ -1100,8 +1326,8 @@ export function WebsiteHeader() {
                       <Link to={venueBase} onClick={closeMenus}>
                         All Venues
                       </Link>
-                      {VENUE_TYPES.map((v) => (
-                        <Link key={v.q} to={venueLink(v.q)} onClick={closeMenus}>
+                      {VENUE_SEARCH_TYPES.map((v) => (
+                        <Link key={v.search} to={venueLink(v.search)} onClick={closeMenus}>
                           {v.label}
                         </Link>
                       ))}
@@ -1125,19 +1351,19 @@ export function WebsiteHeader() {
               <div
                 className="ek-wmg-item"
                 onMouseEnter={() => {
-                  if (window.matchMedia("(min-width: 60rem) and (hover: hover)").matches) {
+                  if (window.matchMedia("(min-width: 70rem) and (hover: hover)").matches) {
                     setOpenMega({ path: currentPath, key: "vendors" });
                   }
                 }}
                 onMouseLeave={() => {
-                  if (window.matchMedia("(min-width: 60rem) and (hover: hover)").matches) {
+                  if (window.matchMedia("(min-width: 70rem) and (hover: hover)").matches) {
                     setOpenMega(null);
                   }
                 }}
               >
-                <Link to="/services" className="ek-wmg-link" onClick={closeMenus}>
+                <NavLink to="/services" className="ek-wmg-link" onClick={closeMenus}>
                   Vendors
-                </Link>
+                </NavLink>
                 <button
                   type="button"
                   className="ek-wmg-caret"
@@ -1226,6 +1452,9 @@ export function WebsiteHeader() {
               </div>
 
               <div className="ek-wmg-item">
+                <NavLink to="/contact" className="ek-wmg-link" onClick={closeMenus}>Contact</NavLink>
+              </div>
+              <div className="ek-wmg-item">
                 <NavLink to="/about" className="ek-wmg-link" onClick={closeMenus}>
                   About
                 </NavLink>
@@ -1290,34 +1519,19 @@ export function WebsiteHeader() {
                 </Link>
               )}
 
-              {user && isSupplierAccount && (
-                <button
-                  type="button"
-                  className="ek-wmg-icon-btn ek-wmg-toggle-btn"
-                  onClick={() => {
-                    const next =
-                      effectivePortal === "supplier" ? "customer" : "supplier";
-                    setPortalView(next);
-                    closeMenus();
-                    navigate(
-                      next === "supplier"
-                        ? "/supplier/dashboard"
-                        : "/customer/dashboard",
-                    );
-                  }}
-                >
-                  {effectivePortal === "supplier" ? "Customer View" : "Supplier View"}
-                </button>
-              )}
-
               {/* Notifications Bell */}
               <div className="ek-dropdown-wrap ek-wmg-bell-wrap">
                 <button
                   type="button"
                   className="ek-wmg-icon-btn ek-wmg-tile ek-wmg-bell-btn"
                   aria-expanded={bellOpen}
-                  aria-label="Notifications"
+                  aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+                  aria-controls="website-notification-preview"
                   onClick={() => {
+                    if (!bellOpen) {
+                      setBellAttempt((value) => value + 1);
+                      setMarkNotificationsError(false);
+                    }
                     setOpenLocationPath(null);
                     setOpenAccountPath(null);
                     setOpenBellPath(bellOpen ? null : currentPath);
@@ -1339,211 +1553,125 @@ export function WebsiteHeader() {
                   </svg>
                   <span className="ek-wmg-btn-label">Alerts</span>
                   {unreadCount > 0 && (
-                    <span className="ek-bell-badge">{unreadCount}</span>
+                    <span className="ek-bell-badge" aria-hidden="true">{unreadCount > 99 ? "99+" : unreadCount}</span>
                   )}
                 </button>
 
-                <div className="ek-popover ek-wmg-bell-pop" hidden={!bellOpen}>
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                    }}
-                  >
+                <section id="website-notification-preview" className="ek-popover ek-wmg-bell-pop" hidden={!bellOpen} aria-label="Notification preview">
+                  <div className="ek-notification-heading">
                     <strong>Notifications</strong>
                     {user && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        style={{ minHeight: "1.8rem", padding: "0 0.5rem" }}
-                        disabled={unreadCount === 0}
-                        onClick={() => {
-                          setNotifications((prev) =>
-                            prev.map((n) => ({ ...n, is_read: true })),
-                          );
-                          setUnreadCount(0);
-                          void markNotificationsRead(effectivePortal, {
-                            all: true,
-                          }).catch(() => undefined);
-                        }}
-                      >
+                      <button type="button" className="btn btn-ghost btn-sm"
+                        disabled={markingNotifications || (unreadCount === 0 && !preview?.items.some((item) => !item.is_read))}
+                        onClick={() => void updateNotificationRead()}>
                         Mark all read
                       </button>
                     )}
                   </div>
 
-                  {!user ? (
-                    <p
-                      className="text-muted ek-small"
-                      style={{ textAlign: "center", paddingBlock: "1rem", margin: 0 }}
-                    >
-                      Sign in to see live updates on requests and leads.
-                    </p>
-                  ) : (
+                  {user ? (
                     <>
-                      <div style={{ display: "flex", gap: "0.4rem" }}>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${
-                            bellTab === "all" ? "btn-primary" : "btn-secondary"
-                          }`}
-                          style={{ flex: 1, minHeight: "2rem" }}
-                          onClick={() => setBellTab("all")}
-                        >
-                          All ({notifications.length})
-                        </button>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${
-                            bellTab === "unread" ? "btn-primary" : "btn-secondary"
-                          }`}
-                          style={{ flex: 1, minHeight: "2rem" }}
-                          onClick={() => setBellTab("unread")}
-                        >
-                          Unread ({notifications.filter((n) => !n.is_read).length})
-                        </button>
+                      <div className="ek-notification-tabs" role="group" aria-label="Filter notifications">
+                        {(["all", "unread"] as const).map((tab) => (
+                          <button key={tab} type="button" aria-pressed={bellTab === tab}
+                            className={`btn btn-sm ${bellTab === tab ? "btn-primary" : "btn-secondary"}`}
+                            onClick={() => setBellTab(tab)}>
+                            {tab === "all" ? "Recent" : "Unread"}
+                          </button>
+                        ))}
                       </div>
+                      {markNotificationsError && <p className="ek-notification-status" role="alert">Could not mark notifications as read. Try again.</p>}
 
-                      <div
-                        style={{
-                          display: "grid",
-                          gap: "0.45rem",
-                          maxHeight: "16rem",
-                          overflowY: "auto",
-                        }}
-                      >
-                        {filteredNotifs.length === 0 ? (
-                          <p
-                            className="text-muted ek-small"
-                            style={{
-                              textAlign: "center",
-                              paddingBlock: "1rem",
-                              margin: 0,
-                            }}
-                          >
-                            No notifications yet.
-                          </p>
-                        ) : (
-                          filteredNotifs.map((n) => (
-                            <div
-                              key={n.id}
-                              style={{
-                                padding: "0.55rem 0.65rem",
-                                borderRadius: "10px",
-                                background: n.is_read ? "var(--surface)" : "var(--soft)",
-                                border: "1px solid var(--border)",
-                                display: "flex",
-                                gap: "0.6rem",
-                                alignItems: "flex-start",
-                              }}
-                            >
-                              <span style={{ fontSize: "1.05rem" }}>
-                                {notifIcon(n.kind)}
-                              </span>
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    justifyContent: "space-between",
-                                    gap: "0.35rem",
-                                  }}
-                                >
-                                  <strong style={{ fontSize: "0.84rem" }}>
-                                    {n.title}
-                                  </strong>
-                                  {!n.is_read && (
-                                    <span
-                                      style={{
-                                        width: "8px",
-                                        height: "8px",
-                                        borderRadius: "999px",
-                                        background: "var(--primary)",
-                                        flexShrink: 0,
-                                        marginTop: "0.3rem",
-                                      }}
-                                    />
-                                  )}
-                                </div>
-                                <div className="text-muted ek-caption">{n.body}</div>
+                      <div className="ek-notification-list" aria-busy={!preview}>
+                        {!preview ? (
+                          <p className="ek-notification-status" role="status">Loading notifications...</p>
+                        ) : preview.error ? (
+                          <div className="ek-notification-status" role="alert">
+                            Could not load notifications.{" "}
+                            <button type="button" className="btn btn-secondary btn-sm"
+                              onClick={() => setBellAttempt((value) => value + 1)}>Retry</button>
+                          </div>
+                        ) : preview.items.length === 0 ? (
+                          <p className="ek-notification-status">{bellTab === "unread" ? "No unread notifications." : "No notifications yet."}</p>
+                        ) : preview.items.map((item) => {
+                          const date = new Date(item.created_at);
+                          return (
+                            <article key={item.id} className="ek-notification-item" data-unread={!item.is_read}>
+                              <DrawerIcon name="bell" />
+                              <div className="ek-notification-copy">
+                                <strong>{item.title}</strong>
+                                {item.body && <p>{item.body}</p>}
+                                {Number.isFinite(date.getTime()) && (
+                                  <time dateTime={item.created_at}>{NOTIFICATION_DATE.format(date)}</time>
+                                )}
+                                {!item.is_read && (
+                                  <button type="button" className="btn btn-ghost btn-sm" disabled={markingNotifications}
+                                    aria-label={`Mark as read: ${item.title}`} onClick={() => void updateNotificationRead(item.id)}>
+                                    Mark read
+                                  </button>
+                                )}
                               </div>
-                            </div>
-                          ))
-                        )}
+                            </article>
+                          );
+                        })}
                       </div>
 
-                      <Link
-                        to={
-                          effectivePortal === "supplier"
-                            ? "/supplier/support"
-                            : "/customer/notifications"
-                        }
-                        className="btn btn-secondary btn-sm"
-                        onClick={closeMenus}
-                      >
-                        View all notifications →
+                      <Link to={`/${effectivePortal}/notifications`} className="btn btn-secondary btn-sm" onClick={closeMenus}>
+                        View all notifications
                       </Link>
                     </>
+                  ) : (
+                    <Link to="/login?redirect=/customer/notifications" className="btn btn-secondary btn-sm" onClick={closeMenus}>
+                      Sign in to see notifications
+                    </Link>
                   )}
-                </div>
+                </section>
               </div>
 
-              {user ? (
-                <div className="ek-dropdown-wrap ek-wmg-account-wrap">
-                  <button
-                    type="button"
-                    className="ek-wmg-login-btn"
-                    aria-expanded={accountOpen}
-                    onClick={() => {
-                      setOpenLocationPath(null);
-                      setOpenBellPath(null);
-                      setOpenAccountPath(accountOpen ? null : currentPath);
-                    }}
-                    style={{ gap: "0.45rem" }}
-                  >
-                    <span
-                      style={{
-                        width: "22px",
-                        height: "22px",
-                        borderRadius: "999px",
-                        background: "var(--plum)",
-                        color: "#fff",
-                        display: "grid",
-                        placeItems: "center",
-                        fontSize: "0.72rem",
-                        fontWeight: 800,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {displayName.slice(0, 1).toUpperCase()}
-                    </span>
-                    <span className="ek-wmg-account-name">{displayName}</span>
-                    <span aria-hidden="true">{accountOpen ? "▴" : "▾"}</span>
-                  </button>
+            </div>
+          </nav>
 
-                  <div
-                    className="ek-popover"
-                    style={{ width: "min(16.5rem, calc(100vw - 1.5rem))" }}
-                    hidden={!accountOpen}
-                  >
-                    <div className="ek-account-header">
-                      <strong>{displayName}</strong>
-                      <span className="badge" style={{ width: "fit-content" }}>
-                        {effectivePortal.toUpperCase()} MODE
-                      </span>
-                    </div>
+          <div className="ek-wmg-account-wrap">
+            {user ? (
+              <>
+                <button
+                  type="button"
+                  className="ek-wmg-login-btn ek-wmg-account-trigger"
+                  aria-label={`Account for ${displayName}`}
+                  aria-controls="website-account-panel"
+                  aria-expanded={accountOpen}
+                  onClick={() => {
+                    closeMenus();
+                    setOpenAccountPath(accountOpen ? null : currentPath);
+                  }}
+                >
+                  <span className="ek-wmg-avatar" aria-hidden="true">
+                    {displayName.slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="ek-wmg-account-name">{displayName}</span>
+                </button>
 
-                    {portalLinks.map(({ label, to }) => (
-                      <NavLink
-                        key={to}
-                        to={to}
-                        className="ek-account-link"
-                        onClick={closeMenus}
-                      >
-                        <span>{label}</span>
-                      </NavLink>
-                    ))}
+                <div id="website-account-panel" className="ek-popover ek-wmg-account-panel" hidden={!accountOpen}>
+                  <div className="ek-account-header">
+                    <strong>{displayName}</strong>
+                    <span>{effectivePortal === "supplier" ? "Supplier workspace" : "Customer workspace"}</span>
+                  </div>
 
+                  {portalLinks.map(({ label, to, icon, hint }) => (
+                    <Link key={to} to={to} className="ek-account-link" onClick={closeMenus}>
+                      <DrawerIcon name={icon} />
+                      <span>{label}<small>{hint}</small></span>
+                    </Link>
+                  ))}
+
+                  {isSupplierAccount && (
+                    <button type="button" className="ek-account-link" onClick={switchWorkspace}>
+                      <DrawerIcon name="switch" />
+                      {effectivePortal === "supplier" ? "Switch to customer" : "Switch to supplier"}
+                    </button>
+                  )}
+
+                  <div className="ek-wmg-account-footer">
                     <button
                       type="button"
                       className="ek-account-link"
@@ -1552,30 +1680,27 @@ export function WebsiteHeader() {
                         openWelcome();
                       }}
                     >
-                      <span>Quick Start Guide ✨</span>
+                      <DrawerIcon name="info" />
+                      Quick start guide
                     </button>
-
                     <button
                       type="button"
                       className="ek-account-link"
                       style={{ color: "var(--error)" }}
                       onClick={() => void handleLogout()}
                     >
-                      <span>Log out</span>
+                      <DrawerIcon name="logout" />
+                      Log out
                     </button>
                   </div>
                 </div>
-              ) : (
-                <Link
-                  to="/login"
-                  className="ek-wmg-login-btn"
-                  onClick={closeMenus}
-                >
-                  Log In
-                </Link>
-              )}
-            </div>
-          </nav>
+              </>
+            ) : (
+              <Link to="/login" className="ek-wmg-login-btn" onClick={closeMenus}>
+                Log in
+              </Link>
+            )}
+          </div>
 
           {/* Expandable Search Bar */}
           <form

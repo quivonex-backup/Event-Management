@@ -1,0 +1,23 @@
+﻿html:has(.first-visit[open]) { overflow: hidden; }
+.first-visit {
+  margin: auto;
+  width: min(32rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: linear-gradient(var(--hero-tint), var(--surface) 48%);
+  box-shadow: var(--shadow-hover);
+}
+.first-visit::backdrop { background: rgb(10 30 49 / 55%); backdrop-filter: blur(4px); }
+.first-visit svg { color: var(--primary); }
+.first-visit h2 { margin: .7rem 0; font-size: 1.6rem; line-height: 1.25; }
+.first-visit p { margin: 0; line-height: 1.7; }
+.first-visit a { color: var(--primary-dark); text-decoration: underline; text-underline-offset: .18em; }
+.first-visit-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
+.first-visit-actions button { flex: 1 0 auto; min-height: 44px; }
+@media (max-width: 28rem) {
+  .first-visit-actions { flex-direction: column; }
+}

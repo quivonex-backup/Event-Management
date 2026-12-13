@@ -1,51 +1,103 @@
-/* Event Karya — Warm Cream, Deep Teal & Royal Plum Design System + Admin Theme Sync */
+/* Event Karya website themes */
+:root,
+:root[data-theme="signature"] {
+  --primary: #0968ac;
+  --primary-dark: #084d84;
+  --plum: #226181;
+  --plum-dark: #123552;
+  --header-bg: #135782;
+  --header-top-bg: #103c60;
+  --header-highlight: #ffe0a5;
+  --soft: #e5f4ff;
+  --soft-gold: #fff1de;
+  --hero-accent: #176086;
+}
+
+:root[data-theme="navy"] {
+  --primary: #007570;
+  --primary-dark: #005954;
+  --plum: #1c507b;
+  --plum-dark: #123454;
+  --header-bg: #124868;
+  --header-top-bg: #0e334d;
+  --header-highlight: #91f5e6;
+  --soft: #dff8f6;
+  --soft-gold: #e5efff;
+  --hero-accent: #146c71;
+}
+
+:root[data-theme="ocean"] {
+  --primary: #006b91;
+  --primary-dark: #005171;
+  --plum: #b04547;
+  --plum-dark: #183c54;
+  --header-bg: #075a77;
+  --header-top-bg: #0c405b;
+  --header-highlight: #ffc9bc;
+  --soft: #e0f6fc;
+  --soft-gold: #ffebe6;
+  --hero-accent: #a63e42;
+}
+
+:root[data-theme="plum"] {
+  --primary: #80449b;
+  --primary-dark: #602979;
+  --plum: #914272;
+  --plum-dark: #412956;
+  --header-bg: #5a3677;
+  --header-top-bg: #402556;
+  --header-highlight: #fbd1eb;
+  --soft: #f2eaff;
+  --soft-gold: #ffeaf3;
+  --hero-accent: #763c90;
+}
+
+:root[data-theme="emerald"] {
+  --primary: #00744f;
+  --primary-dark: #00563e;
+  --plum: #346659;
+  --plum-dark: #143f37;
+  --header-bg: #11604f;
+  --header-top-bg: #104336;
+  --header-highlight: #e6f9a3;
+  --soft: #e1f8ef;
+  --soft-gold: #f2f9d8;
+  --hero-accent: #006848;
+}
+
 :root {
   color-scheme: light;
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
   font-family: var(--font-sans);
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1.55;
 
-  /* Core Signature Palette: Teal & Berry (Default Brand Theme) */
-  --primary: #0d7a6f;
-  --primary-dark: #095c53;
-  --plum: #be185d;
-  --plum-dark: #9d174d;
-  --accent: #0d7a6f;
-  --accent-hover: #095c53;
-  --coral: #be185d;
-  --info: #0284c7;
-
-  /* Surfaces & Wrapper Backdrop */
-  --viewport-bg: #ebefe9;
-  --page: #faf9f7;
-  --surface: #ffffff;
-  --surface-elevated: #f1f7f6;
-  --on-primary: #ffffff;
-  --text: #0f2623;
-  --muted: #48625e;
-  --border: #d5e4e1;
-  --field-border: #8ab8b1;
-
-  /* Derived Tokens */
+  /* Shared surfaces and interaction colors */
+  --accent: var(--primary);
+  --accent-hover: var(--primary-dark);
   --primary-hover: var(--primary-dark);
-  --soft: #e0f2f0;
-  --soft-gold: #fce7f3;
-  --gold-fg: #9d174d;
-  --toast-bg: #0f2623;
-  --toast-fg: #ffffff;
-  --skeleton-base: #dde8e5;
-  --skeleton-hi: #f2f7f6;
-  --hero-gradient: linear-gradient(
-    90deg,
-    #faf9f7 0%,
-    rgba(250, 249, 247, 0.96) 46%,
-    rgba(250, 249, 247, 0.4) 68%,
-    rgba(250, 249, 247, 0) 88%
-  );
-  --shadow: 0 6px 20px rgba(15, 38, 35, 0.06);
-  --shadow-hover: 0 14px 32px rgba(15, 38, 35, 0.11);
+  --coral: var(--plum);
+  --info: #036da4;
+  --surface: #fff;
+  --on-primary: #fff;
+  --viewport-bg: color-mix(in srgb, var(--soft) 82%, #edf6ff);
+  --page: color-mix(in srgb, var(--soft) 27%, white);
+  --surface-elevated: color-mix(in srgb, var(--soft) 54%, white);
+  --hero-tint: color-mix(in srgb, var(--soft) 65%, #eef9ff);
+  --text: var(--plum-dark);
+  --muted: color-mix(in srgb, var(--text) 70%, #b5c4cd);
+  --border: color-mix(in srgb, var(--header-bg) 18%, white);
+  --field-border: color-mix(in srgb, var(--header-bg) 66%, white);
+  --gold-fg: var(--plum-dark);
+  --toast-bg: var(--header-top-bg);
+  --toast-fg: #fff;
+  --skeleton-base: var(--border);
+  --skeleton-hi: var(--surface-elevated);
+  --hero-gradient: linear-gradient(90deg, white, color-mix(in srgb, var(--hero-tint) 96%, transparent) 24%, color-mix(in srgb, var(--hero-tint) 80%, transparent) 43%, transparent 61%);
+  --shadow: 0 6px 20px color-mix(in srgb, var(--header-top-bg) 7%, transparent);
+  --shadow-hover: 0 14px 32px color-mix(in srgb, var(--header-top-bg) 13%, transparent);
+  accent-color: var(--primary);
 
   /* Semantic Status Colors */
   --success: #15803d;
@@ -72,70 +124,6 @@
   --gutter: 24px;
 }
 
-/* Synced Curated Palettes */
-:root[data-theme="ocean"] {
-  --primary: #0284c7;
-  --primary-dark: #0369a1;
-  --plum: #0891b2;
-  --plum-dark: #0e7490;
-  --accent: #0284c7;
-  --accent-hover: #0369a1;
-  --viewport-bg: #e3eefc;
-  --page: #f5f9ff;
-  --surface-elevated: #edf5fe;
-  --soft: #e0f2fe;
-  --soft-gold: #ecfeff;
-  --gold-fg: #0369a1;
-  --text: #0b2545;
-  --muted: #476480;
-  --border: #cce2fa;
-  --field-border: #7cb3e0;
-  --toast-bg: #0b2545;
-  --hero-gradient: linear-gradient(90deg, #f5f9ff 0%, rgba(245, 249, 255, 0.94) 45%, rgba(245, 249, 255, 0) 100%);
-}
-
-:root[data-theme="plum"] {
-  --primary: #7e22ce;
-  --primary-dark: #6b21a8;
-  --plum: #d97706;
-  --plum-dark: #b45309;
-  --accent: #7e22ce;
-  --accent-hover: #6b21a8;
-  --viewport-bg: #efe7fd;
-  --page: #faf7ff;
-  --surface-elevated: #f5efff;
-  --soft: #f3e8ff;
-  --soft-gold: #fef3c7;
-  --gold-fg: #b45309;
-  --text: #24103e;
-  --muted: #5c4978;
-  --border: #e4d5fc;
-  --field-border: #b898f0;
-  --toast-bg: #24103e;
-  --hero-gradient: linear-gradient(90deg, #faf7ff 0%, rgba(250, 247, 255, 0.94) 45%, rgba(250, 247, 255, 0) 100%);
-}
-
-:root[data-theme="emerald"] {
-  --primary: #1e6b52;
-  --primary-dark: #15513e;
-  --plum: #d44d6d;
-  --plum-dark: #b53453;
-  --accent: #1e6b52;
-  --accent-hover: #15513e;
-  --viewport-bg: #e7efe9;
-  --page: #f9fbf9;
-  --surface-elevated: #eff6f1;
-  --soft: #e3f1e8;
-  --soft-gold: #fcecef;
-  --gold-fg: #b53453;
-  --text: #142b22;
-  --muted: #4c665b;
-  --border: #d3e3d8;
-  --field-border: #8eb89d;
-  --toast-bg: #142b22;
-  --hero-gradient: linear-gradient(90deg, #f9fbf9 0%, rgba(249, 251, 249, 0.94) 45%, rgba(249, 251, 249, 0) 100%);
-}
-
 *,
 *::before,
 *::after {
@@ -160,7 +148,9 @@ body {
 
 /* Primary Container holding page content — stretches seamlessly as viewport narrows */
 .ek-wrapper {
-  width: min(1400px, 100%);
+  width: 100%;
+  min-width: 0;
+  max-width: none;
   margin-inline: auto;
   min-height: 100vh;
   min-height: 100dvh;
@@ -298,7 +288,8 @@ textarea {
 
 .container {
   width: 100%;
-  max-width: calc(var(--content-width) + (var(--container-gutter) * 2));
+  max-width: 100%;
+  min-width: 0;
   margin-inline: auto;
   padding-inline: clamp(0.85rem, 2.2vw, 2.25rem);
 }
@@ -486,7 +477,7 @@ textarea {
 .btn-secondary:hover:not(:disabled) {
   background: var(--soft);
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-dark);
   transform: translateY(-1px);
 }
 
@@ -854,5 +845,52 @@ textarea {
   .ek-shortlist-drawer,
   .ek-toast-stack {
     display: none !important;
+  }
+}
+
+
+/* Fluid website layout, matching the One Day frontend container approach. */
+#root,
+#main-content,
+.ek-site-content {
+  width: 100%;
+  min-width: 0;
+}
+
+.ek-wrapper {
+  width: 100%;
+  max-width: none;
+}
+
+.container,
+.ek-wrapper .container {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding-inline: clamp(12px, 2vw, 32px);
+}
+
+/* Grid gaps must fit inside the available content width. */
+#main-content .ek-wizard-grid,
+.ek-site-content .ek-wizard-grid {
+  grid-template-columns: minmax(0, 2.125fr) minmax(0, 1fr);
+}
+
+#main-content :is(.ek-wizard-grid, .ek-search-layout, .ek-settings-layout) > *,
+.ek-site-content :is(.ek-wizard-grid, .ek-search-layout, .ek-settings-layout) > * {
+  min-width: 0;
+}
+
+@media (max-width: 60rem) {
+  #main-content .ek-wizard-grid,
+  .ek-site-content .ek-wizard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 36rem) {
+  .container,
+  .ek-wrapper .container {
+    padding-inline: 12px;
   }
 }

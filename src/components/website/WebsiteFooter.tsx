@@ -1,11 +1,85 @@
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { useAuth } from "../../context/AuthContext";
 
 const CURRENT_YEAR = new Date().getFullYear();
+const MOBILE_QUERY = "(max-width: 40rem)";
+
+/** True on phones. Footer sections become accordions only there. */
+function useIsMobile() {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window === "undefined" ? false : window.matchMedia(MOBILE_QUERY).matches,
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia(MOBILE_QUERY);
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  return isMobile;
+}
+
+function FooterSection({
+  id,
+  title,
+  isMobile,
+  className = "",
+  children,
+}: {
+  id: string;
+  title: ReactNode;
+  isMobile: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const expanded = !isMobile || open;
+
+  return (
+    <div className={`ek-footer-col ${expanded ? "is-open" : ""} ${className}`}>
+      <h3 className="ek-footer-heading">
+        {isMobile ? (
+          <button
+            type="button"
+            className="ek-footer-toggle"
+            aria-expanded={open}
+            aria-controls={`ek-footer-${id}`}
+            onClick={() => setOpen((v) => !v)}
+          >
+            <span>{title}</span>
+            <svg
+              className="ek-footer-chevron"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
+        ) : (
+          title
+        )}
+      </h3>
+      <div id={`ek-footer-${id}`} className="ek-footer-col-body">
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export function WebsiteFooter() {
   const { user, portalView } = useAuth();
+  const isMobile = useIsMobile();
   const isSupplier = Boolean(
     user?.is_supplier || user?.role?.toUpperCase() === "SUPPLIER",
   );
@@ -21,11 +95,25 @@ export function WebsiteFooter() {
         }
 
         .ek-footer-main {
-          padding-block: clamp(2.5rem, 4.5vw, 3.5rem) clamp(1.75rem, 3vw, 2.5rem);
+          padding-block: clamp(2rem, 4.5vw, 3.5rem) clamp(1.5rem, 3vw, 2.5rem);
           display: grid;
-          grid-template-columns: 1.55fr repeat(2, minmax(0, 1fr)) 1.25fr;
-          gap: clamp(1.75rem, 3.5vw, 2.75rem);
+          grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.2fr);
+          gap: clamp(1.5rem, 3.5vw, 2.75rem);
           align-items: start;
+        }
+
+        .ek-footer-main > * { min-width: 0; }
+        .ek-footer-brandcol { grid-column: 1 / -1; }
+        @media (min-width: 40.01rem) {
+          .ek-footer-brandcol {
+            display: flex;
+            align-items: center;
+            gap: 1.75rem;
+            padding-bottom: 1.5rem;
+            border-bottom: 1px solid var(--border);
+          }
+          .ek-footer-brandcol .ek-footer-tagline { margin: 0; max-width: 60ch; flex: 1; }
+          .ek-footer-brandcol .ek-social-row { margin: 0 0 0 auto; }
         }
 
         .ek-footer-brand {
@@ -66,14 +154,14 @@ export function WebsiteFooter() {
 
         .ek-social-row {
           display: flex;
-          gap: 0.55rem;
+          gap: 0.6rem;
           align-items: center;
           flex-wrap: wrap;
         }
 
         .ek-social-pill {
-          width: 2.25rem;
-          height: 2.25rem;
+          width: 2.5rem;
+          height: 2.5rem;
           border-radius: 999px;
           border: 1px solid var(--border);
           background: var(--page);
@@ -91,36 +179,69 @@ export function WebsiteFooter() {
         }
 
         .ek-footer-heading {
-          margin: 0 0 0.95rem;
+          margin: 0 0 0.85rem;
           font-family: var(--font-display);
-          font-size: 0.85rem;
+          font-size: 1.05rem;
           font-weight: 700;
-          text-transform: uppercase;
-          letter-spacing: 0.06em;
           color: var(--plum);
         }
+
+        .ek-footer-toggle {
+          all: unset;
+          box-sizing: border-box;
+          width: 100%;
+          min-height: 3rem;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 0.75rem;
+          cursor: pointer;
+          font: inherit;
+          text-transform: inherit;
+          letter-spacing: inherit;
+          color: inherit;
+          -webkit-tap-highlight-color: transparent;
+        }
+
+        .ek-footer-toggle:focus-visible {
+          outline: 2px solid var(--plum);
+          outline-offset: 2px;
+          border-radius: 6px;
+        }
+
+        .ek-footer-chevron { transition: transform 200ms ease-out; flex-shrink: 0; }
+        .ek-footer-toggle[aria-expanded="true"] .ek-footer-chevron { transform: rotate(180deg); }
 
         .ek-footer-links {
           list-style: none;
           margin: 0;
           padding: 0;
           display: grid;
-          gap: 0.65rem;
+          gap: 0.2rem;
         }
 
         .ek-footer-links a,
         .ek-footer-contact-item {
+          display: inline-flex;
+          align-items: center;
+          min-height: 2.5rem;
           color: var(--muted);
           font-size: 0.9rem;
           font-weight: 500;
           text-decoration: none;
           line-height: 1.45;
+          overflow-wrap: anywhere;
           transition: color 160ms ease-out;
         }
 
         .ek-footer-links a:hover,
         .ek-footer-contact-link:hover {
           color: var(--plum);
+        }
+
+        .ek-footer-help {
+          color: var(--primary) !important;
+          font-weight: 600 !important;
         }
 
         .ek-footer-bottom {
@@ -139,35 +260,95 @@ export function WebsiteFooter() {
           display: flex;
           flex-wrap: wrap;
           align-items: center;
-          gap: 1.15rem;
+          gap: 0.35rem 1.15rem;
         }
 
         .ek-footer-bottom-links a {
           color: var(--muted);
           text-decoration: none;
           font-weight: 500;
+          padding-block: 0.5rem;
         }
 
         .ek-footer-bottom-links a:hover {
           color: var(--plum);
         }
 
-        @media (max-width: 58rem) {
+        /* ---------- Tablet ---------- */
+        @media (max-width: 64rem) {
           .ek-footer-main {
             grid-template-columns: repeat(2, minmax(0, 1fr));
           }
+          .ek-footer-brandcol { grid-column: 1 / -1; }
+          .ek-footer-tagline { max-width: 56ch; }
+          .ek-footer-contactcol { grid-column: 1 / -1; }
+          .ek-footer-contactcol .ek-footer-links {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            column-gap: 1.5rem;
+          }
         }
 
-        @media (max-width: 34rem) {
+        /* ---------- Phone: accordions ---------- */
+        @media (max-width: 40rem) {
           .ek-footer-main {
             grid-template-columns: 1fr;
+            gap: 0;
+            padding-block: 1.75rem 0.5rem;
           }
+
+          .ek-footer-brandcol {
+            padding-bottom: 1.5rem;
+            text-align: center;
+          }
+          .ek-footer-brandcol .ek-footer-tagline {
+            margin-inline: auto;
+            max-width: 38ch;
+          }
+          .ek-footer-brandcol .ek-social-row { justify-content: center; }
+
+          .ek-footer-col {
+            border-top: 1px solid var(--border);
+          }
+          .ek-footer-col:last-child {
+            border-bottom: 1px solid var(--border);
+          }
+          .ek-footer-col .ek-footer-heading { margin: 0; }
+
+          .ek-footer-col-body {
+            display: none;
+            padding-bottom: 0.9rem;
+          }
+          .ek-footer-col.is-open .ek-footer-col-body { display: block; }
+
+          .ek-footer-contactcol .ek-footer-links {
+            grid-template-columns: 1fr;
+          }
+          .ek-footer-contact-item { min-height: 2.25rem; }
+
+          .ek-footer-bottom {
+            flex-direction: column;
+            justify-content: center;
+            text-align: center;
+            gap: 0.4rem;
+            padding-block: 1rem 1.5rem;
+            border-top: none;
+          }
+          .ek-footer-bottom-links { justify-content: center; }
+        }
+
+        /* Keep the last row clear of the fixed mobile bottom nav + home indicator */
+        @media (max-width: 48rem) {
+          .ek-footer { padding-bottom: env(safe-area-inset-bottom, 0px); }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .ek-footer-chevron, .ek-social-pill { transition: none; }
         }
       `}</style>
 
       <div className="container">
         <div className="ek-footer-main">
-          <div>
+          <div className="ek-footer-brandcol">
             <Link to="/" className="ek-footer-brand">
               <span className="ek-footer-emblem">
                 <img
@@ -191,48 +372,8 @@ export function WebsiteFooter() {
               celebration packages and connect with KYC-verified suppliers
               across India.
             </p>
-            <div className="ek-social-row" aria-label="Social media">
-              <a
-                href="#main-content"
-                className="ek-social-pill"
-                aria-label="Instagram"
-                title="Instagram"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
-                  <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
-                  <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
-                </svg>
-              </a>
-              <a
-                href="#main-content"
-                className="ek-social-pill"
-                aria-label="LinkedIn"
-                title="LinkedIn"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
-                  <rect x="2" y="9" width="4" height="12" />
-                  <circle cx="4" cy="4" r="2" />
-                </svg>
-              </a>
-              <a
-                href="#main-content"
-                className="ek-social-pill"
-                aria-label="YouTube"
-                title="YouTube"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M22.54 6.42a2.78 2.78 0 0 0-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 0 0-1.94 2A29 29 0 0 0 1 11.75a29 29 0 0 0 .46 5.33A2.78 2.78 0 0 0 3.4 19c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 0 0 1.94-2 29 29 0 0 0 .46-5.25 29 29 0 0 0-.46-5.33z" />
-                  <polygon points="9.75 15.02 15.5 11.75 9.75 8.48 9.75 15.02" />
-                </svg>
-              </a>
-              <a
-                href="mailto:support@eventkarya.in"
-                className="ek-social-pill"
-                aria-label="Email Event Karya"
-                title="Email support"
-              >
+            <div className="ek-social-row">
+              <a href="mailto:support@eventkarya.in" className="ek-social-pill" aria-label="Email Event Karya" title="Email support">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <rect x="2" y="4" width="20" height="16" rx="2" />
                   <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
@@ -241,77 +382,87 @@ export function WebsiteFooter() {
             </div>
           </div>
 
-          <div>
-            <h3 className="ek-footer-heading">Quick Links</h3>
+          <FooterSection id="quick" title="Start Planning" isMobile={isMobile}>
             <ul className="ek-footer-links">
-              <li>
-                <Link to="/">Home</Link>
-              </li>
-              <li>
-                <Link to="/services">Find Suppliers</Link>
-              </li>
-              <li>
-                <Link to="/package-builder">Build Event Package</Link>
-              </li>
-              <li>
-                <Link to="/customer/dashboard">My Requests</Link>
-              </li>
-              <li>
-                <Link to="/customer/notifications">Notifications</Link>
-              </li>
+              <li><Link to="/services">Search by Vendor</Link></li>
+              <li><Link to="/services?browse=city&state_id=&city_id=">Search by City</Link></li>
+              <li><Link to="/venues">Find Venues</Link></li>
+              <li><Link to="/package-builder">Build Event Package</Link></li>
+              <li><Link to="/customer/dashboard">My Requests</Link></li>
+              <li><Link to="/customer/notifications">Notifications</Link></li>
             </ul>
-          </div>
+          </FooterSection>
 
-          <div>
-            <h3 className="ek-footer-heading">For Suppliers</h3>
+          <FooterSection id="ideas" title="Wedding Ideas" isMobile={isMobile}>
             <ul className="ek-footer-links">
-              <li>
-                <Link to="/supplier/profile">Become a Supplier</Link>
-              </li>
-              <li>
-                <Link to="/supplier/dashboard">Supplier Dashboard</Link>
-              </li>
-              <li>
-                <Link to="/subscription-plans">Plans &amp; Pricing</Link>
-              </li>
-              <li>
-                <Link to="/supplier/listings">Manage Listings</Link>
-              </li>
-              <li>
-                <Link to="/supplier/leads">Leads &amp; Quotes</Link>
-              </li>
+              <li><Link to="/wedding-ideas">Inspiration Gallery</Link></li>
+              <li><Link to="/wedding-ideas?style=destination">Destination Weddings</Link></li>
+              <li><Link to="/invitations">Wedding Card Maker</Link></li>
+              <li><Link to="/invitations?type=save-date">Save the Date</Link></li>
             </ul>
-          </div>
+          </FooterSection>
 
-          <div>
-            <h3 className="ek-footer-heading">Contact &amp; Support</h3>
+          <FooterSection id="vendors" title="Wedding Services" isMobile={isMobile}>
+            <ul className="ek-footer-links">
+              {[
+                ["Wedding Photography", "photography"],
+                ["Bridal Makeup & Hair", "makeup"],
+                ["Wedding Decor", "decor"],
+                ["Mehendi Artists", "mehendi"],
+                ["Wedding Catering", "catering"],
+                ["Music & DJs", "DJ"],
+                ["Wedding Planners", "planner"],
+              ].map(([label, keyword]) => (
+                <li key={keyword}><Link to={`/services?search=${encodeURIComponent(keyword)}`}>{label}</Link></li>
+              ))}
+            </ul>
+          </FooterSection>
+
+          <FooterSection id="suppliers" title="For Suppliers" isMobile={isMobile}>
+            <ul className="ek-footer-links">
+              <li><Link to="/supplier/profile">Become a Supplier</Link></li>
+              <li><Link to="/supplier/dashboard">Supplier Dashboard</Link></li>
+              <li><Link to="/subscription-plans">Plans &amp; Pricing</Link></li>
+              <li><Link to="/supplier/listings">Manage Listings</Link></li>
+              <li><Link to="/supplier/leads">Leads &amp; Quotes</Link></li>
+            </ul>
+          </FooterSection>
+
+          <FooterSection
+            id="contact"
+            title="Event Karya"
+            isMobile={isMobile}
+            className="ek-footer-contactcol"
+          >
             <div className="ek-footer-links">
-              <a
-                href="mailto:support@eventkarya.in"
-                className="ek-footer-contact-item ek-footer-contact-link"
-              >
+              <Link to="/">Home</Link>
+              <Link to="/about">About Event Karya</Link>
+              <Link to="/terms-and-conditions#terms-6">Cancellations &amp; Refunds</Link>
+              <Link to="/contact" className="ek-footer-contact-item ek-footer-contact-link">Contact us</Link>
+              <a href="mailto:support@eventkarya.in" className="ek-footer-contact-item ek-footer-contact-link">
                 support@eventkarya.in
               </a>
-              <span className="ek-footer-contact-item">
+              <a href="tel:+912048509900" className="ek-footer-contact-item ek-footer-contact-link">
                 +91 20 4850 9900 (9 AM – 8 PM)
-              </span>
+              </a>
               <span className="ek-footer-contact-item">
                 Pune · Mumbai · Delhi NCR · Bengaluru
               </span>
               <Link
-                to="/customer/support"
-                className="ek-footer-contact-link"
-                style={{ color: "var(--primary)", fontWeight: 600 }}
+                to={isSupplier && portalView === "supplier" ? "/supplier/support" : "/customer/support"}
+                className="ek-footer-contact-item ek-footer-contact-link ek-footer-help"
               >
                 Help Center →
               </Link>
             </div>
-          </div>
+          </FooterSection>
         </div>
 
         <div className="ek-footer-bottom">
           <span>© {CURRENT_YEAR} Event Karya · All rights reserved.</span>
           <div className="ek-footer-bottom-links">
+            <Link to="/privacy-policy">Privacy Policy</Link>
+            <Link to="/terms-and-conditions">Terms and Conditions</Link>
             {user ? (
               <Link
                 to={

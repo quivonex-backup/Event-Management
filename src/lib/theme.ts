@@ -2,30 +2,11 @@ export const THEME_STORAGE_KEY = "event-management.theme";
 export const THEME_CHANNEL_NAME = "event-management.theme";
 
 export const themes = [
-  {
-    value: "signature",
-    label: "Teal & Berry",
-    primary: "#0d7a6f",
-    accent: "#be185d",
-  },
-  {
-    value: "ocean",
-    label: "Ocean Blue",
-    primary: "#0284c7",
-    accent: "#0891b2",
-  },
-  {
-    value: "plum",
-    label: "Royal Plum",
-    primary: "#7e22ce",
-    accent: "#d97706",
-  },
-  {
-    value: "emerald",
-    label: "Forest & Rose",
-    primary: "#1e6b52",
-    accent: "#d44d6d",
-  },
+  { value: "signature", label: "Sky & Sapphire", primary: "#0968ac", accent: "#ffe0a5" },
+  { value: "navy", label: "Lagoon & Navy", primary: "#007570", accent: "#1c507b" },
+  { value: "ocean", label: "Ocean & Coral", primary: "#006b91", accent: "#b04547" },
+  { value: "plum", label: "Orchid & Lilac", primary: "#80449b", accent: "#914272" },
+  { value: "emerald", label: "Jade & Citrus", primary: "#00744f", accent: "#e6f9a3" },
 ] as const;
 
 export type ThemeName = (typeof themes)[number]["value"];

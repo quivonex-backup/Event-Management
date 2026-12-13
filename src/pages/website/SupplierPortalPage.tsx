@@ -1,5 +1,5 @@
-import { useEffect, useState, type DragEvent, type FormEvent } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { Link, useNavigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import { ApiError, extractFieldErrors } from "../../api/client";
 import {
@@ -65,7 +65,6 @@ import {
   type SupplierSubscriptionStatus,
 } from "../../api/platform";
 import {
-  Breadcrumbs,
   ConfirmModal,
   DonutBreakdownChart,
   LineTrendSvg,
@@ -73,14 +72,17 @@ import {
   SkeletonCardGrid,
   StatusBadge,
 } from "../../components/ui/PlatformUI";
-import ThemeSwitcher from "../../components/ThemeSwitcher";
+import PortalWorkspace, { type PortalLink } from "../../components/website/PortalWorkspace";
 import SupportNotificationsPanel from "../../components/website/SupportNotificationsPanel";
 import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
 
 declare global {
   interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
+    Razorpay?: new (options: Record<string, unknown>) => {
+      open: () => void;
+      on: (event: "payment.failed", handler: () => void) => void;
+    };
   }
 }
 
@@ -109,7 +111,8 @@ function ensureRazorpayLoaded(): Promise<boolean> {
 }
 
 export function SupplierPortalPage({ section }: { section: Section }) {
-  const { user, refreshUser, updateUserAndTokens, logout } = useAuth();
+  const { user, loading: accountLoading, refreshUser, updateUserAndTokens, setPortalView } = useAuth();
+  const location = useLocation();
   const { showToast } = usePackage();
   const { listingId, leadId } = useParams();
   const [searchParams] = useSearchParams();
@@ -182,6 +185,8 @@ export function SupplierPortalPage({ section }: { section: Section }) {
   const [leadTab, setLeadTab] = useState("ALL");
   const [leadSearch, setLeadSearch] = useState("");
   const [selectedLead, setSelectedLead] = useState<SupplierLeadDetail | null>(null);
+  const [leadDetailError, setLeadDetailError] = useState("");
+  const [leadDetailAttempt, setLeadDetailAttempt] = useState(0);
   const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(false);
   const [quotePriceInput, setQuotePriceInput] = useState("");
   const [quoteMessageInput, setQuoteMessageInput] = useState("");
@@ -195,8 +200,9 @@ export function SupplierPortalPage({ section }: { section: Section }) {
   const [ratingFilter, setRatingFilter] = useState<number | "">("");
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
 
-  const [topSearch, setTopSearch] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const activeCheckout = useRef(false);
 
   useEffect(() => {
     Promise.allSettled([
@@ -240,11 +246,15 @@ export function SupplierPortalPage({ section }: { section: Section }) {
       .catch(() => undefined);
   }, [cityPickerStateId]);
 
+  const supplierRefreshVersion = useRef(0);
+
   async function refreshSupplierData() {
     if (!user) return;
+    const version = ++supplierRefreshVersion.current;
     setProfileLoading(true);
     try {
       const prof = await getSupplierProfile();
+      if (version !== supplierRefreshVersion.current) return;
       setProfile(prof);
       setBusinessName(prof.business_name);
       setOwnerName(prof.owner_name ?? "");
@@ -254,11 +264,12 @@ export function SupplierPortalPage({ section }: { section: Section }) {
       setProfileAddress(prof.address ?? "");
       setProfileAbout(prof.about ?? "");
     } catch (err) {
+      if (version !== supplierRefreshVersion.current) return;
       if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
         setProfile(null);
       }
     } finally {
-      setProfileLoading(false);
+      if (version === supplierRefreshVersion.current) setProfileLoading(false);
     }
 
     if (!user.is_supplier) return;
@@ -282,6 +293,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
         searchSupplierPayments({ page: 1, page_size: 25 }),
       ]);
 
+    if (version !== supplierRefreshVersion.current) return;
     if (dashRes.status === "fulfilled") {
       setDashboard(dashRes.value);
     } else {
@@ -309,6 +321,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
 
   useEffect(() => {
     void refreshSupplierData();
+    return () => { supplierRefreshVersion.current += 1; };
   }, [user?.id, user?.is_supplier, section, listingStatusTab]);
 
   useEffect(() => {
@@ -350,25 +363,28 @@ export function SupplierPortalPage({ section }: { section: Section }) {
 
   useEffect(() => {
     if (!leadId || !user?.is_supplier) return;
-    getSupplierLeadDetail(Number(leadId))
-      .then(setSelectedLead)
-      .catch(() => undefined);
-  }, [leadId, user?.is_supplier]);
+    let active = true;
+    setLeadDetailError("");
+    setSelectedLead(null);
+    getSupplierLeadDetail(Number(leadId)).then((result) => {
+      if (!active) return;
+      setSelectedLead(result);
+      setQuotePriceInput(result.quoted_price ?? "");
+      setQuoteMessageInput(result.supplier_message ?? "");
+      setLeads((previous) => previous.map((item) => item.id === result.id ? { ...item, status: result.status } : item));
+    }).catch((error) => {
+      if (active) setLeadDetailError(error instanceof Error ? error.message : "Could not load this lead.");
+    });
+    return () => { active = false; };
+  }, [leadId, user?.is_supplier, leadDetailAttempt]);
 
-  async function openLeadDetail(id: number) {
-    try {
-      const det = await getSupplierLeadDetail(id);
-      setSelectedLead(det);
-      setQuotePriceInput(det.quoted_price ?? "");
-      setQuoteMessageInput(det.supplier_message ?? "");
-      setLeads((prev) =>
-        prev.map((l) => (l.id === det.id ? { ...l, status: det.status } : l)),
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not open lead detail.", {
-        tone: "error",
-      });
-    }
+  function resetListingForm() {
+    setEditingListing(null);
+    setLTitle("");
+    setLPrice("");
+    setLDesc("");
+    setLEventTypeIds([]);
+    setLCityIds([]);
   }
 
   async function handleApplySupplier(e: FormEvent<HTMLFormElement>) {
@@ -509,47 +525,75 @@ export function SupplierPortalPage({ section }: { section: Section }) {
   }
 
   async function startRazorpayCheckout(plan: SubscriptionPlan) {
+    if (activeCheckout.current) return;
+    if (profile?.approval_status !== "APPROVED" || Number(plan.price) < 1) {
+      setPaymentMessage(profile?.approval_status !== "APPROVED" ? "Your business profile needs approval before you can purchase a plan." : "This plan is available through support.");
+      return;
+    }
+    activeCheckout.current = true;
+    setCheckoutBusy(true);
     setPaymentMessage("");
-    setBusy(true);
+    let paymentFailed = false;
+    let verifying = false;
+
+    function finishCheckout() {
+      activeCheckout.current = false;
+      setCheckoutBusy(false);
+    }
+
     try {
-      const ord = await createPaymentOrder(plan.id);
       const ready = await ensureRazorpayLoaded();
       if (!ready || !window.Razorpay) {
-        setPaymentMessage("Razorpay checkout script failed to load. Check network access and retry.");
-        setBusy(false);
-        return;
+        throw new Error("Could not load Razorpay. Check your connection and try again.");
       }
-
-      const rzp = new window.Razorpay({
-        ...ord.checkout,
-        handler: async (resp: {
+      const order = await createPaymentOrder(plan.id);
+      const checkout = new window.Razorpay({
+        ...order.checkout,
+        modal: {
+          ondismiss: () => {
+            if (verifying) return;
+            setPaymentMessage(paymentFailed ? "Payment failed. Check payment history before trying again." : "Checkout closed. Check payment history if you completed a payment.");
+            finishCheckout();
+          },
+        },
+        handler: async (response: {
           razorpay_order_id: string;
           razorpay_payment_id: string;
           razorpay_signature: string;
         }) => {
+          if (verifying) return;
+          verifying = true;
+          setPaymentMessage("Verifying your payment...");
           try {
-            const verified = await verifyPaymentOrder(resp);
-            setPaymentMessage(
-              `Payment confirmed! Invoice #${verified.invoice_number || "generated"} is ready.`,
-            );
-            showToast(`Plan "${plan.name}" activated!`, { tone: "success" });
+            const payment = await verifyPaymentOrder(response);
+            if (payment.status !== "PAID") {
+              setPaymentMessage("Payment is pending. Check payment history before trying again.");
+              return;
+            }
+            setPaymentMessage(payment.invoice_number
+              ? `Payment confirmed. Invoice #${payment.invoice_number} is available in payment history.`
+              : "Payment confirmed. Check Subscriptions for the plan's start and end dates.");
+            showToast("Subscription payment confirmed.", { tone: "success" });
             await refreshSupplierData();
           } catch {
-            setPaymentMessage(
-              "Payment is being confirmed by Razorpay webhook. Refresh payment history shortly — do not pay again.",
-            );
+            setPaymentMessage("Payment could not be confirmed yet. Check payment history before trying again.");
+          } finally {
+            finishCheckout();
           }
         },
       });
-      rzp.open();
-    } catch (err) {
-      setPaymentMessage(
-        err instanceof Error ? err.message : "Could not initiate payment order.",
-      );
-    } finally {
-      setBusy(false);
+      checkout.on("payment.failed", () => {
+        paymentFailed = true;
+        setPaymentMessage("Payment failed. You can retry in checkout or close it to check payment history.");
+      });
+      checkout.open();
+    } catch (error) {
+      setPaymentMessage(error instanceof Error ? error.message : "Could not start checkout.");
+      finishCheckout();
     }
   }
+
+  if (accountLoading) return <div className="container ek-page" role="status">Loading your workspace...</div>;
 
   if (!user) {
     return (
@@ -563,7 +607,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
             Sign in or register an Event Karya account, then apply in one click via &ldquo;Become a Supplier&rdquo;.
           </p>
           <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-            <Link className="btn btn-primary" to="/login?redirect=/supplier/profile">
+            <Link className="btn btn-primary" to={`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`}>
               Sign In
             </Link>
             <Link className="btn btn-accent" to="/register">
@@ -575,38 +619,23 @@ export function SupplierPortalPage({ section }: { section: Section }) {
     );
   }
 
-  const sidebarLinks = [
-    { key: "dashboard", label: "Dashboard", icon: "📊", to: "/supplier/dashboard" },
-    { key: "listings", label: "Listings", icon: "📋", to: "/supplier/listings" },
-    {
-      key: "leads",
-      label: `Leads${dashboard?.cards.new_leads ? ` (${dashboard.cards.new_leads})` : ""}`,
-      icon: "📩",
-      to: "/supplier/leads",
-    },
-    { key: "subscription", label: "Plans & Payments", icon: "💎", to: "/supplier/payments" },
-    { key: "reviews", label: "Reviews", icon: "⭐", to: "/supplier/reviews" },
-    { key: "notifications", label: "Alerts & Support", icon: "🔔", to: "/supplier/support" },
-    { key: "profile", label: user.is_supplier ? "Business & KYC" : "Become a Supplier", icon: "🏢", to: "/supplier/profile" },
-  ] as const;
-
-  const activeNavKey =
-    section === "create-listing"
-      ? "listings"
-      : section === "payments"
-        ? "subscription"
-        : section === "support"
-          ? "notifications"
-          : section === "kyc"
-            ? "profile"
-            : section;
+  const supplierLinks: PortalLink[] = user.is_supplier ? [
+    { label: "Overview", to: "/supplier/dashboard", icon: "overview", active: section === "dashboard" },
+    { label: "Leads & jobs", to: "/supplier/leads", icon: "leads", active: section === "leads", count: dashboard?.cards.new_leads },
+    { label: "Listings", to: "/supplier/listings", icon: "listings", active: section === "listings" || section === "create-listing" },
+    { label: "Plans & payments", to: "/supplier/payments", icon: "payments", active: section === "subscription" || section === "payments" },
+    { label: "Reviews", to: "/supplier/reviews", icon: "reviews", active: section === "reviews" },
+    { label: "Business profile & KYC", to: "/supplier/profile", icon: "account", active: section === "profile" || section === "kyc" },
+    { label: "Notifications", to: "/supplier/notifications", icon: "alerts", active: section === "support" && location.pathname.endsWith("/notifications") },
+    { label: "Help & support", to: "/supplier/support", icon: "leads", active: section === "support" && !location.pathname.endsWith("/notifications") },
+  ] : [{ label: "Business application", to: "/supplier/profile", icon: "account", active: true }];
 
   const selectedPlan =
     plans.find((p) => p.id === selectedOrderPlanId) ?? plans[0] ?? null;
 
   const filteredListings = listings.filter((l) => {
-    if (!listingSearch.trim() && !topSearch.trim()) return true;
-    const q = (listingSearch || topSearch).toLowerCase();
+    if (!listingSearch.trim()) return true;
+    const q = listingSearch.trim().toLowerCase();
     return (
       l.title.toLowerCase().includes(q) ||
       l.category.name.toLowerCase().includes(q)
@@ -618,7 +647,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
     if (leadTab === "QUOTED" && l.status !== "QUOTED") return false;
     if (leadTab === "ACCEPTED" && l.status !== "ACCEPTED") return false;
     if (leadTab === "CLOSED" && !["DECLINED", "EXPIRED", "CANCELLED"].includes(l.status)) return false;
-    const q = (leadSearch || topSearch).trim().toLowerCase();
+    const q = leadSearch.trim().toLowerCase();
     if (q && !`${l.id} ${l.category} ${l.event_type} ${l.city}`.toLowerCase().includes(q)) {
       return false;
     }
@@ -627,144 +656,40 @@ export function SupplierPortalPage({ section }: { section: Section }) {
 
   const needsBecomeSupplier = !user.is_supplier || profile === null;
 
+  const headings = {
+    dashboard: { title: profile?.business_name || "Supplier overview", description: "See new leads, connected jobs, and your current listing allowance." },
+    profile: { title: "Business profile", description: "Manage the business details customers see and the documents used for review." },
+    kyc: { title: "Verification documents", description: "Manage the documents attached to your business profile." },
+    listings: { title: "Service listings", description: "Manage your published services and check which drafts need attention." },
+    "create-listing": { title: listingId ? "Edit listing" : "New listing", description: "Describe your service, set its price, and add portfolio photos." },
+    subscription: { title: "Subscription plans", description: "Compare limits and see when your current or upcoming plan runs." },
+    payments: { title: "Plans & payments", description: "Manage your subscription and find receipts for confirmed payments." },
+    leads: { title: leadId ? `Lead #${leadId}` : "Leads & jobs", description: "Review incoming requests, respond with a quote, and track connected jobs." },
+    reviews: { title: "Customer reviews", description: "Read feedback on completed services and respond publicly." },
+    support: { title: location.pathname.endsWith("/support") ? "Help & support" : "Notifications", description: "See account updates or ask the Event Karya team for help." },
+  };
+  const heading = user.is_supplier ? headings[section] : {
+    title: "List your business",
+    description: "Submit your business profile for review using your existing Event Karya account.",
+  };
+
   return (
-    <div className="ek-sup-shell">
-      <style>{`
-        .ek-sup-shell {
-          min-height: 100%;
-          width: 100%;
-          max-width: calc(var(--content-width) + (var(--container-gutter) * 2));
-          margin-inline: auto;
-          padding-inline: clamp(0.5rem, 1.5vw, 1.5rem);
-          display: grid;
-          grid-template-columns: 15.5rem minmax(0, 1fr);
-          background: var(--page);
-        }
-
-        .ek-sup-sidebar {
-          background: var(--surface);
-          border-left: 1px solid var(--border);
-          border-right: 1px solid var(--border);
-          padding: 1.15rem 0.85rem;
-          display: grid;
-          align-content: space-between;
-          gap: 1.25rem;
-          position: sticky;
-          top: 6.1rem;
-          height: calc(100dvh - 6.1rem);
-          overflow-y: auto;
-        }
-
-        .ek-sup-topbar {
-          background: var(--surface);
-          border-bottom: 1px solid var(--border);
-          border-right: 1px solid var(--border);
-          padding: 0.75rem clamp(0.85rem, 2.5vw, 1.75rem);
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 0.85rem;
-          flex-wrap: wrap;
-        }
-
-        .ek-sup-main {
-          padding: clamp(0.9rem, 2.5vw, 1.75rem);
-          display: grid;
-          gap: 1.25rem;
-          align-content: start;
-          border-right: 1px solid var(--border);
-        }
-
-        @media (max-width: 75rem) {
-          .ek-sup-shell { max-width: 100%; padding-inline: 0; }
-        }
-
-        @media (max-width: 60rem) {
-          .ek-sup-shell { grid-template-columns: 1fr; padding-inline: 0; padding-bottom: 5rem; }
-          .ek-sup-sidebar { display: none; }
-          .ek-sup-topbar, .ek-sup-main { border-left: none; border-right: none; }
-        }
-      `}</style>
-
-      {/* Left Sidebar */}
-      <aside className="ek-sup-sidebar">
-        <div style={{ display: "grid", gap: "1.25rem" }}>
-          <Link to="/" style={{ display: "flex", alignItems: "center", gap: "0.6rem", textDecoration: "none" }}>
-            <span style={{ width: "44px", height: "34px", borderRadius: "10px", background: "#f6f4f0", overflow: "hidden", display: "grid", placeItems: "center", border: "1px solid var(--border)" }}>
-              <img src={`${import.meta.env.BASE_URL}ek-logo.webp`} alt="Event Karya" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "50% 41%", transform: "scale(2.45)" }} />
-            </span>
-            <span style={{ fontFamily: "var(--font-display)", fontWeight: 800, color: "var(--text)" }}>
-              Supplier Hub
-            </span>
-          </Link>
-
-          <nav style={{ display: "grid", gap: "0.3rem" }} aria-label="Supplier Panel">
-            {sidebarLinks.map((item) => (
-              <Link
-                key={item.key}
-                to={item.to}
-                className={`btn btn-sm ${activeNavKey === item.key ? "btn-primary" : "btn-ghost"}`}
-                style={{ justifyContent: "flex-start" }}
-              >
-                <span>{item.icon}</span>
-                <span>{item.label}</span>
-              </Link>
-            ))}
-          </nav>
-        </div>
-
-        <div style={{ display: "grid", gap: "0.5rem" }}>
-          <Link className="btn btn-secondary btn-sm" to="/customer/dashboard">
-            ← Switch to Customer View
-          </Link>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            style={{ color: "var(--error)", justifyContent: "flex-start" }}
-            onClick={() => {
-              void logout();
-              navigate("/");
-            }}
-          >
-            🚪 Logout
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Column */}
-      <div style={{ minWidth: 0 }}>
-        <header className="ek-sup-topbar">
-          <input
-            type="search"
-            value={topSearch}
-            onChange={(e) => setTopSearch(e.target.value)}
-            placeholder="Filter leads or listings..."
-            style={{ maxWidth: "22rem", minHeight: "2.35rem" }}
-            aria-label="Search supplier workspace"
-          />
-          <div style={{ display: "flex", gap: "0.55rem", alignItems: "center", flexWrap: "wrap" }}>
-            <ThemeSwitcher />
-            <Link className="btn btn-secondary btn-sm" to="/customer/dashboard">
-              Customer View
-            </Link>
-            <Link className="btn btn-secondary btn-sm" to="/supplier/support">
-              🔔 Alerts
-            </Link>
-            <Link className="btn btn-primary btn-sm" to="/supplier/profile">
-              🏢 {profile?.business_name || user.first_name || "Supplier"}
-            </Link>
-          </div>
-        </header>
-
-        <main className="ek-sup-main">
-          <Breadcrumbs
-            items={[
-              { label: "Home", to: "/" },
-              { label: "Supplier Panel", to: "/supplier/dashboard" },
-              { label: activeNavKey.toUpperCase() },
-            ]}
-          />
-
+    <PortalWorkspace
+      workspace="Supplier workspace"
+      title={heading.title}
+      description={heading.description}
+      links={supplierLinks}
+      action={user.is_supplier && (leadId && section === "leads"
+        ? <Link className="btn btn-secondary" to="/supplier/leads">Back to leads</Link>
+        : section === "listings"
+          ? <Link className="btn btn-primary" to="/supplier/listings/create" onClick={resetListingForm}>New listing</Link>
+          : section === "dashboard" && <Link className="btn btn-primary" to="/supplier/leads">View leads</Link>)}
+      switchAction={
+        <Link className="btn btn-secondary" to="/customer/dashboard" onClick={() => setPortalView("customer")}>
+          Switch to customer
+        </Link>
+      }
+    >
           {/* Real Approval Status Banner */}
           {profile && profile.approval_status !== "APPROVED" && (
             <div
@@ -791,9 +716,9 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                 <p className="text-muted">Loading supplier profile…</p>
               ) : needsBecomeSupplier ? (
                 <section className="card" style={{ display: "grid", gap: "1rem", borderTop: "4px solid var(--accent)" }}>
-                  <h1 style={{ margin: 0, color: "var(--primary-dark)" }}>
+                  <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>
                     Become a Supplier
-                  </h1>
+                  </h2>
                   <p className="text-muted" style={{ margin: 0 }}>
                     Submit your business details below. Once approved by admin, you can purchase a subscription plan and publish live event listings.
                   </p>
@@ -871,7 +796,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                 <>
                   <section className="card" style={{ display: "grid", gap: "1rem" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
-                      <h1 style={{ margin: 0, color: "var(--primary-dark)" }}>Business Profile</h1>
+                      <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Business Profile</h2>
                       <StatusBadge status={profile.approval_status} />
                     </div>
                     {profileError && (
@@ -1009,9 +934,9 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                 <>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
                     <div>
-                      <h1 style={{ margin: 0, color: "var(--primary-dark)" }}>
-                        Welcome back, {dashboard.profile.business_name}
-                      </h1>
+                      <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>
+                        Business status
+                      </h2>
                       <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.35rem", flexWrap: "wrap" }}>
                         <StatusBadge status={dashboard.profile.approval_status} />
                         <span className={`badge ${dashboard.subscription.has_active_plan ? "badge-success" : "badge-warn"}`}>
@@ -1026,8 +951,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     </div>
                     <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
                       <Link className="btn btn-primary btn-sm" to="/supplier/listings/create">+ Add Listing</Link>
-                      <Link className="btn btn-secondary btn-sm" to="/supplier/leads">View Leads</Link>
-                      <Link className="btn btn-accent btn-sm" to="/supplier/payments">Plans &amp; Billing</Link>
+                                            <Link className="btn btn-accent btn-sm" to="/supplier/payments">Plans &amp; Billing</Link>
                     </div>
                   </div>
 
@@ -1159,6 +1083,19 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                 </div>
               )}
 
+              {Boolean(subStatus?.upcoming.length) && (
+                <section className="card" aria-label="Upcoming subscription periods">
+                  <h3>Upcoming subscription periods</h3>
+                  <ul>
+                    {subStatus?.upcoming.map((period) => (
+                      <li key={period.id}>
+                        {period.plan_name} starts {new Date(period.starts_at).toLocaleDateString()} and ends {new Date(period.expires_at).toLocaleDateString()}.
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
               {paymentMessage && (
                 <div className="alert alert-info" role="status">{paymentMessage}</div>
               )}
@@ -1200,7 +1137,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
-                            disabled={busy}
+                            disabled={checkoutBusy || profile?.approval_status !== "APPROVED" || Number(p.price) < 1}
                             onClick={() => void startRazorpayCheckout(p)}
                           >
                             Pay {formatINR(p.price)} →
@@ -1294,37 +1231,29 @@ export function SupplierPortalPage({ section }: { section: Section }) {
               {section === "listings" ? (
                 <section className="card" style={{ display: "grid", gap: "1rem" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
-                    <h1 style={{ margin: 0, color: "var(--primary-dark)" }}>Manage Listings ({listings.length})</h1>
-                    <Link
-                      className="btn btn-primary btn-sm"
-                      to="/supplier/listings/create"
-                      onClick={() => {
-                        setEditingListing(null);
-                        setLTitle("");
-                        setLPrice("");
-                        setLDesc("");
-                        setLEventTypeIds([]);
-                        setLCityIds([]);
-                      }}
-                    >
-                      + Add New Listing
-                    </Link>
+                    <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Your listings ({listings.length})</h2>
                   </div>
 
-                  <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.65rem" }}>
-                    <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-                      {["ALL", "APPROVED", "PENDING_APPROVAL", "REJECTED", "DRAFT", "PAUSED"].map((st) => (
-                        <button key={st} type="button" className={`btn btn-sm ${listingStatusTab === st ? "btn-primary" : "btn-secondary"}`} onClick={() => setListingStatusTab(st)}>
-                          {st.replace(/_/g, " ")}
-                        </button>
-                      ))}
-                    </div>
-                    <div style={{ display: "flex", gap: "0.45rem" }}>
-                      <input type="search" value={listingSearch} onChange={(e) => setListingSearch(e.target.value)} placeholder="Search my listings..." style={{ width: "auto" }} />
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setListingView(listingView === "grid" ? "table" : "grid")}>
-                        {listingView === "grid" ? "Table View" : "Grid View"}
-                      </button>
-                    </div>
+                  <div className="ek-portal-toolbar">
+                    <label>Search listings
+                      <input type="search" value={listingSearch} onChange={(event) => setListingSearch(event.target.value)} placeholder="Listing title or category" />
+                    </label>
+                    <label>Status
+                      <select value={listingStatusTab} onChange={(event) => setListingStatusTab(event.target.value)}>
+                        <option value="ALL">All statuses</option>
+                        <option value="APPROVED">Approved</option>
+                        <option value="PENDING_APPROVAL">Pending approval</option>
+                        <option value="REJECTED">Rejected</option>
+                        <option value="DRAFT">Draft</option>
+                        <option value="PAUSED">Paused</option>
+                      </select>
+                    </label>
+                    <label>Layout
+                      <select value={listingView} onChange={(event) => setListingView(event.target.value === "table" ? "table" : "grid")}>
+                        <option value="grid">Cards</option>
+                        <option value="table">Table</option>
+                      </select>
+                    </label>
                   </div>
 
                   {filteredListings.length === 0 ? (
@@ -1411,9 +1340,9 @@ export function SupplierPortalPage({ section }: { section: Section }) {
               ) : (
                 <section className="card" style={{ display: "grid", gap: "1.1rem" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
-                    <h1 style={{ margin: 0, color: "var(--primary-dark)" }}>
+                    <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>
                       {editingListing ? `Edit Listing #${editingListing.id}` : "Create Listing"}
-                    </h1>
+                    </h2>
                     <Link className="btn btn-secondary btn-sm" to="/supplier/listings">
                       ← Back to Listings
                     </Link>
@@ -1631,56 +1560,16 @@ export function SupplierPortalPage({ section }: { section: Section }) {
 
           {/* PAGE 13: LEADS */}
           {section === "leads" && !needsBecomeSupplier && (
-            <div style={{ display: "grid", gap: "1.25rem" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
-                <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-                  {[
-                    ["ALL", `All (${leads.length})`],
-                    ["NEW", "New / Viewed"],
-                    ["QUOTED", "Quoted"],
-                    ["ACCEPTED", "Accepted"],
-                    ["CLOSED", "Declined / Expired"],
-                  ].map(([k, lbl]) => (
-                    <button key={k} type="button" className={`btn btn-sm ${leadTab === k ? "btn-primary" : "btn-secondary"}`} onClick={() => setLeadTab(k)}>
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-                <input type="search" value={leadSearch} onChange={(e) => setLeadSearch(e.target.value)} placeholder="Search leads by city/event..." style={{ width: "auto" }} />
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 20rem), 1fr))", gap: "1.15rem", alignItems: "start" }}>
-                <section className="card" style={{ display: "grid", gap: "0.75rem" }}>
-                  {filteredLeads.length === 0 ? (
-                    <p className="text-muted" style={{ margin: 0 }}>No leads found in this filter.</p>
-                  ) : (
-                    filteredLeads.map((l) => (
-                      <button
-                        key={l.id}
-                        type="button"
-                        className="card"
-                        style={{ textAlign: "left", cursor: "pointer", padding: "0.85rem", borderColor: selectedLead?.id === l.id ? "var(--primary)" : undefined }}
-                        onClick={() => void openLeadDetail(l.id)}
-                      >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.4rem" }}>
-                          <strong>#{l.id} {l.event_type} ({l.city})</strong>
-                          <StatusBadge status={l.is_expired ? "EXPIRED" : l.status} />
-                        </div>
-                        <div className="ek-caption text-muted">
-                          {l.event_date} · {l.category}
-                          {l.expires_at ? ` · Expires ${new Date(l.expires_at).toLocaleDateString()}` : ""}
-                        </div>
-                      </button>
-                    ))
-                  )}
-                </section>
-
-                <section className="card" style={{ display: "grid", gap: "0.9rem" }}>
-                  {!selectedLead ? (
-                    <p className="text-muted" style={{ margin: 0 }}>
-                      Click any lead on the left to load its full event brief (marking SENT leads as VIEWED).
-                    </p>
-                  ) : (
+            leadId ? (
+              <section className="card" style={{ display: "grid", gap: "1rem" }}>
+                {leadDetailError ? (
+                  <div className="alert alert-error" role="alert">
+                    {leadDetailError}{" "}
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLeadDetailAttempt((attempt) => attempt + 1)}>Retry</button>
+                  </div>
+                ) : !selectedLead || String(selectedLead.id) !== leadId ? (
+                  <p className="text-muted" role="status">Loading lead details...</p>
+                ) : (
                     <>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                         <h2 style={{ margin: 0 }}>Lead #{selectedLead.id}</h2>
@@ -1689,6 +1578,9 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       <div className="ek-small" style={{ display: "grid", gap: "0.3rem" }}>
                         <div><strong>Event:</strong> {selectedLead.event_type} on {selectedLead.event_date}</div>
                         <div><strong>Location:</strong> {selectedLead.city}, {selectedLead.state} {selectedLead.venue_pincode ? `(${selectedLead.venue_pincode})` : ""}</div>
+                        <div style={{ overflowWrap: "anywhere" }}>
+                          <strong>Venue type:</strong> {selectedLead.venue_type || "Not specified"}
+                        </div>
                         {selectedLead.venue && <div><strong>Venue:</strong> {selectedLead.venue}</div>}
                         {selectedLead.guest_count && <div><strong>Guests:</strong> {selectedLead.guest_count}</div>}
                         {selectedLead.item_notes && <div><strong>Notes:</strong> {selectedLead.item_notes}</div>}
@@ -1714,7 +1606,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                                 ✉ {selectedLead.connection.customer.email}
                               </a>
                             )}
-                            {selectedLead.request_status === "CONFIRMED" && !selectedLead.connection.job_done_at && (
+                            {(selectedLead.request_status === "CONFIRMED" || selectedLead.request_status === "COMPLETED") && !selectedLead.connection.job_done_at && (
                               <button
                                 type="button"
                                 className="btn btn-accent btn-sm"
@@ -1742,20 +1634,29 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                         </div>
                       )}
 
+                      {!selectedLead.connection && (selectedLead.status === "ACCEPTED" || selectedLead.status === "QUOTED") && (
+                        <p className="text-muted ek-small">Waiting for Event Karya to coordinate a connection.</p>
+                      )}
                       {(selectedLead.status === "SENT" || selectedLead.status === "VIEWED") && !selectedLead.is_expired && (
                         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                          <button type="button" className="btn btn-primary btn-sm" onClick={() => setQuoteDrawerOpen(true)}>
+                          {subStatus?.has_active_plan === false && (
+                            <p className="text-muted ek-small" style={{ flexBasis: "100%", margin: 0 }}>
+                              An active subscription is required to accept or quote this lead.
+                            </p>
+                          )}
+                          <button type="button" className="btn btn-primary btn-sm" disabled={subStatus?.has_active_plan === false} onClick={() => setQuoteDrawerOpen(true)}>
                             💬 Send Quote
                           </button>
                           <button
                             type="button"
                             className="btn btn-accent btn-sm"
+                            disabled={subStatus?.has_active_plan === false}
                             onClick={async () => {
                               try {
                                 const upd = await acceptSupplierLead(selectedLead.id, acceptMsgInput);
                                 setSelectedLead(upd);
                                 await refreshSupplierData();
-                                showToast("Lead accepted!", { tone: "success" });
+                                showToast("Lead accepted. Our team will coordinate the next step.", { tone: "success" });
                               } catch (err) {
                                 showToast(err instanceof Error ? err.message : "Cannot accept lead.", { tone: "error" });
                               }
@@ -1774,18 +1675,52 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       )}
                     </>
                   )}
-                </section>
-              </div>
-            </div>
+              </section>
+            ) : (
+              <section className="card" style={{ display: "grid", gap: ".9rem" }}>
+                <div className="ek-portal-toolbar">
+                  <label>Search leads
+                    <input type="search" value={leadSearch} onChange={(event) => setLeadSearch(event.target.value)} placeholder="City, event, or category" />
+                  </label>
+                  <label>Status
+                    <select value={leadTab} onChange={(event) => setLeadTab(event.target.value)}>
+                      <option value="ALL">All leads</option>
+                      <option value="NEW">New or viewed</option>
+                      <option value="QUOTED">Quoted</option>
+                      <option value="ACCEPTED">Accepted</option>
+                      <option value="CLOSED">Declined or expired</option>
+                    </select>
+                  </label>
+                </div>
+                {loadingDash && !leads.length ? (
+                  <SkeletonCardGrid count={3} />
+                ) : filteredLeads.length === 0 ? (
+                  <div className="ek-portal-empty">
+                    <h3>{leadSearch || leadTab !== "ALL" ? "No matching leads" : "No leads yet"}</h3>
+                    {leadSearch || leadTab !== "ALL" ? (
+                      <button type="button" className="btn btn-secondary" onClick={() => { setLeadSearch(""); setLeadTab("ALL"); }}>Clear filters</button>
+                    ) : <p className="text-muted">New requests from the Event Karya team will appear here.</p>}
+                  </div>
+                ) : filteredLeads.map((lead) => (
+                  <Link key={lead.id} className="ek-portal-item ek-portal-lead" to={`/supplier/leads/${lead.id}`}>
+                    <span>
+                      <strong>{lead.event_type} in {lead.city}</strong>
+                      <small>{lead.event_date} ? {lead.category}{lead.expires_at ? ` ? Expires ${new Date(lead.expires_at).toLocaleDateString()}` : ""}</small>
+                    </span>
+                    <StatusBadge status={lead.is_expired ? "EXPIRED" : lead.status} />
+                  </Link>
+                ))}
+              </section>
+            )
           )}
 
           {/* PAGE 14: SUPPLIER REVIEWS */}
           {section === "reviews" && !needsBecomeSupplier && (
             <section className="card" style={{ display: "grid", gap: "1rem" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
-                <h1 style={{ margin: 0, color: "var(--primary-dark)" }}>
+                <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>
                   Customer Reviews ({supReviewSummary?.count ?? supReviews.length})
-                </h1>
+                </h2>
                 <select
                   value={ratingFilter}
                   onChange={(e) => setRatingFilter(e.target.value ? Number(e.target.value) : "")}
@@ -1842,8 +1777,6 @@ export function SupplierPortalPage({ section }: { section: Section }) {
           {section === "support" && !needsBecomeSupplier && (
             <SupportNotificationsPanel scope="supplier" />
           )}
-        </main>
-      </div>
 
       {/* Quote Drawer */}
       {quoteDrawerOpen && selectedLead && (
@@ -1952,38 +1885,20 @@ export function SupplierPortalPage({ section }: { section: Section }) {
         danger
         onConfirm={async () => {
           if (deleteListingId) {
-            await deleteSupplierListing(deleteListingId).catch(() => undefined);
-            setListings((p) => p.filter((x) => x.id !== deleteListingId));
+            try {
+              await deleteSupplierListing(deleteListingId);
+              setListings((previous) => previous.filter((item) => item.id !== deleteListingId));
+              showToast("Listing deleted.", { tone: "success" });
+            } catch (error) {
+              showToast(error instanceof Error ? error.message : "Could not delete the listing.", { tone: "error" });
+            }
           }
           setDeleteListingId(null);
         }}
         onCancel={() => setDeleteListingId(null)}
       />
 
-      {/* Mobile Bottom Nav */}
-      <nav className="ek-mobile-bottom-nav" aria-label="Supplier mobile navigation">
-        <Link to="/supplier/dashboard" className="ek-mobile-nav-item">
-          <span aria-hidden="true">📊</span>
-          <span>Home</span>
-        </Link>
-        <Link to="/supplier/listings" className="ek-mobile-nav-item">
-          <span aria-hidden="true">📋</span>
-          <span>Listings</span>
-        </Link>
-        <Link to="/supplier/leads" className="ek-mobile-nav-item">
-          <span aria-hidden="true">📩</span>
-          <span>Leads</span>
-        </Link>
-        <Link to="/supplier/payments" className="ek-mobile-nav-item">
-          <span aria-hidden="true">💎</span>
-          <span>Plans</span>
-        </Link>
-        <Link to="/supplier/profile" className="ek-mobile-nav-item">
-          <span aria-hidden="true">🏢</span>
-          <span>Profile</span>
-        </Link>
-      </nav>
-    </div>
+    </PortalWorkspace>
   );
 }
 

@@ -1,0 +1,18 @@
+﻿.plan-compare {
+  margin:auto; padding:clamp(.85rem,2vw,1.5rem); width:min(60rem,96vw);
+  max-height:90dvh; background:var(--surface); color:var(--text);
+  border:0; border-radius:1.25rem; font-size:.9rem;
+}
+.plan-compare::backdrop {background:rgb(8 25 34 / .62)}
+.plan-compare header {display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap}
+.plan-compare :is(h2,h3) {margin:0; line-height:1.25}
+.plan-options {display:grid; grid-auto-flow:column; grid-auto-columns:minmax(min(15rem,80%),1fr); gap:.8rem; overflow-x:auto; scroll-snap-type:x proximity; padding-bottom:.6rem}
+.plan-options article {
+  display:grid; grid-template-rows:subgrid; grid-row:span 7;
+  padding:.85rem; background:var(--surface-elevated); border-radius:1rem;
+  scroll-snap-align:start; overflow-wrap:anywhere;
+}
+.plan-options img, .plan-initial {width:100%; height:clamp(5rem,15vh,9rem); border-radius:.75rem; object-fit:cover}
+.plan-initial {display:grid; place-items:center; font-size:2rem; color:var(--primary-dark); background:var(--soft)}
+.plan-options small {display:block; margin-bottom:.2rem; color:var(--muted)}
+.plan-options strong {font-size:1.1rem; margin-right:.5rem}

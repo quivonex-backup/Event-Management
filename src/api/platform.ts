@@ -17,6 +17,14 @@ export type EventTypeItem = {
   sort_order?: number;
 };
 
+/** Banquet hall, Lawn, Hotel... Admin-managed; the list is empty until admin adds some. */
+export type VenueTypeItem = {
+  id: number;
+  name: string;
+  icon?: string | null;
+  sort_order?: number;
+};
+
 export type StateItem = {
   id: number;
   name: string;
@@ -157,6 +165,11 @@ export function fetchCatalogCategories(): Promise<CategoryItem[]> {
 
 export function fetchEventTypes(): Promise<EventTypeItem[]> {
   return apiRequest<EventTypeItem[]>("catalog/event-types/");
+}
+
+/** GET catalog/venue-types/ : active venue types only (public). */
+export function fetchVenueTypes(): Promise<VenueTypeItem[]> {
+  return apiRequest<VenueTypeItem[]>("catalog/venue-types/");
 }
 
 export function fetchStates(): Promise<StateItem[]> {
@@ -345,6 +358,7 @@ export type CustomerRequestSummary = {
 };
 
 export type CustomerRequestDetail = CustomerRequestSummary & {
+  venue_type?: { id: number; name: string } | null;
   venue?: string;
   venue_address?: string;
   landmark?: string;
@@ -390,12 +404,13 @@ export function createCustomerRequest(payload: {
   event_type_id: number;
   event_date: string;
   city_id: number;
+  venue_type_id?: number | null;
   venue?: string;
   venue_address?: string;
   landmark?: string;
   venue_pincode?: string;
   guest_count?: number;
-  budget?: string;
+  budget?: string | null;
   notes?: string;
 }): Promise<CustomerRequestDetail> {
   return apiRequest<CustomerRequestDetail>("customer/requests/create/", {
@@ -420,12 +435,13 @@ export function updateCustomerRequest(payload: {
   event_type_id?: number;
   event_date?: string;
   city_id?: number;
+  venue_type_id?: number | null; // null clears it (DRAFT only)
   venue?: string;
   venue_address?: string;
   landmark?: string;
   venue_pincode?: string;
   guest_count?: number;
-  budget?: string;
+  budget?: string | null;
   notes?: string;
 }): Promise<CustomerRequestDetail> {
   return apiRequest<CustomerRequestDetail>("customer/requests/update/", {
@@ -725,6 +741,18 @@ export function closeSupportTicket(
     method: "POST",
     session: "user",
     body: { id },
+  });
+}
+
+export function registerNotificationDevice(scope: "customer" | "supplier", token: string): Promise<unknown> {
+  return apiRequest(`${scope}/notifications/devices/register/`, {
+    method: "POST", session: "user", body: { token, platform: "WEB" },
+  });
+}
+
+export function unregisterNotificationDevice(scope: "customer" | "supplier", token: string): Promise<unknown> {
+  return apiRequest(`${scope}/notifications/devices/unregister/`, {
+    method: "POST", session: "user", body: { token },
   });
 }
 
@@ -1136,6 +1164,7 @@ export type SupplierLeadCard = {
 
 export type SupplierLeadDetail = SupplierLeadCard & {
   request_id: number;
+  venue_type: string | null;
   venue?: string;
   venue_pincode?: string;
   guest_count?: number | null;
