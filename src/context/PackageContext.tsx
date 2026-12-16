@@ -94,8 +94,6 @@ function readStoredDraft(): StoredDraft & { shortlistIds: number[] } {
 }
 
 type PackageContextValue = {
-  comparison: number | null;
-  compareCategory: (id: number | null) => void;
   items: PackageItemDraft[];
   details: PackageEventDetails;
   shortlistIds: number[];
@@ -124,7 +122,6 @@ export function PackageProvider({ children }: { children: ReactNode }) {
   const [draft, setDraft] = useState<StoredDraft & { shortlistIds: number[] }>(
     readStoredDraft,
   );
-  const [comparison, compareCategory] = useState<number | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   useEffect(() => {
@@ -195,17 +192,13 @@ export function PackageProvider({ children }: { children: ReactNode }) {
           ],
         };
       });
-      const peers = draft.items.filter(x => x.listingId && x.categoryId === item.categoryId);
-      if (item.listingId && peers.length >= 2 && !peers.some(x => x.listingId === item.listingId)) {
-        compareCategory(item.categoryId);
-      }
       showToast(`Added "${item.title}" to your Event Package`, {
         tone: "success",
         actionLabel: "View Package",
         actionTo: "/package-builder",
       });
     },
-    [showToast, draft.items],
+    [showToast],
   );
 
   const updateItemQuantity = useCallback((id: string, delta: number) => {
@@ -243,21 +236,20 @@ export function PackageProvider({ children }: { children: ReactNode }) {
 
   const toggleShortlist = useCallback(
     (listingId: number, title?: string) => {
-      setDraft((prev) => {
-        const exists = prev.shortlistIds.includes(listingId);
-        const nextIds = exists
+      const exists = draft.shortlistIds.includes(listingId);
+      setDraft((prev) => ({
+        ...prev,
+        shortlistIds: prev.shortlistIds.includes(listingId)
           ? prev.shortlistIds.filter((id) => id !== listingId)
-          : [...prev.shortlistIds, listingId];
-        showToast(
-          exists
-            ? `Removed ${title ? `"${title}" ` : ""}from Shortlist`
-            : `Saved ${title ? `"${title}" ` : ""}to your Shortlist ♥`,
-          { tone: exists ? "info" : "success" },
-        );
-        return { ...prev, shortlistIds: nextIds };
-      });
+          : [...prev.shortlistIds, listingId],
+      }));
+      const name = title ? `"${title}" ` : "";
+      showToast(
+        exists ? `Removed ${name}from Shortlist` : `Saved ${name}to your Shortlist ♥`,
+        { tone: exists ? "info" : "success" },
+      );
     },
-    [showToast],
+    [draft.shortlistIds, showToast],
   );
 
   const estimatedTotal = draft.items.reduce(
@@ -268,8 +260,6 @@ export function PackageProvider({ children }: { children: ReactNode }) {
   return (
     <PackageContext.Provider
       value={{
-        comparison,
-        compareCategory,
         items: draft.items,
         details: draft.details,
         shortlistIds: draft.shortlistIds,

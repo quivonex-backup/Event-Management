@@ -1,5 +1,12 @@
+import { sampleImage } from "../../lib/serviceImage";
+import { readLocations } from "../../lib/locationRates";
+import { readMenus } from "../../lib/listingMenus";
+import { readChoices } from "../../lib/listingChoices";
+import { isVenueCategory } from "../../lib/venue";
+import { readVenue, venueRates, venueUnits } from "../../lib/venueDetails";
+import { CompareToggle, ComparisonLinks } from "../../components/website/ComparisonControls";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import {
   fetchBrowseListingDetail,
@@ -17,12 +24,16 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
 
-type DetailTab = "about" | "portfolio" | "reviews" | "cities";
+import "./service-details.css";
 
 export function ServiceDetailsPage() {
   const { listingId } = useParams();
   const navigate = useNavigate();
   const { location } = useAuth();
+  const [params] = useSearchParams();
+  const explicitArea = params.has("state_id") || params.has("city_id");
+  const stateId = explicitArea ? Number(params.get("state_id")) : location.state_id;
+  const cityId = explicitArea ? Number(params.get("city_id")) : location.city_id;
   const {
     shortlistIds,
     toggleShortlist,
@@ -38,7 +49,18 @@ export function ServiceDetailsPage() {
   const [reviewSummary, setReviewSummary] =
     useState<PublicReviewSummary | null>(null);
 
-  const [activeTab, setActiveTab] = useState<DetailTab>("about");
+  const [videos, setVideos] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [section, setSection] = useState("projects");
+
+  useEffect(() => {
+    setVideos(false);
+    setExpanded(false);
+    setLightboxIndex(null);
+    setBookingDate("");
+    setBookingNotes("");
+    setQuantity(1);
+  }, [listingId]);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [bookingDate, setBookingDate] = useState("");
@@ -63,8 +85,8 @@ export function ServiceDetailsPage() {
         const [detailRes, reviewsRes] = await Promise.allSettled([
           fetchBrowseListingDetail({
             id,
-            ...(location.state_id ? { state_id: location.state_id } : {}),
-            ...(location.city_id ? { city_id: location.city_id } : {}),
+            ...(stateId ? { state_id: stateId } : {}),
+            ...(cityId ? { city_id: cityId } : {}),
           }),
           searchBrowseReviews({ listing_id: id, page: 1, page_size: 20 }),
         ]);
@@ -91,11 +113,13 @@ export function ServiceDetailsPage() {
     return () => {
       active = false;
     };
-  }, [listingId, location.state_id, location.city_id, reviewAttempt]);
+  }, [listingId, stateId, cityId, reviewAttempt]);
 
   const imageMedia = useMemo(() => {
-    if (!listing?.media) return [];
-    return listing.media
+    if (!listing) return [];
+    const media = listing.media ?? [];
+    const cover = listing.cover?.file_url ? listing.cover : media.find(item => item.is_cover);
+    return (cover ? [cover, ...media.filter(item => item.file_url !== cover.file_url)] : media)
       .filter((m) => m.media_type !== "VIDEO" && Boolean(m.file_url))
       .map((m) => ({
         url: m.file_url as string,
@@ -115,6 +139,7 @@ export function ServiceDetailsPage() {
     if (!listing) return;
     addItem({
       listingId: listing.id,
+      quantity,
       rating_average: listing.rating_average,
       rating_count: listing.rating_count,
       categoryId: listing.category.id,
@@ -145,51 +170,48 @@ export function ServiceDetailsPage() {
 
   const saved = listing ? shortlistIds.includes(listing.id) : false;
 
+  const name = listing?.supplier?.business_name || listing?.business_name;
+  const menuInfo = readMenus(listing?.description ?? "");
+  const locationInfo = readLocations(menuInfo.description);
+  const venueInfo = listing && isVenueCategory(listing.category.name) ? readVenue(locationInfo.description) : null;
+  const venue = venueInfo?.venue;
+  const venueCity = (venueInfo || locationInfo.rates.length > 0) && (
+    listing?.cities?.find(c => c.id === cityId)?.name || listing?.cities?.[0]?.name ||
+    readChoices(venueInfo?.description ?? locationInfo.description).cities[0]?.name
+  );
+  const city = venueCity || [listing?.supplier?.city || listing?.supplier_city, listing?.supplier?.state].filter(Boolean).join(", ");
+  const rating = reviewSummary?.average ?? listing?.rating_average;
+  const count = reviewSummary?.count ?? listing?.rating_count ?? reviews.length;
+  const unit = formatPriceUnit(listing?.price_unit);
+  const otherRates = venueRates.filter(([key]) => venue?.[key]);
+  const showVideos = videoMedia.length > 0 && (videos || !imageMedia.length);
+  const mediaCount = showVideos ? videoMedia.length : imageMedia.length;
+
+  useEffect(() => {
+    if (!listing || loading) return;
+    function trackSection() {
+      const current = ["reviews", "about"].find(id => {
+        const element = document.getElementById(id);
+        return element && element.getBoundingClientRect().top <= 210;
+      });
+      setSection(current ?? "projects");
+    }
+    trackSection();
+    window.addEventListener("scroll", trackSection, { passive: true });
+    return () => window.removeEventListener("scroll", trackSection);
+  }, [listing, loading]);
+
+  async function share() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      showToast("Listing link copied!", { tone: "info" });
+    } catch {
+      window.prompt("Copy the listing link", window.location.href);
+    }
+  }
+
   return (
-    <div className="container ek-page">
-      <style>{`
-        .ek-mosaic-gallery {
-          display: grid;
-          grid-template-columns: 1.5fr 1fr;
-          gap: 0.75rem;
-          position: relative;
-        }
-
-        .ek-mosaic-thumbs {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 0.75rem;
-        }
-
-        .ek-detail-cols {
-          display: grid;
-          grid-template-columns: minmax(0, 65%) minmax(0, 35%);
-          gap: 1.5rem;
-          align-items: start;
-        }
-
-        .ek-mobile-sticky-bar { display: none; }
-
-        @media (max-width: 56rem) {
-          .ek-mosaic-gallery { grid-template-columns: 1fr; }
-          .ek-detail-cols { grid-template-columns: 1fr; }
-          .ek-mobile-sticky-bar {
-            position: fixed;
-            left: 0;
-            right: 0;
-            bottom: 4.1rem;
-            z-index: 42;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 0.75rem;
-            padding: 0.75rem 1rem;
-            background: var(--surface);
-            border-top: 1px solid var(--border);
-            box-shadow: 0 -8px 24px rgba(31, 27, 46, 0.12);
-          }
-        }
-      `}</style>
+    <div className="container ek-page service-profile">
 
       <Breadcrumbs
         items={[
@@ -220,376 +242,243 @@ export function ServiceDetailsPage() {
           </Link>
         </div>
       ) : (
-        <div style={{ display: "grid", gap: "1.5rem" }}>
-          {/* Gallery */}
-          {imageMedia.length > 0 && (
-            <div className="ek-mosaic-gallery">
-              <button
-                type="button"
-                onClick={() => setLightboxIndex(0)}
-                style={{
-                  border: "1px solid var(--border)",
-                  padding: 0,
-                  borderRadius: "var(--radius)",
-                  overflow: "hidden",
-                  height: "22rem",
-                  cursor: "zoom-in",
-                  background: "var(--soft)",
-                }}
-              >
-                <img
-                  src={imageMedia[0].url}
-                  alt={imageMedia[0].caption}
-                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                />
+        <article className="sp-body">
+          <header className="sp-intro">
+            {imageMedia.length ? (
+              <button className="sp-cover" onClick={() => setLightboxIndex(0)}>
+                <img src={imageMedia[0].url} alt={imageMedia[0].caption} />
               </button>
+            ) : videoMedia.length ? (
+              <video className="sp-cover" controls src={videoMedia[0].file_url!} />
+            ) : <div className="sp-cover sp-sample">
+              <img src={sampleImage(listing.category.name)} alt="" />
+              <span>Illustrative photo</span>
+            </div>}
+            <div className="sp-box sp-identity">
+              <div className="sp-row">
+                <div>
+                  <span className="sp-category">{listing.category.name}</span>
+                  <h1>{name || listing.title}</h1>
+                  {city && <a href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(city)} target="_blank" rel="noreferrer">{city} · View map ↗</a>}
+                </div>
+                <a href="#reviews" className="sp-rating">
+                  {rating != null && <strong>★ {Number(rating).toFixed(1)}</strong>}
+                  {count} {count === 1 ? "review" : "reviews"}
+                </a>
+              </div>
+              <div className="sp-actions">
+                {(imageMedia.length > 0 || videoMedia.length > 0) && <a href="#projects">{imageMedia.length ? `${imageMedia.length} Photos` : "Videos"}</a>}
+                <button aria-pressed={saved} onClick={() => toggleShortlist(listing.id, listing.business_name)}>{saved ? "♥ Saved" : "♡ Shortlist"}</button>
+                <a href="#reviews">Reviews</a>
+                <button onClick={share}>↗ Share</button>
+              </div>
+            </div>
+          </header>
 
-              {imageMedia.length > 1 && (
-                <div className="ek-mosaic-thumbs">
-                  {imageMedia.slice(1, 5).map((m, idx) => (
-                    <button
-                      key={`${m.url}-${idx}`}
-                      type="button"
-                      onClick={() => setLightboxIndex(idx + 1)}
-                      style={{
-                        border: "1px solid var(--border)",
-                        padding: 0,
-                        borderRadius: "var(--radius-sm)",
-                        overflow: "hidden",
-                        height: "10.6rem",
-                        cursor: "zoom-in",
-                      }}
-                    >
-                      <img
-                        src={m.url}
-                        alt={m.caption}
-                        style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                      />
-                    </button>
-                  ))}
+          <aside className="sp-side" id="enquiry">
+            <section className="sp-box sp-price">
+              <details>
+                <summary>Price estimate <span>Pricing info ⌄</span></summary>
+                <p>{formatINR(listing.price)} × {quantity} = <b>{formatINR(Number(listing.price) * quantity)}</b>. Confirm inclusions and any additional costs with the supplier.</p>
+              </details>
+              <div className="sp-row">
+                <div><small>{venue ? venueUnits[listing.price_unit] : listing.category.name}</small><h3>{listing.title}</h3></div>
+                <div><strong>{formatINR(listing.price)}</strong><small>{unit}</small></div>
+              </div>
+              {venue && otherRates.length > 0 && (
+                <div className="sp-venue-rates">
+                  <small>Other rates · Not included in the package total</small>
+                  {otherRates.map(([key, label]) => <div key={key}>
+                    <span>{label}</span><b>{formatINR(venue[key])}</b>
+                  </div>)}
                 </div>
               )}
+            </section>
+            {locationInfo.rates.length > 0 && <section className="sp-box sp-menus">
+              <h2>Venue pricing</h2>
+              {locationInfo.rates.map((rate, index) => <div key={index}>
+                <strong style={{ flexBasis: "100%" }}>{rate.name}</strong>
+                {rate.inside && <span>Inside · {formatINR(rate.inside)} {unit}</span>}
+                {rate.outside && <span>Outside · {formatINR(rate.outside)} {unit}</span>}
+              </div>)}
+            </section>}
+            {menuInfo.menus.length > 0 && <section className="sp-box sp-menus">
+              <h2>Menus &amp; pricing</h2>
+              {menuInfo.menus.map((menu, index) => <div key={index}>
+                <strong>{menu.name}</strong>
+                <b>{formatINR(menu.price)} per plate</b>
+                {menu.items && <small>{menu.items}</small>}
+              </div>)}
+            </section>}
+            <section className="sp-box sp-request">
+              <div className="sp-pair">
+                <a href="#event-date" className="btn btn-primary">Enquire now</a>
+                <button className="btn" onClick={handleAddToPackage}>+ Add to package</button>
+              </div>
+              <h3>Plan your event</h3>
+              <div className="sp-pair">
+                <label className="field">Event date
+                  <input id="event-date" type="date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} />
+                </label>
+                <label className="field">Quantity
+                  <input type="number" min="1" value={quantity} onChange={e => setQuantity(Math.max(1, Math.floor(Number(e.target.value)) || 1))} />
+                </label>
+              </div>
+              <label className="field">Event details
+                <textarea rows={3} value={bookingNotes} onChange={e => setBookingNotes(e.target.value)} placeholder="Guest count, venue and special requests" />
+              </label>
+              <button className="btn btn-primary" onClick={handleBuildWithListing}>Continue to package builder →</button>
+              <small>Review your request before sending. Contact details unlock once our team connects you.</small>
+              <div className="sp-compare"><CompareToggle listing={listing} /> <ComparisonLinks /></div>
+            </section>
+            <Link to="/contact">Report an issue</Link>
+          </aside>
 
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ position: "absolute", bottom: "0.85rem", right: "0.85rem" }}
-                onClick={() => setLightboxIndex(0)}
-              >
-                📷 View all photos ({imageMedia.length})
-              </button>
+          <nav className="sp-box sp-nav" aria-label="Supplier sections">
+            {["projects", "about", "reviews"].map(id => (
+              <a key={id} href={"#" + id} aria-current={section === id ? "location" : undefined}>{id}</a>
+            ))}
+            <a href="#enquiry">Contact</a>
+          </nav>
+          <section id="projects" className="sp-box sp-projects">
+            {mediaCount > 0 && <div className="sp-tabs">
+              <button aria-pressed={!showVideos} disabled={!imageMedia.length} onClick={() => { setVideos(false); setExpanded(false); }}>Portfolio ({imageMedia.length})</button>
+              <button aria-pressed={showVideos} disabled={!videoMedia.length} onClick={() => { setVideos(true); setExpanded(false); }}>Videos ({videoMedia.length})</button>
+            </div>}
+            {!mediaCount && <div className="sp-empty"><h3>Portfolio</h3><p>This supplier hasn’t added photos or videos yet.</p></div>}
+            <div className="sp-gallery">
+              {showVideos ? videoMedia.slice(0, expanded ? undefined : 12).map(m =>
+                <video key={m.id} src={m.file_url!} controls preload="metadata" aria-label={m.caption || listing.title} />
+              ) : imageMedia.slice(0, expanded ? undefined : 12).map((m,i) =>
+                <button key={i} onClick={() => setLightboxIndex(i)}><img loading="lazy" src={m.url} alt={m.caption} /></button>
+              )}
+            </div>
+            {mediaCount > 12 && <button className="btn btn-secondary" onClick={() => setExpanded(!expanded)}>{expanded ? "Show less" : "View " + (mediaCount - 12) + " more"}</button>}
+          </section>
+          <section id="about" className="sp-box sp-info">
+            <h2>About {name} · {listing.category.name}</h2>
+          <div>
+            <h3 style={{ marginTop: 0 }}>Service Overview</h3>
+            <p className="text-muted" style={{ margin: 0, whiteSpace: "pre-line" }}>
+              {locationInfo.description || "No detailed service description provided."}
+            </p>
+          </div>
+
+          {listing.supplier?.about && (
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: "0.9rem" }}>
+              <h4 style={{ margin: "0 0 0.35rem" }}>About {listing.supplier.business_name}</h4>
+              <p className="text-muted ek-small" style={{ margin: 0, whiteSpace: "pre-line" }}>
+                {listing.supplier.about}
+              </p>
             </div>
           )}
 
-          {/* Header */}
-          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem" }}>
-            <div style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
-              {listing.supplier?.photo_url && (
-                <img
-                  src={listing.supplier.photo_url}
-                  alt={listing.supplier.business_name}
-                  style={{ width: "60px", height: "60px", borderRadius: "999px", objectFit: "cover", border: "2px solid var(--primary)" }}
-                />
-              )}
-              <div>
-                <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap", marginBottom: "0.4rem" }}>
-                  <span className="badge badge-success">✓ Verified Supplier</span>
-                  <span className="badge">{listing.category.name}</span>
-                  {listing.rating_average != null && (
-                    <span className="badge badge-gold">
-                      ★ {Number(listing.rating_average).toFixed(1)} ({listing.rating_count ?? 0} reviews)
-                    </span>
-                  )}
-                </div>
-                <h1 style={{ margin: 0, color: "var(--primary-dark)" }}>
-                  {listing.title}
-                </h1>
-                <p className="text-muted" style={{ margin: "0.25rem 0 0" }}>
-                  <strong>{listing.supplier?.business_name || listing.business_name}</strong> · 📍{" "}
-                  {[listing.supplier?.city || listing.supplier_city, listing.supplier?.state]
-                    .filter(Boolean)
-                    .join(", ")}
-                </p>
-              </div>
-            </div>
-
-            <div style={{ display: "flex", gap: "0.5rem" }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(window.location.href);
-                  showToast("Listing link copied!", { tone: "info" });
-                }}
-              >
-                ↗ Share
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => toggleShortlist(listing.id, listing.business_name)}
-              >
-                {saved ? "♥ Saved" : "♡ Save"}
-              </button>
-            </div>
-          </div>
-
-          {/* Main 2-Col */}
-          <div className="ek-detail-cols">
-            <div style={{ display: "grid", gap: "1.15rem" }}>
-              <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }} role="tablist">
-                {(
-                  [
-                    ["about", "About & Event Types"],
-                    ["portfolio", `Portfolio (${imageMedia.length + videoMedia.length})`],
-                    ["reviews", `Reviews (${reviewSummary?.count ?? reviews.length})`],
-                    ["cities", `Service Cities (${listing.cities?.length ?? 0})`],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === key}
-                    className={`btn btn-sm ${activeTab === key ? "btn-primary" : "btn-secondary"}`}
-                    onClick={() => setActiveTab(key)}
-                  >
-                    {label}
-                  </button>
+          {listing.event_types && listing.event_types.length > 0 && (
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: "0.9rem" }}>
+              <h4 style={{ margin: "0 0 0.45rem" }}>Suitable Event Types</h4>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+                {listing.event_types.map((ev) => (
+                  <span key={ev.id} className="badge">
+                    {ev.name}
+                  </span>
                 ))}
               </div>
-
-              {activeTab === "about" && (
-                <section className="card" style={{ display: "grid", gap: "1rem" }}>
-                  <div>
-                    <h3 style={{ marginTop: 0 }}>Service Overview</h3>
-                    <p className="text-muted" style={{ margin: 0, whiteSpace: "pre-line" }}>
-                      {listing.description || "No detailed service description provided."}
-                    </p>
-                  </div>
-
-                  {listing.supplier?.about && (
-                    <div style={{ borderTop: "1px solid var(--border)", paddingTop: "0.9rem" }}>
-                      <h4 style={{ margin: "0 0 0.35rem" }}>About {listing.supplier.business_name}</h4>
-                      <p className="text-muted ek-small" style={{ margin: 0, whiteSpace: "pre-line" }}>
-                        {listing.supplier.about}
-                      </p>
-                    </div>
-                  )}
-
-                  {listing.event_types && listing.event_types.length > 0 && (
-                    <div style={{ borderTop: "1px solid var(--border)", paddingTop: "0.9rem" }}>
-                      <h4 style={{ margin: "0 0 0.45rem" }}>Suitable Event Types</h4>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-                        {listing.event_types.map((ev) => (
-                          <span key={ev.id} className="badge">
-                            {ev.name}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </section>
-              )}
-
-              {activeTab === "portfolio" && (
-                <section className="card" style={{ display: "grid", gap: "0.9rem" }}>
-                  <h3 style={{ margin: 0 }}>Photos &amp; Videos</h3>
-                  {imageMedia.length === 0 && videoMedia.length === 0 ? (
-                    <p className="text-muted" style={{ margin: 0 }}>
-                      No media items uploaded for this listing yet.
-                    </p>
-                  ) : (
-                    <>
-                      {imageMedia.length > 0 && (
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 11rem), 1fr))", gap: "0.75rem" }}>
-                          {imageMedia.map((m, idx) => (
-                            <button
-                              key={`${m.url}-${idx}`}
-                              type="button"
-                              onClick={() => setLightboxIndex(idx)}
-                              style={{ padding: 0, border: "1px solid var(--border)", borderRadius: "10px", overflow: "hidden", height: "9rem", cursor: "zoom-in" }}
-                            >
-                              <img src={m.url} alt={m.caption} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      {videoMedia.length > 0 && (
-                        <div style={{ display: "grid", gap: "0.75rem" }}>
-                          {videoMedia.map((v) => (
-                            <div key={v.id} className="card" style={{ padding: "0.65rem" }}>
-                              <video controls src={v.file_url || undefined} style={{ width: "100%", borderRadius: "8px", maxHeight: "22rem" }} />
-                              {v.caption && <div className="ek-caption text-muted" style={{ marginTop: "0.35rem" }}>{v.caption}</div>}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </section>
-              )}
-
-              {activeTab === "reviews" && (
-                <section className="card" style={{ display: "grid", gap: "1rem" }}>
-                  <h3 style={{ margin: 0 }}>Supplier Reviews</h3>
-                  {reviewSummary && reviewSummary.count > 0 && (
-                    <div className="ek-review-summary-grid">
-                      <div style={{ textAlign: "center" }}>
-                        <strong style={{ fontSize: "2.25rem", color: "var(--primary)" }}>
-                          {reviewSummary.average != null
-                            ? Number(reviewSummary.average).toFixed(1)
-                            : "—"}
-                        </strong>
-                        <div className="text-muted ek-caption">{reviewSummary.count} reviews</div>
-                      </div>
-                      <div style={{ display: "grid", gap: "0.3rem" }}>
-                        {["5", "4", "3", "2", "1"].map((star) => {
-                          const c = reviewSummary.stars?.[star] ?? 0;
-                          const pct = reviewSummary.count
-                            ? Math.round((c / reviewSummary.count) * 100)
-                            : 0;
-                          return (
-                            <div key={star} style={{ display: "grid", gridTemplateColumns: "2.2rem 1fr 2.2rem", gap: "0.5rem", alignItems: "center", fontSize: "0.82rem" }}>
-                              <span>{star}★</span>
-                              <div style={{ height: "8px", borderRadius: "999px", background: "var(--soft)", overflow: "hidden" }}>
-                                <div style={{ width: `${pct}%`, height: "100%", background: "var(--primary)" }} />
-                              </div>
-                              <span className="text-muted">{c}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {reviewsFailed ? (
-                    <div className="alert alert-error" role="alert">
-                      Reviews could not be loaded.{" "}
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReviewAttempt((attempt) => attempt + 1)}>Retry</button>
-                    </div>
-                  ) : reviews.length === 0 ? (
-                    <p className="text-muted" style={{ margin: 0 }}>
-                      No verified customer reviews yet.
-                    </p>
-                  ) : (
-                    reviews.map((rev) => (
-                      <div key={rev.id} style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem", display: "grid", gap: "0.35rem" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.4rem" }}>
-                          <strong>{rev.customer_name} · ★ {rev.rating}/5</strong>
-                          <span className="badge">{rev.event_type} · {rev.service}</span>
-                        </div>
-                        {rev.comment && <p style={{ margin: 0 }}>{rev.comment}</p>}
-                        {rev.supplier_reply && (
-                          <div className="card" style={{ background: "var(--soft)", padding: "0.65rem 0.85rem", fontSize: "0.88rem" }}>
-                            <strong>Supplier Reply:</strong> {rev.supplier_reply}
-                          </div>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </section>
-              )}
-
-              {activeTab === "cities" && (
-                <section className="card" style={{ display: "grid", gap: "0.75rem" }}>
-                  <h3 style={{ margin: 0 }}>Cities Served</h3>
-                  {!listing.cities || listing.cities.length === 0 ? (
-                    <p className="text-muted" style={{ margin: 0 }}>
-                      Primary location: {[listing.supplier?.city || listing.supplier_city, listing.supplier?.state].filter(Boolean).join(", ") || "Pan-India"}
-                    </p>
-                  ) : (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-                      {listing.cities.map((c) => (
-                        <span key={c.id} className="badge">
-                          📍 {c.name}, {c.state_code}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              )}
             </div>
-
-            {/* Right 35% Action Card */}
-            <aside className="card" style={{ position: "sticky", top: "5.25rem", display: "grid", gap: "0.9rem" }}>
-              <div>
-                <span className="ek-caption text-muted">Price</span>
-                <div style={{ fontSize: "1.65rem", fontWeight: 800, color: "var(--primary)" }}>
-                  {formatINR(listing.price)}{" "}
-                  <span className="ek-small text-muted" style={{ fontWeight: 500 }}>
-                    {formatPriceUnit(listing.price_unit)}
-                  </span>
-                </div>
+          )}
+          <h3 style={{ margin: 0 }}>Cities Served</h3>
+          {!listing.cities || listing.cities.length === 0 ? (
+            <p className="text-muted" style={{ margin: 0 }}>
+              Primary location: {[listing.supplier?.city || listing.supplier_city, listing.supplier?.state].filter(Boolean).join(", ") || "Pan-India"}
+            </p>
+          ) : (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
+              {listing.cities.map((c) => (
+                <span key={c.id} className="badge">
+                  📍 {c.name}, {c.state_code}
+                </span>
+              ))}
+            </div>
+          )}
+          </section>
+          <section id="reviews" className="sp-box sp-info">
+          <h3 style={{ margin: 0 }}>Supplier Reviews</h3>
+          {reviewSummary && reviewSummary.count > 0 && (
+            <div className="ek-review-summary-grid">
+              <div style={{ textAlign: "center" }}>
+                <strong style={{ fontSize: "2.25rem", color: "var(--primary)" }}>
+                  {reviewSummary.average != null
+                    ? Number(reviewSummary.average).toFixed(1)
+                    : "—"}
+                </strong>
+                <div className="text-muted ek-caption">{reviewSummary.count} reviews</div>
               </div>
+              <div style={{ display: "grid", gap: "0.3rem" }}>
+                {["5", "4", "3", "2", "1"].map((star) => {
+                  const c = reviewSummary.stars?.[star] ?? 0;
+                  const pct = reviewSummary.count
+                    ? Math.round((c / reviewSummary.count) * 100)
+                    : 0;
+                  return (
+                    <div key={star} style={{ display: "grid", gridTemplateColumns: "2.2rem 1fr 2.2rem", gap: "0.5rem", alignItems: "center", fontSize: "0.82rem" }}>
+                      <span>{star}★</span>
+                      <div style={{ height: "8px", borderRadius: "999px", background: "var(--soft)", overflow: "hidden" }}>
+                        <div style={{ width: `${pct}%`, height: "100%", background: "var(--primary)" }} />
+                      </div>
+                      <span className="text-muted">{c}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
-              <label className="field">
-                <span>Event Date (optional)</span>
-                <input
-                  type="date"
-                  value={bookingDate}
-                  onChange={(e) => setBookingDate(e.target.value)}
-                />
-              </label>
-
-              <label className="field">
-                <span>Quantity</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={quantity}
-                  onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
-                />
-              </label>
-
-              <label className="field">
-                <span>Notes for Supplier</span>
-                <textarea
-                  rows={2}
-                  value={bookingNotes}
-                  onChange={(e) => setBookingNotes(e.target.value)}
-                  placeholder="Share date, guest count, or custom requirements..."
-                />
-              </label>
-
-              <button type="button" className="btn btn-primary" onClick={handleAddToPackage}>
-                + Add to My Package
-              </button>
-              <button type="button" className="btn btn-accent" onClick={handleBuildWithListing}>
-                Add &amp; Open Package Builder →
-              </button>
-              <p className="ek-caption text-muted" style={{ textAlign: "center", margin: 0 }}>
-                🔒 Supplier phone &amp; email unlock after our team connects you on your event request.
-              </p>
-            </aside>
-          </div>
-
-          {/* Similar Suppliers */}
-          {listing.similar && listing.similar.length > 0 && (
-            <section style={{ display: "grid", gap: "0.9rem" }}>
-              <h2 style={{ margin: 0 }}>Similar Suppliers in {listing.category.name}</h2>
-              <div className="ek-grid">
-                {listing.similar.map((sim) => (
-                  <Link
-                    key={sim.id}
-                    to={`/services/${sim.id}`}
-                    className="card card-interactive"
-                    style={{ display: "grid", gap: "0.45rem", textDecoration: "none", color: "var(--text)" }}
-                  >
-                    <span className="badge" style={{ width: "fit-content" }}>{sim.category.name}</span>
-                    <strong>{sim.title}</strong>
-                    <span className="text-muted ek-small">
-                      {sim.business_name} · {sim.supplier_city || "India"}
-                    </span>
-                    <strong style={{ color: "var(--primary)" }}>
-                      {formatINR(sim.price)} {formatPriceUnit(sim.price_unit)}
-                    </strong>
+          {reviewsFailed ? (
+            <div className="alert alert-error" role="alert">
+              Reviews could not be loaded.{" "}
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReviewAttempt((attempt) => attempt + 1)}>Retry</button>
+            </div>
+          ) : reviews.length === 0 ? (
+            <p className="text-muted" style={{ margin: 0 }}>
+              No verified customer reviews yet.
+            </p>
+          ) : (
+            reviews.map((rev) => (
+              <div key={rev.id} style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem", display: "grid", gap: "0.35rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.4rem" }}>
+                  <strong>{rev.customer_name} · ★ {rev.rating}/5</strong>
+                  <span className="badge">{rev.event_type} · {rev.service}</span>
+                </div>
+                {rev.comment && <p style={{ margin: 0 }}>{rev.comment}</p>}
+                {rev.supplier_reply && (
+                  <div className="card" style={{ background: "var(--soft)", padding: "0.65rem 0.85rem", fontSize: "0.88rem" }}>
+                    <strong>Supplier Reply:</strong> {rev.supplier_reply}
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+          </section>
+          {!!listing.similar?.length && (
+            <section className="sp-box sp-info">
+              <div className="sp-row">
+                <h2>Similar suppliers in {listing.category.name}</h2>
+                <Link to={"/services?category=" + listing.category.id}>View more</Link>
+              </div>
+              <div className="sp-similar">
+                {listing.similar.map(sim => (
+                  <Link key={sim.id} to={"/services/" + sim.id}>
+                    {sim.cover?.file_url && sim.cover.media_type !== "VIDEO" ?
+                      <img src={sim.cover.file_url} alt={sim.title} loading="lazy" /> :
+                      <img src={sampleImage(sim.category.name)} alt="" loading="lazy" />}
+                    <strong>{sim.business_name || sim.title}</strong>
+                    <small>{sim.supplier_city} {sim.rating_average != null && "★ " + Number(sim.rating_average).toFixed(1)}</small>
+                    <b>{formatINR(sim.price)} {formatPriceUnit(sim.price_unit)}</b>
                   </Link>
                 ))}
               </div>
             </section>
           )}
-        </div>
+        </article>
       )}
 
       {listing && (

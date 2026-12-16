@@ -1,0 +1,23 @@
+.profile-summary { margin-top: .75rem; overflow-wrap: anywhere; }
+.profile-summary-heading, .profile-form-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .85rem;
+}
+.profile-summary-heading strong { flex: 1 1 9rem; font-size: 1.15rem; }
+.profile-summary-heading .btn, .profile-form-actions .btn { min-height: 44px; gap: .45rem; }
+.profile-summary dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem 1.5rem;
+  margin: 1.2rem 0 0;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+.profile-summary dt { color: var(--muted); font-size: .87rem; }
+.profile-summary dd { margin: .2rem 0 0; font-weight: 550; white-space: pre-line; }
+@media(max-width: 32rem) {
+  .profile-summary-heading .btn { width: 100%; }
+  .profile-form-actions .btn { flex: 1 1 auto; }
+}

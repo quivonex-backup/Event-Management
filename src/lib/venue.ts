@@ -1,3 +1,7 @@
+export function matchesBusinessCity(businessCity: string | null | undefined, city: string) {
+  return businessCity?.trim().toLowerCase() === city.trim().toLowerCase();
+}
+
 export function isVenueCategory(name: string): boolean {
   return /\b(?:venues?|halls?|resorts?|banquets?|lawns?|farmhouses?|hotels?)\b/i.test(name);
 }

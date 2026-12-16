@@ -20,6 +20,7 @@ export function WelcomeGuideModal() {
 
   const {
     user,
+    isApprovedSupplier: supplierAccount,
     portalView,
     setPortalView,
     welcomeOpen,
@@ -31,10 +32,7 @@ export function WelcomeGuideModal() {
 
   const isOpen = Boolean(user && welcomeOpen);
 
-  const supplierAccount = Boolean(
-    user?.is_supplier ||
-      user?.role?.toUpperCase() === "SUPPLIER",
-  );
+
 
   const businessView =
     supplierAccount && portalView === "supplier";

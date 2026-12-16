@@ -72,7 +72,7 @@ const stepContent = {
 
 export default function RegisterPage() {
   const [searchParams] = useSearchParams();
-  const { user, loading, portalView, setAuthenticatedSession } = useAuth();
+  const { user, loading, portalView, dismissWelcome, setAuthenticatedSession } = useAuth();
   const { showToast } = usePackage();
 
   const pending = useRef(false);
@@ -247,6 +247,7 @@ export default function RegisterPage() {
       );
 
       setAuthenticatedSession(session);
+      dismissWelcome();
       setPassword("");
       setConfirmPassword("");
       setStep("complete");
@@ -291,6 +292,7 @@ export default function RegisterPage() {
   }
 
   if (loading) return <div className="container ek-page" role="status">Checking your account...</div>;
+  if (user && accountCreated) return <Navigate to="/account/profile" replace />;
   if (user && step !== "complete") {
     return <Navigate to={redirectTo ?? (portalView === "supplier" ? "/supplier/dashboard" : "/customer/dashboard")} replace />;
   }
@@ -753,8 +755,8 @@ export default function RegisterPage() {
                 3
               </span>
               <div>
-                <strong>Grow your business</strong>
-                <p>Apply to become a supplier using the same account.</p>
+                <strong>Manage your profile</strong>
+                <p>Save your address and contact details.</p>
               </div>
             </div>
           </div>
@@ -807,7 +809,7 @@ export default function RegisterPage() {
           )}
 
           {accountCreated && step !== "complete" ? (
-            <Link className="btn btn-primary" to={loginPath}>
+            <Link className="btn btn-primary" to="/login?redirect=%2Faccount%2Fprofile">
               Continue to login
             </Link>
           ) : step === "email" ? (
@@ -1048,44 +1050,7 @@ export default function RegisterPage() {
               </fieldset>
             </form>
           ) : (
-            <div className="registration-success">
-              {redirectTo && (
-                <Link className="btn btn-primary" to={redirectTo}>
-                  Continue where you left off →
-                </Link>
-              )}
-
-              <Link
-                className={redirectTo ? "registration-choice" : "btn btn-primary"}
-                to="/package-builder"
-              >
-                {redirectTo ? (
-                  <>
-                    <strong>Plan my event →</strong>
-                    <span>Build a package and submit your requirements.</span>
-                  </>
-                ) : (
-                  "Plan my event →"
-                )}
-              </Link>
-
-              <Link className="registration-choice" to="/services">
-                <strong>Browse services →</strong>
-                <span>Explore options before creating your event plan.</span>
-              </Link>
-
-              <Link className="registration-choice" to="/customer/dashboard">
-                <strong>Open my dashboard →</strong>
-                <span>
-                  Track your requests and access your account options.
-                </span>
-              </Link>
-
-              <p className="registration-hint">
-                Want to offer services? Use the supplier application option
-                in your account. Supplier approval is required.
-              </p>
-            </div>
+            <Navigate to="/account/profile" replace />
           )}
 
           {step !== "complete" && (

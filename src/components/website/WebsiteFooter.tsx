@@ -78,11 +78,9 @@ function FooterSection({
 }
 
 export function WebsiteFooter() {
-  const { user, portalView } = useAuth();
+  const { user, portalView, isApprovedSupplier: isSupplier } = useAuth();
   const isMobile = useIsMobile();
-  const isSupplier = Boolean(
-    user?.is_supplier || user?.role?.toUpperCase() === "SUPPLIER",
-  );
+
 
   return (
     <footer className="ek-footer">
@@ -418,15 +416,24 @@ export function WebsiteFooter() {
             </ul>
           </FooterSection>
 
-          <FooterSection id="suppliers" title="For Suppliers" isMobile={isMobile}>
+          {isSupplier ? <FooterSection id="suppliers" title="For Suppliers" isMobile={isMobile}>
             <ul className="ek-footer-links">
-              <li><Link to="/supplier/profile">Become a Supplier</Link></li>
+              <li><Link to="/supplier/profile">Business Profile</Link></li>
               <li><Link to="/supplier/dashboard">Supplier Dashboard</Link></li>
               <li><Link to="/subscription-plans">Plans &amp; Pricing</Link></li>
               <li><Link to="/supplier/listings">Manage Listings</Link></li>
               <li><Link to="/supplier/leads">Leads &amp; Quotes</Link></li>
             </ul>
-          </FooterSection>
+          </FooterSection> : (
+            <FooterSection id="account" title="My Account" isMobile={isMobile}>
+              <ul className="ek-footer-links">
+                <li><Link to="/account/settings">Settings</Link></li>
+                <li><Link to="/account/profile?tab=saved">Saved services</Link></li>
+                <li><Link to="/compare">Compare suppliers</Link></li>
+                <li><Link to="/customer/support">Help &amp; support</Link></li>
+              </ul>
+            </FooterSection>
+          )}
 
           <FooterSection
             id="contact"
@@ -476,7 +483,7 @@ export function WebsiteFooter() {
             ) : (
               <>
                 <Link to="/login">Login / Register</Link>
-                <Link to="/supplier/profile">Supplier Onboarding</Link>
+                <Link to="/register">Create an account</Link>
               </>
             )}
           </div>

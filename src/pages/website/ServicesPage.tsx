@@ -1,5 +1,7 @@
-import { CompareButtons } from "../../components/website/PackageComparison";
+import { sampleImage } from "../../lib/serviceImage";
+import { CompareToggle, ComparisonLinks } from "../../components/website/ComparisonControls";
 import { isVenueCategory, VENUE_SEARCH_TYPES } from "../../lib/venue";
+import { searchVenueListings } from "../../api/venueListings";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -7,6 +9,7 @@ import {
   fetchBrowseCategories,
   fetchCities,
   fetchEventTypes,
+  fetchVenueTypes,
   fetchStates,
   formatINR,
   formatPriceUnit,
@@ -88,10 +91,8 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
 
   // Filter states matching BrowseSearchInputSerializer
   const selectedCategoryId = categoryFromUrl;
-  const venueCategories = categories.filter((category) => isVenueCategory(category.name));
-  const activeCategoryId = venueOnly
-    ? String(venueCategories.find((category) => String(category.id) === selectedCategoryId)?.id ?? venueCategories[0]?.id ?? "")
-    : selectedCategoryId;
+  const legacyIds = categories.filter(c => isVenueCategory(c.name) && c.listing_count !== 0).map(c => c.id).join(",");
+  const activeCategoryId = selectedCategoryId;
   const activeCategory = categories.find((category) => String(category.id) === activeCategoryId);
   const isVenueView = venueOnly || Boolean(activeCategory && isVenueCategory(activeCategory.name));
   const selectedEventTypeId = searchParams.get("event_type_id") ?? "";
@@ -100,6 +101,18 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
     (cityFromUrl === null && location.state_id ? String(location.state_id) : "");
   const selectedCityId = cityFromUrl ??
     (location.city_id && (!selectedStateId || selectedStateId === String(location.state_id)) ? String(location.city_id) : "");
+  const venueType = venueOnly ? searchParams.get("venue_type") ?? "" : "";
+  const [venueTypes, setVenueTypes] = useState<FilterOption[]>([]);
+  useEffect(() => {
+    if (!venueOnly) return;
+    let active = true;
+    fetchVenueTypes().then(types => {
+      if (active) setVenueTypes(types.map(({ name }) => ({
+        label: name, value: name.split(/ ?[(\/]/)[0].trim().toLowerCase(),
+      })));
+    }).catch(() => { /* Keep the built-in options available offline. */ });
+    return () => { active = false; };
+  }, [venueOnly]);
   const searchText = searchParams.get("search") ?? searchParams.get("q") ?? "";
   const minPrice = searchParams.get("min_price") ?? "";
   const maxPrice = searchParams.get("max_price") ?? "";
@@ -108,10 +121,13 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const pageParam = Number(searchParams.get("page"));
   const page = Number.isSafeInteger(pageParam) && pageParam > 0 ? pageParam : 1;
   const browseCity = searchParams.get("browse") === "city";
-  const showResults = venueOnly ? Boolean(activeCategoryId) :
+  const showResults = venueOnly ||
     Boolean((browseCity && selectedCityId) || activeCategoryId || searchText.trim() || selectedEventTypeId || minPrice || maxPrice || sort !== "newest");
   const [attempt, setAttempt] = useState(0);
-  const searchKey = JSON.stringify([venueOnly, activeCategoryId, selectedEventTypeId, selectedStateId,
+  const area = selectedCityId
+    ? cities.find(c => String(c.id) === selectedCityId)?.name || (String(location.city_id) === selectedCityId && location.city_name)
+    : states.find(s => String(s.id) === selectedStateId)?.name || (String(location.state_id) === selectedStateId && location.state_name);
+  const searchKey = JSON.stringify([venueOnly, venueType, activeCategoryId, selectedEventTypeId, selectedStateId,
     selectedCityId, searchText, minPrice, maxPrice, sort, page, attempt]);
   const [result, setResult] = useState<{ key: string; rows: PublicListingCard[]; count: number; pages: number; error?: string }>();
   const currentResult = result?.key === searchKey ? result : undefined;
@@ -203,7 +219,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
     let active = true;
     const timer = window.setTimeout(async () => {
       try {
-        const response = await searchBrowseListings({
+        const filters: Parameters<typeof searchBrowseListings>[0] = {
           ...(activeCategoryId ? { category_id: Number(activeCategoryId) } : {}),
           ...(selectedStateId ? { state_id: Number(selectedStateId) } : {}),
           ...(selectedCityId ? { city_id: Number(selectedCityId) } : {}),
@@ -212,7 +228,10 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           ...(maxPrice ? { max_price: maxPrice } : {}),
           ...(searchText.trim() ? { search: searchText.trim() } : {}),
           sort, page, page_size: 12,
-        });
+        };
+        const response = venueOnly
+          ? await searchVenueListings(filters, legacyIds ? legacyIds.split(",").map(Number) : [], venueType)
+          : await searchBrowseListings(filters);
         if (active) setResult({ key: searchKey, rows: response.results ?? [], count: response.count ?? 0, pages: Math.max(1, response.total_pages ?? 1) });
       } catch (error) {
         if (active) setResult({ key: searchKey, rows: [], count: 0, pages: 1,
@@ -223,7 +242,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [showResults, activeCategoryId, selectedStateId, selectedCityId, selectedEventTypeId, minPrice, maxPrice, searchText, sort, page, searchKey]);
+  }, [showResults, venueOnly, venueType, legacyIds, activeCategoryId, selectedStateId, selectedCityId, selectedEventTypeId, minPrice, maxPrice, searchText, sort, page, searchKey]);
 
   function clearAll() {
     setSearchParams({ state_id: "", city_id: "" });
@@ -247,9 +266,13 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   function renderFilterControls() {
     return (
       <div className="ek-horizontal-filters">
-        <SupplierDropdown label={isVenueView ? "Venue Category" : "Service Category"} value={activeCategoryId}
-          options={[...(!venueOnly ? [{ value: "", label: "All Categories" }] : []), ...(venueOnly ? venueCategories : categories).map((c) => ({ value: String(c.id), label: `${c.name} (${c.listing_count ?? 0})` }))]}
+        <SupplierDropdown label="Service Category" value={activeCategoryId}
+          options={[{ value: "", label: "All Categories" }, ...categories.map(c => ({ value: String(c.id), label: venueOnly ? c.name : `${c.name} (${c.listing_count ?? 0})` }))]}
           onChange={selectCategory} />
+        {venueOnly && <SupplierDropdown label="Venue type" value={venueType}
+          options={[{ value: "", label: "All venue types" }, { value: "hall", label: "Halls" },
+            ...(venueTypes.length ? venueTypes : VENUE_SEARCH_TYPES.map(type => ({ value: type.search, label: type.label })))]}
+          onChange={value => updateFilters({ venue_type: value })} />}
         <SupplierDropdown label="State" value={selectedStateId}
           options={[{ value: "", label: "All States" }, ...states.map((state) => ({ value: String(state.id), label: state.name }))]}
           onChange={(value) => updateFilters({ state_id: value, city_id: "" })} />
@@ -299,16 +322,15 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         .ek-section-heading p { margin: .3rem 0 0; }
         .ek-category-section { margin: .5rem 0 1.5rem; }
         .ek-category-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; }
-        .ek-category-tile { position: relative; display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 7.2rem; height: 7.2rem; padding: 0; border: 2px solid transparent; border-radius: 6px; overflow: hidden; color: #424242; text-align: left; cursor: pointer; font: inherit; transition: box-shadow .18s ease, border-color .18s ease; }
+        .ek-category-tile { position: relative; display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 10rem; height: 10rem; padding: 0; border: 2px solid transparent; border-radius: 6px; overflow: hidden; color: #424242; text-align: left; cursor: pointer; font: inherit; transition: box-shadow .18s ease, border-color .18s ease; }
         .ek-category-tile:hover { box-shadow: 0 5px 16px #00000012; border-color: var(--primary); }
         .ek-category-tile.is-selected { border-color: var(--primary); }
-        .ek-category-copy { display: grid; gap: .6rem; padding: 1rem; width: 65%; position: relative; z-index: 1; }
-        .ek-category-copy strong { font-size: .95rem; font-weight: 600; }
+        .ek-category-copy { display: grid; gap: .6rem; padding: 1rem; width: 56%; position: relative; z-index: 1; }
+        .ek-category-copy strong { font-size: 1.1rem; font-weight: 600; }
         .ek-category-copy > span { font-size: .75rem; line-height: 1.5; }
         .ek-category-copy strong span { margin-left: .35rem; color: var(--primary-dark); }
-        .ek-category-art { width: 35%; height: 100%; flex-shrink: 0; align-self: stretch; border-radius: 55% 0 0 55%; overflow: hidden; display: grid; place-items: center; background: #ffffff40; }
+        .ek-category-art { width: 44%; height: 100%; flex-shrink: 0; align-self: stretch; border-radius: 55% 0 0 55%; overflow: hidden; display: grid; place-items: center; background: #ffffff40; }
         .ek-category-art img { width: 100%; height: 100%; object-fit: cover; }
-        .ek-category-initial { font-family: Georgia, serif; font-size: 3.8rem; color: var(--primary-dark); }
         .ek-category-tone-0 { background: var(--soft-gold); }
         .ek-category-tone-1 { background: var(--soft); }
         .ek-category-tone-2 { background: var(--surface-elevated); }
@@ -321,7 +343,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         .ek-services .ek-service-title { font-weight: 600; }
         .ek-services .badge { border-radius: 4px; }
         .ek-services button.badge { background: var(--soft); border: 1px solid var(--field-border); color: var(--primary-dark); padding: .35rem .6rem; }
-        @media (max-width: 40rem) { .ek-category-grid { grid-template-columns: minmax(0, 1fr); } .ek-category-tile { min-height: 6rem; height: 6rem; } }
+        @media (max-width: 40rem) { .ek-category-grid { grid-template-columns: minmax(0, 1fr); } .ek-category-tile { min-height: 8rem; height: 8rem; } }
         @media (prefers-reduced-motion: reduce) { .ek-category-tile { transition: none; } }
 
         /* ---- Compact typography for this page ---- */
@@ -380,40 +402,42 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         @media (max-width: 28rem) { .ek-horizontal-filters { grid-template-columns: minmax(0, 1fr); } }
         @media (prefers-reduced-motion: reduce) { .ek-services .card-interactive { transition: none; } .ek-services .card-interactive:hover { transform: none; } }
 
-        .ek-service-title {
-          margin: 0;
-          font-size: 0.95rem;
-          line-height: 1.3;
+        .directory-results { display:grid; gap:1.4rem; }
+        .directory-results.directory-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,21rem),1fr)); }
+        .ek-services article.directory-card { display:grid; grid-template-rows:auto 1fr; min-width:0; padding:0; border-radius:1.1rem; box-shadow:0 5px 18px #102c4810; }
+        .directory-photo { position:relative; height:clamp(14rem,19vw,18rem); background:var(--soft); overflow:hidden; }
+        .directory-photo img { display:block; width:100%; height:100%; object-fit:cover; }
+        .directory-body { display:flex; flex-direction:column; align-items:flex-start; gap:.65rem; padding:clamp(.95rem,1.5vw,1.35rem); overflow-wrap:anywhere; min-width:0; }
+        .directory-body .ek-service-title { margin:0; font-size:1.22rem; line-height:1.3; }
+        .directory-body .service-details-link { color:var(--primary-dark); text-decoration:none; }
+        .directory-body .ek-small { font-size:.9rem; }
+        .directory-footer { width:100%; margin-top:auto; display:grid; gap:.9rem; border-top:1px solid var(--border); padding-top:.85rem; }
+        .directory-actions { display:flex; flex-wrap:wrap; gap:.6rem; }
+        .directory-actions .btn { flex:1 1 auto; min-height:2.6rem; font-size:.88rem; }
+        .directory-body .ek-service-price { color:var(--primary-dark); font-size:1.25rem; }
+        .directory-body .ek-caption { font-size:.83rem; }
+        @media(min-width:48rem) {
+          .directory-list article.directory-card { grid-template-columns: minmax(16rem,32%) minmax(0,1fr); grid-template-rows:auto; }
+          .directory-list .directory-photo { height:100%; min-height:15rem; }
+          .directory-list .directory-footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; }
         }
-        .ek-service-price {
-          color: var(--primary);
-          font-size: 0.95rem;
-        }
-
-        .ek-service-list-card {
-          display: grid;
-          grid-template-columns: min(14rem, 100%) minmax(0, 1fr);
-          gap: 1rem;
-          align-items: center;
-          padding: 0.85rem;
-        }
-
-        @media (max-width: 44rem) {
-          .ek-service-list-card { grid-template-columns: 1fr; }
-        }
-
+        .ek-search-layout article.card-interactive { position: relative; isolation: isolate; cursor: pointer; }
+        .ek-search-layout .service-details-link { position: static; transform: none; }
+        .service-details-link::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+        .ek-search-layout article.card-interactive :is(button,a:not(.service-details-link)) { position: relative; z-index: 2; }
+        .ek-search-layout article:has(.service-details-link:focus-visible) { outline: 3px solid var(--primary); }
         .ek-services .ek-compact-search { padding: .6rem .7rem; margin: .4rem 0 1rem; position: relative; z-index: 3; }
-        .ek-services .ek-compact-row { display: grid; grid-template-columns: minmax(9rem,1.5fr) repeat(7,minmax(0,1fr)) minmax(4rem,.6fr) auto; gap: .5rem; align-items: end; }
+        .ek-services .ek-compact-row { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: .8rem; align-items: end; }
         .ek-services .ek-compact-row .ek-horizontal-filters { display: contents; }
         .ek-services .ek-compact-row .field { display: grid; gap: .25rem; margin: 0; min-width: 0; }
-        .ek-services .ek-compact-row .field > span { font-size: .68rem; line-height: 1.2; font-weight: 500; white-space: nowrap; }
-        .ek-services .ek-compact-row input, .ek-services .ek-compact-row select, .ek-budget-dropdown summary { box-sizing: border-box; width: 100%; min-width: 0; height: 2.1rem; min-height: 2.1rem; padding: .35rem .45rem; font-size: .75rem; border: 1px solid #ddd; border-radius: 5px; background: white; color: #444; }
-        .ek-services .ek-clear-filters { height: 2.1rem; min-height: 2.1rem; padding: 0 .35rem; white-space: nowrap; font-size: .72rem; }
+        .ek-services .ek-compact-row .field > span { font-size: .78rem; line-height: 1.2; font-weight: 500; white-space: nowrap; }
+        .ek-services .ek-compact-row input, .ek-services .ek-compact-row select, .ek-budget-dropdown summary { box-sizing: border-box; width: 100%; min-width: 0; height: 2.6rem; min-height: 2.6rem; padding: .35rem .45rem; font-size: .75rem; border: 1px solid #ddd; border-radius: 5px; background: white; color: #444; }
+        .ek-services .ek-clear-filters { height: 2.6rem; min-height: 2.6rem; padding: 0 .35rem; white-space: nowrap; font-size: .72rem; }
         .ek-budget-dropdown { position: relative; min-width: 0; }
         .ek-budget-dropdown summary { cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.35rem; }
         .ek-budget-dropdown summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
         .ek-budget-popover { position: absolute; top: calc(100% + .4rem); left: 0; width: min(17rem,75vw); padding: .8rem; display: grid; gap: .7rem; background: white; border: 1px solid var(--border); border-radius: 7px; box-shadow: 0 8px 24px #00000018; z-index: 5; }
-        @media (max-width: 75rem) { .ek-services .ek-compact-row { grid-template-columns: repeat(5,minmax(0,1fr)); } }
+        .ek-services:not(.ek-venues) .ek-compact-query { grid-column: span 2; }
         @media (max-width: 48rem) { .ek-services .ek-compact-row { grid-template-columns: repeat(3,minmax(0,1fr)); } .ek-services .ek-compact-query { grid-column: span 2; } }
         @media (max-width: 32rem) { .ek-services .ek-compact-row { grid-template-columns: repeat(2,minmax(0,1fr)); } .ek-services .ek-compact-query { grid-column: 1 / -1; } .ek-budget-popover { left: auto; right: 0; } }
 
@@ -425,7 +449,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         .ek-services .ek-page-header p { font-size: .78rem; }
         .ek-services .ek-compact-search { overflow: visible; }
         .ek-filter-dropdown { position: relative; min-width: 0; }
-        .ek-services .ek-compact-row summary { display: flex; align-items: center; justify-content: space-between; gap: .35rem; box-sizing: border-box; width: 100%; height: 2.1rem; min-height: 2.1rem; padding: .35rem .5rem; border: 1px solid #ddd; border-radius: 5px; font-size: .75rem; background: white; cursor: pointer; list-style: none; }
+        .ek-services .ek-compact-row summary { display: flex; align-items: center; justify-content: space-between; gap: .35rem; box-sizing: border-box; width: 100%; height: 2.6rem; min-height: 2.6rem; padding: .35rem .5rem; border: 1px solid #ddd; border-radius: 5px; font-size: .75rem; background: white; cursor: pointer; list-style: none; }
         .ek-services .ek-compact-row summary::-webkit-details-marker { display: none; }
         .ek-services .ek-compact-row summary::after { content: ""; width: .35rem; height: .35rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); flex-shrink: 0; margin: -.15rem .15rem 0 0; }
         .ek-services .ek-compact-row summary > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -440,15 +464,6 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         .ek-selected-category-heading { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin: .75rem 0; }
         .ek-selected-category-heading h2 { margin: 0; font-size: 1.05rem; }
 
-        .ek-venue-discovery { margin: 1.25rem 0 1.75rem; }
-        .ek-venue-types { display: flex; gap: .5rem; flex-wrap: wrap; }
-        .ek-venue-types button { font: inherit; font-size: .78rem; padding: .55rem .85rem; border-radius: 6px; border: 1px solid var(--border); background: white; color: var(--text); cursor: pointer; }
-        .ek-venue-types button[aria-pressed="true"] { color: var(--primary-dark); background: var(--soft); border-color: var(--primary); }
-        .ek-venue-cities { display: flex; gap: 1.5rem; overflow-x: auto; padding: 1.25rem .25rem .5rem; }
-        .ek-venue-cities button { display: grid; justify-items: center; gap: .5rem; border: 0; background: transparent; cursor: pointer; min-width: 5rem; color: var(--text); font: inherit; font-size: .76rem; }
-        .ek-venue-cities button > span { display: grid; place-items: center; width: 3.75rem; height: 3.75rem; background: linear-gradient(140deg,var(--soft),var(--soft-gold)); color: var(--primary-dark); border-radius: 50%; border: 2px solid transparent; font-size: 1rem; font-weight: 600; }
-        .ek-venue-cities button[aria-pressed="true"] > span, .ek-venue-cities button:hover > span { border-color: var(--primary); }
-        .ek-venues .ek-service-title { font-size: 1rem; }
         .ek-venues article.card { padding: .75rem !important; }
       `}</style>
 
@@ -457,14 +472,14 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
       <div className="ek-page-header" style={{ marginBottom: "0.85rem" }}>
         <div>
           <span className="ek-directory-eyebrow">PLAN SOMETHING SPECIAL</span>
-          <h1>{isVenueView ? "Wedding & event venues" : "Find your perfect event team"}</h1>
+          <h1>{isVenueView ? "Wedding & event venues" + (area ? " in " + area : "") : "Find your perfect event team"}</h1>
           <p className="text-muted" style={{ margin: "0.25rem 0 0" }}>
-            {isVenueView ? "Find a beautiful setting for your celebration. Compare locations, prices and reviews." : "Add two suppliers in the same category to compare them. Add a third to open the comparison automatically."}
+            {isVenueView ? "Browse venues and suppliers with inside and outside rates. Open a listing to see venue pricing." : "Select Compare on two or more listings in one category, then open the comparison to choose a supplier."}
           </p>
         </div>
 
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
-          <CompareButtons />
+          <ComparisonLinks />
           <button
             type="button"
             className="btn btn-accent btn-sm"
@@ -495,25 +510,6 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         </div>
       </section>
 
-      {isVenueView && (
-        <section className="ek-venue-discovery" aria-label="Explore venues">
-          <div className="ek-venue-types" role="group" aria-label="Venue keyword shortcuts">
-            <button type="button" aria-pressed={!searchText} onClick={() => updateFilters({ search: "" })}>Clear keyword</button>
-            {VENUE_SEARCH_TYPES.map((type) => (
-              <button key={type.search} type="button" aria-pressed={searchText === type.search}
-                onClick={() => updateFilters({ search: type.search })}>{type.label}</button>
-            ))}
-          </div>
-          {cities.length > 0 && <div className="ek-venue-cities" aria-label="Browse venues by city">
-            {cities.slice(0, 8).map((city) => (
-              <button key={city.id} type="button" aria-pressed={selectedCityId === String(city.id)}
-                onClick={() => updateFilters({ city_id: String(city.id), state_id: String(city.state_id) })}>
-                <span aria-hidden="true">{city.name.slice(0, 2).toUpperCase()}</span>{city.name}
-              </button>
-            ))}
-          </div>}
-        </section>
-      )}
 
       {!showResults && !venueOnly && categories.length > 0 && (
         <section className="ek-category-section" aria-labelledby="ek-category-heading">
@@ -535,7 +531,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                     <span>{category.listing_count ?? 0} listings · Explore suppliers</span>
                   </span>
                   <span className="ek-category-art" aria-hidden="true">
-                    <span className="ek-category-initial">{category.name.slice(0, 1).toUpperCase()}</span>
+                    <img src={sampleImage(category.name)} alt="" loading="lazy" />
                   </span>
                 </button>
               );
@@ -584,11 +580,12 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         </div>
       )}
       {!showResults && categoriesLoading && <SkeletonCardGrid count={3} />}
-      {!showResults && !categoriesLoading && (venueOnly ? venueCategories.length === 0 : categories.length === 0) && (
+      {!showResults && !categoriesLoading && categories.length === 0 && (
         <div className="card" role="status" style={{ padding: "1rem" }}>
-          <p>{categoryError || (venueOnly ? "No venue categories are available for this location yet." : "No service categories are available for these filters. Try another location.")}</p>
+          <p>{categoryError || "No service categories are available for these filters. Try another location."}</p>
           {categoryError && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCategoryReload((value) => value + 1)}>Retry</button>}
           <button type="button" className="btn btn-secondary btn-sm" onClick={clearAll}>Clear filters</button>
+
         </div>
       )}
       {showResults && <div className="ek-search-layout">
@@ -619,61 +616,27 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
               <button type="button" className="btn btn-primary" onClick={clearAll}>
                 Reset Filters
               </button>
+
             </div>
           ) : (
             <>
-              <div
-                style={
-                  viewMode === "grid"
-                    ? {
-                        display: "grid",
-                        gridTemplateColumns: isVenueView ? "repeat(auto-fill, minmax(min(100%, 20rem), 1fr))" : "repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr))",
-                        gap: "1rem",
-                      }
-                    : { display: "grid", gap: "0.85rem" }
-                }
-              >
+              <div className={`directory-results directory-${viewMode}`}>
                 {displayedListings.map((item) => {
-                  const imageUrl = item.cover?.file_url ?? undefined;
+                  const imageUrl = item.cover?.media_type !== "VIDEO" ? item.cover?.file_url : undefined;
+                  const fallback = sampleImage(item.category.name);
                   const saved = shortlistIds.includes(item.id);
                   const added = packageItems.some(entry => entry.listingId === item.id);
 
                   return (
                     <article
                       key={item.id}
-                      className={
-                        viewMode === "list"
-                          ? "card card-interactive ek-service-list-card"
-                          : "card card-interactive"
-                      }
-                      style={
-                        viewMode === "list"
-                          ? undefined
-                          : { display: "grid", gap: "0.65rem", alignContent: "space-between", padding: "0.85rem" }
-                      }
+                      className="card card-interactive directory-card"
                     >
-                      <div
-                        style={{
-                          position: "relative",
-                          height: isVenueView ? "clamp(12rem, 21vw, 17rem)" : viewMode === "list" ? "9.5rem" : "10.5rem",
-                          borderRadius: "var(--radius-sm)",
-                          overflow: "hidden",
-                          background: "linear-gradient(135deg, var(--primary), var(--coral))",
-                          display: "grid",
-                          placeItems: "center",
-                          color: "#fff",
-                        }}
-                      >
-                        {imageUrl ? (
-                          <img
-                            src={imageUrl}
-                            alt={item.title}
-                            loading="lazy"
-                            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                          />
-                        ) : (
-                          <span style={{ fontSize: "2rem" }}>✨</span>
-                        )}
+                      <div className="directory-photo">
+                        <img src={imageUrl || fallback} alt="" loading="lazy"
+                          onError={event => {
+                            if (event.currentTarget.getAttribute("src") !== fallback) event.currentTarget.src = fallback;
+                          }} />
                         <span className="badge badge-success" style={{ position: "absolute", top: "0.5rem", left: "0.5rem" }}>
                           ✓ Verified
                         </span>
@@ -694,28 +657,28 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                         )}
                       </div>
 
-                      <div style={{ display: "grid", gap: "0.45rem" }}>
+                      <div className="directory-body">
                         <span className="badge" style={{ width: "fit-content" }}>
                           {item.category.name}
                         </span>
-                        <h3 className="ek-service-title">{item.title}</h3>
+                        <h3 className="ek-service-title">
+                          <Link className="service-details-link" to={`/services/${item.id}` + (isVenueView ? `?state_id=${selectedStateId}&city_id=${selectedCityId}` : "")}>{item.title}</Link>
+                        </h3>
                         <div className="text-muted ek-small">
-                          {item.business_name} · 📍 {item.supplier_city || "India"}
+                          {item.business_name} · 📍 {isVenueView && selectedCityId && area ? area : (isVenueView && item.supplier_city ? `Based in ${item.supplier_city}` : item.supplier_city || "India")}
                         </div>
 
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", paddingTop: "0.5rem", borderTop: "1px solid var(--border)" }}>
+                        <div className="directory-footer">
                           <div>
-                            <div className="ek-caption text-muted">{isVenueView ? "Starting price" : "Price"}</div>
+                            <div className="ek-caption text-muted">{isVenueView ? "Base price" : "Price"}</div>
                             <strong className="ek-service-price">
                               {formatINR(item.price)}
                             </strong>{" "}
                             <span className="ek-caption text-muted">{formatPriceUnit(item.price_unit)}</span>
                           </div>
 
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-                            <Link className="btn btn-secondary btn-sm" to={`/services/${item.id}`}>
-                              View Details
-                            </Link>
+                          <div className="directory-actions">
+                            <CompareToggle listing={item} />
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"

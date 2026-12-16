@@ -1,3 +1,8 @@
+import ProfileSummary from "../../components/website/ProfileSummary";
+import AccountControls from "../../components/website/AccountControls";
+import { CompareToggle } from "../../components/website/ComparisonControls";
+import SupplierApplicationPanel from "../../components/website/SupplierApplicationPanel";
+import { hasBasicProfile } from "../../lib/profileCompletion";
 import {
   useEffect,
   useRef,
@@ -30,6 +35,7 @@ import {
   searchCities,
   updateCustomerProfile,
   type CityItem,
+  type CustomerProfile,
   type PublicListingDetail,
   type StateItem,
 } from "../../api/platform";
@@ -60,7 +66,9 @@ function resolveTab(
 
 export function AccountPage({
   initialTab = "profile",
+  panelTab,
 }: {
+  panelTab?: "profile" | "saved";
   initialTab?: "profile" | "password";
 }) {
   const navigate = useNavigate();
@@ -72,6 +80,9 @@ export function AccountPage({
     loading: checkingSession,
     portalView,
     setPortalView,
+    isApprovedSupplier: supplierAccount,
+    checkingSupplier,
+    refreshUser,
     updateUserAndTokens,
     logout,
   } = useAuth();
@@ -82,7 +93,8 @@ export function AccountPage({
     showToast,
   } = usePackage();
 
-  const tab = resolveTab(searchParams, initialTab);
+  const tab = initialTab === "password" ? "security" : panelTab ?? resolveTab(searchParams, initialTab);
+  const settings = tab === "security";
 
   const profilePending = useRef(false);
   const passwordPending = useRef(false);
@@ -138,10 +150,35 @@ export function AccountPage({
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
 
-  const supplierAccount = Boolean(
-    user?.is_supplier ||
-      user?.role?.toUpperCase() === "SUPPLIER",
-  );
+  const [editingPersonal, setEditingPersonal] = useState(false);
+  const [savedPersonal, setSavedPersonal] = useState<CustomerProfile | null>(null);
+  function fillPersonalProfile(profile: CustomerProfile) {
+    setSavedPersonal(profile);
+    setFullName(profile.full_name ?? "");
+    setPhone(profile.phone ?? "");
+    setAddress(profile.address ?? "");
+    setStateId(profile.state_id ?? "");
+    setCityId(profile.city_id ?? "");
+    setPincode(profile.pincode ?? "");
+    setComplete(hasBasicProfile(profile));
+  }
+  const [complete, setComplete] = useState(false);
+  const applying = tab === "profile" && searchParams.get("apply") === "1";
+  const hasApplication = Boolean(user?.supplier_status || user?.is_supplier);
+  const showApplication = applying && profileReady && complete && !checkingSupplier && !supplierAccount;
+
+  useEffect(() => {
+    // Admin approved the application while the user is on the apply screen.
+    if (supplierAccount && applying) {
+      setPortalView("supplier");
+      navigate("/supplier/dashboard", { replace: true });
+    }
+  }, [supplierAccount, applying, navigate, setPortalView]);
+
+  function startApplication() {
+    setSearchParams({ tab: "profile", apply: "1" });
+    window.scrollTo(0, 0);
+  }
 
   const supportScope =
     supplierAccount && portalView === "supplier"
@@ -149,7 +186,7 @@ export function AccountPage({
       : "customer";
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || settings) return;
 
     let active = true;
 
@@ -173,12 +210,7 @@ export function AccountPage({
       if (profileResult.status === "fulfilled") {
         const profile = profileResult.value;
 
-        setFullName(profile.full_name ?? "");
-        setPhone(profile.phone ?? "");
-        setAddress(profile.address ?? "");
-        setStateId(profile.state_id ?? "");
-        setCityId(profile.city_id ?? "");
-        setPincode(profile.pincode ?? "");
+        fillPersonalProfile(profile);
         setProfileReady(true);
       } else {
         setProfileLoadError(
@@ -195,7 +227,7 @@ export function AccountPage({
       active = false;
       locationRevision.current += 1;
     };
-  }, [userId, profileAttempt]);
+  }, [userId, profileAttempt, settings]);
 
   useEffect(() => {
     setPhotoBroken(false);
@@ -281,6 +313,7 @@ export function AccountPage({
   }, [tab, userId, shortlistIds, savedAttempt]);
 
   function chooseTab(next: SettingsTab) {
+    if (next === "security") return navigate("/account/settings");
     const query = new URLSearchParams(searchParams);
     query.set("tab", next);
     setSearchParams(query);
@@ -317,13 +350,17 @@ export function AccountPage({
       accountSaved = true;
       updateUserAndTokens(account);
 
-      await updateCustomerProfile({
+      const saved = await updateCustomerProfile({
         full_name: fullName.trim(),
         city_id: cityId === "" ? null : Number(cityId),
         address: address.trim(),
         pincode: pincode.trim(),
       });
 
+      fillPersonalProfile(saved);
+      setEditingPersonal(false);
+      if (applying && hasBasicProfile(saved)) window.scrollTo(0, 0);
+      await refreshUser();
       setProfileSuccess("Your profile changes have been saved.");
       showToast("Profile updated.", { tone: "success" });
     } catch (requestError) {
@@ -534,7 +571,7 @@ export function AccountPage({
   )}`;
 
   return (
-    <main className="account-page">
+    <div className="account-page" style={panelTab ? {padding: 0} : settings ? {maxWidth: "760px"} : undefined}>
       <style>{`
         .account-page {
           width: 100%;
@@ -797,39 +834,33 @@ export function AccountPage({
         }
 
         .account-saved-grid {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 12px;
-          margin-top: 18px;
+          display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr)); gap:.8rem;
         }
-
         .account-saved-card {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          min-width: 0;
-          padding: 16px;
-          border: 1px solid var(--border);
-          border-radius: 11px;
+          display:flex; flex-direction:column; gap:.55rem; min-width:0; padding:.85rem;
+          border:1px solid var(--border); border-radius:.85rem; background:var(--surface);
         }
-
-        .account-saved-card strong {
-          font-size: 14px;
-          overflow-wrap: anywhere;
-        }
-
+        .account-saved-card strong { font-size:.95rem; overflow-wrap:anywhere; }
+        .account-saved-card .account-hint { font-size:.82rem; margin:0; color:var(--muted); }
         .account-saved-actions {
+          display:flex; flex-wrap:wrap; gap:.3rem; margin-top:auto; padding-top:.55rem; border-top:1px solid var(--border);
+        }
+        .account-saved-actions .btn { min-height:2rem; padding:.4rem .55rem; font-size:.8rem; border-radius:.5rem; }
+        .account-saved-actions button:last-child { border-color:transparent; color:var(--error); margin-left:auto; }
+
+        .settings-action, .settings-buttons {
           display: flex;
+          align-items: center;
           flex-wrap: wrap;
-          gap: 8px;
-          margin-top: auto;
-          padding-top: 8px;
+          gap: .75rem;
+          justify-content: space-between;
         }
-
-        .account-saved-actions .btn {
-          flex: 1;
-        }
-
+        .settings-action { padding-top: 1rem; border-top: 1px solid var(--border); }
+        .settings-action > div:first-child { flex: 1 1 18rem; }
+        .settings-action:last-child strong { color: var(--error); }
+        .settings-confirm { width: 100%; padding: 1rem; background: var(--page); border-radius: .7rem; overflow-wrap: anywhere; }
+        .settings-confirm p { margin: 0 0 .75rem; }
+        .settings-buttons { justify-content: flex-end; }
         .account-security {
           max-width: 620px;
         }
@@ -929,26 +960,13 @@ export function AccountPage({
         </section>
       ) : (
         <>
-          <header className="account-page-header">
+          {!panelTab && <header className="account-page-header">
             <div>
-              <h1>Profile & settings</h1>
+              <h1>{settings ? "Settings" : "My account"}</h1>
               <p className="account-description">{user.email}</p>
             </div>
 
-            <Link
-              className="btn btn-secondary"
-              to={
-                supplierAccount
-                  ? "/supplier/profile"
-                  : "/supplier/profile"
-              }
-              onClick={() => {
-                if (supplierAccount) setPortalView("supplier");
-              }}
-            >
-              {supplierAccount ? "Business profile →" : "Become a supplier →"}
-            </Link>
-          </header>
+          </header>}
 
           {!user.is_verified && (
             <div className="account-banner">
@@ -964,13 +982,13 @@ export function AccountPage({
             </div>
           )}
 
-          <div className="account-layout">
-            <nav className="account-sidebar" aria-label="Account settings">
+          <div className="account-layout" style={panelTab || settings ? {display:"block"} : undefined}>
+            {!panelTab && !settings && <nav className="account-sidebar" aria-label="Account settings">
               {(
                 [
                   ["profile", "My profile"],
                   ["saved", `Saved services (${shortlistIds.length})`],
-                  ["security", "Password & security"],
+                  ["security", "Settings"],
                   ["support", "Support & notifications"],
                 ] as const
               ).map(([key, label]) => (
@@ -998,11 +1016,46 @@ export function AccountPage({
                   {logoutError}
                 </span>
               )}
-            </nav>
+            </nav>}
 
             <div className="account-content">
-              {tab === "profile" && (
-                <section className="account-panel">
+              {tab === "profile" && !editingPersonal && (supplierAccount || (profileReady && complete)) && !checkingSupplier && (
+                <div className="account-panel account-stack">
+                  {supplierAccount ? (
+                    <Link className="btn btn-secondary" to="/supplier/dashboard" onClick={() => setPortalView("supplier")}>
+                      Open supplier dashboard
+                    </Link>
+                  ) : showApplication ? (
+                    <button type="button" className="btn btn-secondary" onClick={() => setSearchParams({ tab: "profile" })}>
+                      Back to personal profile
+                    </button>
+                  ) : (
+                    <>
+                      <strong>{hasApplication ? "Supplier application" : "Offer your services on Event Karya"}</strong>
+                      <button type="button" className="btn btn-primary" onClick={startApplication}>
+                        {hasApplication ? "View supplier application" : "Become a supplier"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+              {showApplication && (
+                <SupplierApplicationPanel
+                  key={user.id}
+                  existing={hasApplication}
+                  canSubmit={profileReady && complete && !savingProfile}
+                  initial={{ fullName, address, stateId, cityId, pincode }}
+                  states={states}
+                />
+              )}
+              {tab === "profile" && !showApplication && (
+                <section id="personal-profile" className="account-panel" tabIndex={-1} style={{ scrollMarginTop: "10rem" }}>
+                  {applying && profileReady && !complete && (
+                    <div className="alert alert-info" role="status">
+                      <strong>Step 1 of 2 · Complete your profile</strong>
+                      <p>Save your personal details below to enable application submission. An admin will review your application before you can access supplier tools.</p>
+                    </div>
+                  )}
                   <h2>Personal information</h2>
                   <p className="account-description">
                     Keep your contact details and location up to date.
@@ -1025,6 +1078,27 @@ export function AccountPage({
                         Retry loading profile
                       </button>
                     </div>
+                  ) : complete && savedPersonal && !editingPersonal ? (
+                    <>
+                      {profileSuccess && <p className="alert alert-success" role="status">{profileSuccess}</p>}
+                      <ProfileSummary
+                        name={savedPersonal.full_name}
+                        avatar={<div className="account-avatar">
+                          {user.photo_url && !photoBroken
+                            ? <img src={user.photo_url} alt="Your profile" onError={() => setPhotoBroken(true)} />
+                            : <span aria-hidden="true">{initials}</span>}
+                        </div>}
+                        fields={[
+                          ["Email", user.email],
+                          ["Mobile number", savedPersonal.phone],
+                          ["State", savedPersonal.state || states.find(s => s.id === stateId)?.name],
+                          ["City", savedPersonal.city || cities.find(c => c.id === cityId)?.name],
+                          ["Pincode", savedPersonal.pincode],
+                          ["Address", savedPersonal.address],
+                        ]}
+                        onEdit={() => { setProfileSuccess(""); setEditingPersonal(true); }}
+                      />
+                    </>
                   ) : (
                     <>
                       <div className="account-photo-row">
@@ -1098,6 +1172,7 @@ export function AccountPage({
                         </p>
                       )}
 
+                      {!complete && <p className="account-description">Complete your name, mobile number, state, city, six-digit pincode and address, then save your profile.</p>}
                       <form
                         className="account-form"
                         onSubmit={handleSaveProfile}
@@ -1264,14 +1339,24 @@ export function AccountPage({
                             {profileFieldError("address")}
                           </div>
 
-                          <div>
+                          <div className="profile-form-actions">
                             <button
                               type="submit"
                               className="btn btn-primary"
                               disabled={savingProfile || pincodeLoading}
                             >
-                              {savingProfile ? "Saving changes…" : "Save changes"}
+                              {savingProfile ? "Saving changes…" : applying && !complete ? "Save and continue to application" : "Save changes"}
                             </button>
+                            {editingPersonal && savedPersonal && (
+                              <button type="button" className="btn btn-secondary" disabled={savingProfile || photoBusy || pincodeLoading}
+                                onClick={() => {
+                                  fillPersonalProfile(savedPersonal);
+                                  setEditingPersonal(false);
+                                  setProfileErrors({});
+                                  setProfileError("");
+                                  setLocationError("");
+                                }}>Cancel</button>
+                            )}
                           </div>
                         </fieldset>
                       </form>
@@ -1281,7 +1366,8 @@ export function AccountPage({
               )}
 
               {tab === "saved" && (
-                <section className="account-panel">
+                <section className={panelTab ? "saved-panel" : "account-panel"}>
+                  {!panelTab && <>
                   <div className="account-row">
                     <div>
                       <h2>Saved services</h2>
@@ -1294,7 +1380,7 @@ export function AccountPage({
                       Browse services
                     </Link>
                   </div>
-
+</>}
                   {savedLoading ? (
                     <p className="account-description" role="status">
                       Loading your saved services…
@@ -1336,11 +1422,7 @@ export function AccountPage({
 
                               <span className="account-hint">
                                 {listing.supplier?.business_name ||
-                                  listing.business_name}
-                              </span>
-
-                              <span className="account-hint">
-                                {listing.supplier?.city ||
+                                  listing.business_name} · {listing.supplier?.city ||
                                   listing.supplier_city ||
                                   "Location not specified"}
                               </span>
@@ -1351,6 +1433,7 @@ export function AccountPage({
                               </strong>
 
                               <div className="account-saved-actions">
+                                <CompareToggle listing={listing} />
                                 <Link
                                   className="btn btn-primary"
                                   to={`/services/${listing.id}`}
@@ -1384,7 +1467,7 @@ export function AccountPage({
               {tab === "security" && (
                 <section className="account-panel">
                   <div className="account-security">
-                    <h2>Password & security</h2>
+                    <h2>Change password</h2>
 
                     <p className="account-description">
                       Choose a strong password. After updating it, you’ll
@@ -1493,6 +1576,8 @@ export function AccountPage({
                 </section>
               )}
 
+              {settings && <AccountControls />}
+
               {tab === "support" && (
                 <SupportNotificationsPanel scope={supportScope} />
               )}
@@ -1500,7 +1585,7 @@ export function AccountPage({
           </div>
         </>
       )}
-    </main>
+    </div>
   );
 }
 

@@ -2,7 +2,6 @@ import { useRef, useState, type FormEvent } from "react";
 import {
   Link,
   Navigate,
-  useNavigate,
   useSearchParams,
 } from "react-router-dom";
 
@@ -45,9 +44,9 @@ function getSafeRedirect(value: string | null): string | null {
 }
 
 export default function LoginPage() {
-  const navigate = useNavigate();
+
   const [searchParams] = useSearchParams();
-  const { user, loading, portalView, setAuthenticatedSession } = useAuth();
+  const { user, loading, checkingSupplier, isApprovedSupplier, setAuthenticatedSession } = useAuth();
   const { showToast } = usePackage();
 
   const pending = useRef(false);
@@ -85,19 +84,13 @@ export default function LoginPage() {
 
       setAuthenticatedSession(session);
 
-      const isSupplier =
-        session.user.is_supplier ||
-        session.user.role?.toUpperCase() === "SUPPLIER";
+
 
       showToast("Signed in successfully.", {
         tone: "success",
       });
 
-      navigate(
-        redirectTo ||
-          (isSupplier ? "/supplier/dashboard" : "/customer/dashboard"),
-        { replace: true },
-      );
+
     } catch (requestError) {
       setFieldErrors(extractFieldErrors(requestError));
       setError(
@@ -111,9 +104,9 @@ export default function LoginPage() {
     }
   }
 
-  if (loading) return <div className="container ek-page" role="status">Checking your account...</div>;
+  if (loading || checkingSupplier) return <div className="container ek-page" role="status">Checking your account...</div>;
   if (user) {
-    return <Navigate to={redirectTo ?? (portalView === "supplier" ? "/supplier/dashboard" : "/customer/dashboard")} replace />;
+    return <Navigate to={redirectTo ?? (isApprovedSupplier ? "/supplier/dashboard" : "/customer/dashboard")} replace />;
   }
 
   if (searchParams.get("mode") === "register") {
@@ -647,6 +640,9 @@ export default function LoginPage() {
             </Link>
           </div>
 
+          <p className="ek-login-account-note">
+            Account deactivated? <a href="mailto:support@eventkarya.in?subject=Account%20reactivation%20request">Request reactivation by email</a>.
+          </p>
           <p className="ek-login-account-note">
             Customers and suppliers use the same sign-in.
             Supplier access depends on your account permissions and

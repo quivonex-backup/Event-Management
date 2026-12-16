@@ -10,7 +10,7 @@ import { Breadcrumbs, SkeletonCardGrid } from "../../components/ui/PlatformUI";
 import { useAuth } from "../../context/AuthContext";
 
 export function SubscriptionPlansPage() {
-  const { user } = useAuth();
+  const { user, isApprovedSupplier } = useAuth();
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -77,10 +77,10 @@ export function SubscriptionPlansPage() {
             {plans.map((plan) => {
               const isRecommended = Boolean(plan.is_featured);
               const ctaPath = !user
-                ? `/login?redirect=${encodeURIComponent("/supplier/payments?plan_id=" + plan.id)}`
-                : user.is_supplier
-                  ? `/supplier/payments?plan_id=${plan.id}`
-                  : "/supplier/profile";
+                ? `/login?redirect=${encodeURIComponent("/supplier/subscription?plan_id=" + plan.id)}`
+                : isApprovedSupplier
+                  ? `/supplier/subscription?plan_id=${plan.id}`
+                  : "/account/profile?apply=1";
 
               return (
                 <article
@@ -120,7 +120,7 @@ export function SubscriptionPlansPage() {
                     </ul>
                   </div>
                   <Link className={`btn ${isRecommended ? "btn-accent" : "btn-primary"}`} to={ctaPath}>
-                    {user?.is_supplier ? "Subscribe Now →" : "Apply / Sign In to Subscribe →"}
+                    {isApprovedSupplier ? "Subscribe Now →" : "Apply / Sign In to Subscribe →"}
                   </Link>
                 </article>
               );

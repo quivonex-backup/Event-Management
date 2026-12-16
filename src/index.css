@@ -1,16 +1,16 @@
 /* Event Karya website themes */
 :root,
 :root[data-theme="signature"] {
-  --primary: #0968ac;
-  --primary-dark: #084d84;
-  --plum: #226181;
-  --plum-dark: #123552;
-  --header-bg: #135782;
-  --header-top-bg: #103c60;
-  --header-highlight: #ffe0a5;
-  --soft: #e5f4ff;
-  --soft-gold: #fff1de;
-  --hero-accent: #176086;
+  --primary: #ea580c;
+  --primary-dark: #c2410c;
+  --plum: #c81e4b;
+  --plum-dark: #2b1218;
+  --header-bg: #881337;
+  --header-top-bg: #6b0f2b;
+  --header-highlight: #fde047;
+  --soft: #fff3e6;
+  --soft-gold: #fef9c3;
+  --hero-accent: #e11d48;
 }
 
 :root[data-theme="navy"] {
@@ -65,6 +65,20 @@
   --hero-accent: #006848;
 }
 
+.ek-portal[data-mode="supplier"] {
+  color: var(--text);
+  --primary: #95345b;
+  --primary-dark: #702142;
+  --plum: #88445d;
+  --plum-dark: #422033;
+  --header-bg: #762344;
+  --header-top-bg: #50182f;
+  --header-highlight: #ffdfa3;
+  --soft: #fbe8ef;
+  --soft-gold: #fff1dc;
+  --hero-accent: #903552;
+}
+
 :root {
   color-scheme: light;
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -72,7 +86,10 @@
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.55;
+}
 
+:root,
+.ek-portal[data-mode="supplier"] {
   /* Shared surfaces and interaction colors */
   --accent: var(--primary);
   --accent-hover: var(--primary-dark);
@@ -98,7 +115,9 @@
   --shadow: 0 6px 20px color-mix(in srgb, var(--header-top-bg) 7%, transparent);
   --shadow-hover: 0 14px 32px color-mix(in srgb, var(--header-top-bg) 13%, transparent);
   accent-color: var(--primary);
+}
 
+:root {
   /* Semantic Status Colors */
   --success: #15803d;
   --success-bg: #ecfdf5;
@@ -894,3 +913,30 @@ textarea {
     padding-inline: 12px;
   }
 }
+
+.venue-businesses {
+  display: grid;
+  gap: .6rem;
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.venue-businesses a {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--surface);
+  border-radius: .6rem;
+  padding: .5rem;
+}
+.venue-businesses a:hover { color: var(--primary); box-shadow: var(--shadow); }
+.venue-businesses img { width: 3rem; height: 3rem; object-fit: cover; border-radius: .4rem; }
+.venue-businesses small { display: block; font-weight: 400; color: var(--muted); }
+.ek-venues .venue-businesses { margin-top: 1rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); }
+.ek-venues .venue-businesses strong { grid-column: 1/-1; }
+.ek-venues .venue-businesses a { border: 1px solid var(--border); }
+.ek-wmg-mega .venue-businesses { font-size: .85rem; max-height: 45vh; overflow-y: auto; }
+.ek-wmg-mega .venue-businesses img { width: 2rem; height: 2rem; }

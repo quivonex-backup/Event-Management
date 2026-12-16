@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import {
   closeSupportTicket,
@@ -18,7 +18,6 @@ import {
 
 type Scope = "customer" | "supplier";
 import { useAuth } from "../../context/AuthContext";
-import { disableWebNotifications, enableWebNotifications, supportsWebNotifications, webNotificationsEnabled } from "../../lib/webNotifications";
 
 type Tab = "notifications" | "support";
 const PAGE_SIZE = 20;
@@ -79,28 +78,7 @@ export function SupportNotificationsPanel({ scope }: { scope: Scope }) {
 }
 
 function SupportWorkspace({ scope }: { scope: Scope }) {
-  const { user } = useAuth();
-  const [pushBusy, setPushBusy] = useState(false);
-  const [pushMessage, setPushMessage] = useState("");
-
-  async function toggleBrowserNotifications() {
-    if (!user || pushBusy) return;
-    setPushBusy(true);
-    setPushMessage("");
-    try {
-      if (webNotificationsEnabled(user.id)) {
-        await disableWebNotifications(scope, user.id);
-        setPushMessage("Browser notifications turned off.");
-      } else {
-        await enableWebNotifications(scope, user.id);
-        setPushMessage("Browser notifications turned on.");
-      }
-    } catch (error) {
-      setPushMessage(errorMessage(error, "Could not update browser notifications."));
-    } finally {
-      setPushBusy(false);
-    }
-  }
+  const { isApprovedSupplier } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const id = useId();
@@ -117,6 +95,12 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
   const [tab, setTab] = useState<Tab>(() =>
     location.pathname.endsWith("/support") ? "support" : "notifications",
   );
+  function selectTab(next: Tab) {
+    if (location.pathname.startsWith("/" + scope + "/")) {
+      navigate("/" + scope + "/" + next);
+    }
+    setTab(next);
+  }
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -164,6 +148,7 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
   }, [location.pathname]);
 
   useEffect(() => {
+    if (tab !== "notifications") return;
     const version = ++notificationVersion.current;
     setNotificationLoading(true);
     setNotificationError("");
@@ -188,7 +173,7 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
       if (mounted.current && version === notificationVersion.current) setNotificationLoading(false);
     });
     return () => { notificationVersion.current++; };
-  }, [scope, unreadOnly, notificationPage, notificationAttempt]);
+  }, [scope, tab, unreadOnly, notificationPage, notificationAttempt]);
 
   useEffect(() => {
     if (tab !== "support") return;
@@ -269,8 +254,9 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
     const requestId = positiveId(data.request_id);
     const leadId = positiveId(data.lead_id);
     const ticketId = positiveId(data.ticket_id);
+    const listingId = positiveId(data.listing_id);
     if (item.kind.startsWith("ticket.") && ticketId) {
-      setTab("support");
+      selectTab("support");
       void openTicket(ticketId);
     } else if (scope === "customer") {
       navigate(item.kind === "review.request" ? "/customer/reviews"
@@ -278,8 +264,10 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
     } else {
       navigate(leadId ? `/supplier/leads/${leadId}`
         : item.kind.startsWith("lead.") ? "/supplier/leads"
+        : listingId ? `/supplier/listings/${listingId}`
         : item.kind.startsWith("listing.") ? "/supplier/listings"
-        : item.kind.startsWith("payment.") || item.kind.startsWith("subscription.") ? "/supplier/payments"
+        : item.kind.startsWith("payment.") ? "/supplier/subscription?view=payments"
+        : item.kind.startsWith("subscription.") ? "/supplier/subscription"
         : item.kind.startsWith("supplier.") ? "/supplier/profile" : "/supplier/dashboard");
     }
   }
@@ -384,19 +372,20 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
         @media(hover:hover){.sn-ticket-option:hover{border-color:var(--primary)}.sn-open-notification:hover strong{text-decoration:underline}}
       `}</style>
 
-      <div className="sn-tabs" role="group" aria-label="Choose notifications or support">
-        <button type="button" className={`btn ${tab === "notifications" ? "btn-primary" : "btn-secondary"}`}
-          aria-pressed={tab === "notifications"} onClick={() => setTab("notifications")}>
-          Notifications{unread > 0 ? ` (${unread} unread)` : ""}
-        </button>
-        <button type="button" className={`btn ${tab === "support" ? "btn-primary" : "btn-secondary"}`}
-          aria-pressed={tab === "support"} onClick={() => setTab("support")}>Help & support</button>
-      </div>
-
+      {tab === "notifications" && isApprovedSupplier && (
+        <nav className="sn-tabs" aria-label="Notification inboxes">
+          {(["customer","supplier"] as const).map(role => (
+            <Link key={role} to={`/${role}/notifications`} aria-current={role === scope ? "page" : undefined}
+              className={`btn ${role === scope ? "btn-primary" : "btn-secondary"}`}>
+              {role === "customer" ? "Customer" : "Supplier"}
+            </Link>
+          ))}
+        </nav>
+      )}
       {tab === "notifications" ? (
         <section className="sn-panel" aria-label="Notifications" aria-busy={notificationLoading || notificationBusy}>
           <div className="sn-toolbar">
-            <h2>Notifications</h2>
+            <h2>Inbox · {unread} unread</h2>
             <div className="sn-actions">
               <button type="button" className="btn btn-secondary" disabled={notificationBusy}
                 aria-pressed={unreadOnly} onClick={() => { setUnreadOnly((value) => !value); setNotificationPage(1); }}>
@@ -408,14 +397,6 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
                 onClick={() => void notificationAction(() => markNotificationsRead(scope, { all: true }))}>Mark all read</button>
             </div>
           </div>
-          {user && supportsWebNotifications() && (
-            <div className="sn-actions">
-              <button type="button" className="btn btn-secondary" disabled={pushBusy} onClick={() => void toggleBrowserNotifications()}>
-                {webNotificationsEnabled(user.id) ? "Turn off browser notifications" : "Turn on browser notifications"}
-              </button>
-              {pushMessage && <span role="status">{pushMessage}</span>}
-            </div>
-          )}
           {notificationError && <div className="sn-error" role="alert">{notificationError}{" "}
             <button type="button" className="btn btn-secondary" disabled={notificationLoading || notificationBusy}
               onClick={() => setNotificationAttempt((value) => value + 1)}>Retry</button>

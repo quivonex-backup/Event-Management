@@ -383,7 +383,7 @@ export default function AboutPage() {
                   <li key={p}>{p}</li>
                 ))}
               </ul>
-              <Link to="/supplier/profile" className="ek-about-btn ek-about-btn-outline">
+              <Link to="/account/profile?apply=1" className="ek-about-btn ek-about-btn-outline">
                 List your business
               </Link>
             </article>

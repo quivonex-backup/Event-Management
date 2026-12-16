@@ -1,3 +1,4 @@
+import SupplierGuard from "./components/website/SupplierGuard";
 import { lazy, Suspense, useEffect } from "react";
 import {
   BrowserRouter,
@@ -9,6 +10,7 @@ import {
 } from "react-router-dom";
 
 import { AuthProvider } from "./context/AuthContext";
+import { ComparisonProvider } from "./context/ComparisonContext";
 import { PackageProvider } from "./context/PackageContext";
 import {
   applyDocumentTheme,
@@ -23,13 +25,13 @@ const AccountPage = lazy(() => import("./pages/website/AccountPage"));
 const CustomerPortalPage = lazy(() => import("./pages/website/CustomerPortalPage"));
 import HomePage from "./pages/website/HomePage";
 const LoginPage = lazy(() => import("./pages/website/LoginPage"));
-const PackageBuilderPage = lazy(() => import("./pages/website/PackageBuilderPage"));
 const RegisterPage = lazy(() => import("./pages/website/RegisterPage"));
 const ServiceDetailsPage = lazy(() => import("./pages/website/ServiceDetailsPage"));
 const ServicesPage = lazy(() => import("./pages/website/ServicesPage"));
 const SubscriptionPlansPage = lazy(() => import("./pages/website/SubscriptionPlansPage"));
 const SupplierPortalPage = lazy(() => import("./pages/website/SupplierPortalPage"));
 const VerifyEmailPage = lazy(() => import("./pages/website/VerifyEmailPage"));
+const ComparePage = lazy(() => import("./components/website/PackageComparison"));
 const WeddingIdeasPage = lazy(() => import("./pages/website/WeddingIdeasPage"));
 const InvitationPage = lazy(() => import("./pages/website/InvitationPage"));
 const LegalPage = lazy(() => import("./pages/website/LegalPage"));
@@ -91,16 +93,18 @@ export default function App() {
   return (
     <AuthProvider>
       <PackageProvider>
+        <ComparisonProvider>
         <BrowserRouter>
           <ScrollToTop />
           <Suspense fallback={<div className="container ek-page" role="status">Loading page...</div>}>
           <Routes>
             <Route element={<WebsiteLayout />}>
               <Route path="/" element={<HomePage />} />
+              <Route path="/compare" element={<ComparePage />} />
               <Route path="/services" element={<ServicesPage />} />
               <Route path="/venues" element={<ServicesPage venueOnly />} />
               <Route path="/services/:listingId" element={<ServiceDetailsPage />} />
-              <Route path="/package-builder" element={<PackageBuilderPage />} />
+              <Route path="/package-builder" element={<CustomerPortalPage section="packages" />} />
               <Route path="/subscription-plans" element={<SubscriptionPlansPage />} />
               <Route path="/privacy-policy" element={<LegalPage page="privacy" />} />
               <Route path="/terms-and-conditions" element={<LegalPage page="terms" />} />
@@ -129,18 +133,23 @@ export default function App() {
               element={<AccountPage initialTab="profile" />}
             />
             <Route
-              path="/account/change-password"
+              path="/account/settings"
               element={<AccountPage initialTab="password" />}
             />
 
             {/* Customer workspace */}
+            <Route path="/customer" element={<Navigate replace to="/customer/dashboard" />} />
+            <Route path="/supplier" element={<Navigate replace to="/supplier/dashboard" />} />
+            <Route path="/customer/saved" element={<CustomerPortalPage section="saved" />} />
+            <Route path="/customer/security" element={<Navigate replace to="/account/settings" />} />
+            <Route path="/account/change-password" element={<Navigate replace to="/account/settings" />} />
             <Route
               path="/customer/dashboard"
               element={<CustomerPortalPage section="dashboard" />}
             />
             <Route
               path="/customer/profile"
-              element={<AccountPage initialTab="profile" />}
+              element={<CustomerPortalPage section="profile" />}
             />
             <Route
               path="/customer/requests"
@@ -175,7 +184,7 @@ export default function App() {
               element={<CustomerPortalPage section="support" />}
             />
 
-            {/* Part B: Supplier Panel (keeps sticky WebsiteHeader & Footer visible) */}
+            <Route element={<SupplierGuard />}>
             <Route
               path="/supplier/dashboard"
               element={<SupplierPortalPage section="dashboard" />}
@@ -194,7 +203,7 @@ export default function App() {
             />
             <Route
               path="/supplier/listings/create"
-              element={<SupplierPortalPage section="create-listing" />}
+              element={<SupplierPortalPage key="new-listing" section="create-listing" />}
             />
             <Route
               path="/supplier/listings/:listingId"
@@ -249,11 +258,13 @@ export default function App() {
               element={<SupplierPortalPage section="support" />}
             />
 
+            </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>
           </Suspense>
       </BrowserRouter>
+        </ComparisonProvider>
       </PackageProvider>
     </AuthProvider>
   );

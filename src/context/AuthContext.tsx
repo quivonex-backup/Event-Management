@@ -1,3 +1,4 @@
+import { getSupplierProfile } from "../api/platform";
 import {
   createContext,
   useCallback,
@@ -31,6 +32,9 @@ export type SiteLocation = {
 };
 
 type AuthContextValue = {
+  isApprovedSupplier: boolean;
+  checkingSupplier: boolean;
+  supplierCheckFailed: boolean;
   user: AuthUser | null;
   loading: boolean;
   portalView: PortalView;
@@ -67,7 +71,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(
 
 function isSupplier(user: AuthUser | null): boolean {
   return Boolean(
-    user?.is_supplier ||
+    user?.supplier_status || user?.is_supplier ||
       user?.role?.toUpperCase() === "SUPPLIER",
   );
 }
@@ -212,6 +216,49 @@ export function AuthProvider({
   );
 
   const portalViewRef = useRef(portalView);
+
+  // Retire previously registered browser push tokens now that the site uses a badge.
+  useEffect(() => {
+    if (!loading && user) void disableWebNotifications(portalViewRef.current, user.id).catch(() => undefined);
+  }, [loading, user]);
+  const [access, setAccess] = useState<{ account: AuthUser; granted: boolean; failed?: boolean } | null>(null);
+  const candidate = isSupplier(user);
+  const checkingSupplier = candidate && access?.account !== user;
+  const isApprovedSupplier = candidate && access?.account === user && access.granted;
+  const supplierCheckFailed = candidate && access?.account === user && Boolean(access.failed);
+
+  useEffect(() => {
+    if (loading || !user || !candidate) return;
+    let active = true;
+    let busy = false;
+    let timer: number | undefined;
+    // The business record owns approval. Personal details are checked when applying.
+    async function check(account: AuthUser) {
+      if (!active || busy) return;
+      busy = true;
+      window.clearTimeout(timer);
+      try {
+        const business = await getSupplierProfile();
+        if (!active) return;
+        setAccess({ account, granted: business.approval_status === "APPROVED" });
+        if (business.approval_status === "PENDING") {
+          timer = window.setTimeout(() => void check(account), 20000);
+        }
+      } catch (error) {
+        if (active) setAccess({ account, granted: false, failed: !(error instanceof ApiError && [400, 403, 404].includes(error.status)) });
+      } finally {
+        busy = false;
+      }
+    }
+    const recheck = () => void check(user);
+    recheck();
+    window.addEventListener("focus", recheck);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", recheck);
+    };
+  }, [user, loading, candidate]);
 
   const [location, setLocationState] = useState<SiteLocation>(
     getStoredLocation,
@@ -428,7 +475,10 @@ export function AuthProvider({
       value={{
         user,
         loading,
-        portalView,
+        checkingSupplier,
+        supplierCheckFailed,
+        isApprovedSupplier,
+        portalView: isApprovedSupplier ? portalView : "customer",
         setPortalView,
         location,
         setLocation,

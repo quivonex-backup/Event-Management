@@ -1,6 +1,6 @@
 # Event Karya website integration
 
-The React website uses the Django API under `/api/v1`. The backend contract was checked against [EVENT at 8dfd4d8](https://github.com/thegauravdhaybar/EVENT/tree/8dfd4d8a890a76b74a39327540b23babff1ba189). The website and both portals share an account, while the selected workspace controls navigation and notification scope.
+The React website uses the Django API under `/api/v1`. The backend contract was checked against [EVENT at 8dfd4d8](https://github.com/thegauravdhaybar/EVENT/tree/8dfd4d8a890a76b74a39327540b23babff1ba189). The website and both portals share an account, with separate customer and supplier inboxes.
 
 ## Run
 
@@ -31,19 +31,15 @@ Paths below are relative to the API base. The React request client sends request
 - Event requests support drafts and preferred listings. Submission requires a future event date, venue pincode, and at least one service. Supplier contacts are displayed from the authorized connection payload after coordination. Customer confirmation is available after suppliers are contacted and at least one connection exists.
 - Supplier checkout uses the amount and identifiers from the Django Razorpay order. Renewal dates come from the subscription API. Customer checkout and supplier payouts are outside the backend flow.
 
-## Optional browser notifications
+## Notification behaviour
 
-In-app notifications use the existing inbox API. Browser push additionally requires HTTPS, working FCM credentials on Django, and these public Firebase web configuration values in the frontend build environment:
+The header polls unread counts every 30 seconds while the tab is visible. Approved suppliers see the combined customer and supplier total. The bell opens the current inbox unless only the other role has unread items. The website uses a count badge and retires known browser push registrations at sign-in. The customer and supplier inboxes link to each other. Billing opens separately at `/supplier/subscription`.
 
-```dotenv
-VITE_FIREBASE_API_KEY=
-VITE_FIREBASE_PROJECT_ID=
-VITE_FIREBASE_MESSAGING_SENDER_ID=
-VITE_FIREBASE_APP_ID=
-VITE_FIREBASE_VAPID_KEY=
-```
+## Supplier document checks
 
-Use the Firebase project configured by Django. The inbox displays the browser opt-in when the configuration is complete and the browser supports notifications. The Firebase service-account credentials belong on the server. [Firebase web messaging setup](https://firebase.google.com/docs/cloud-messaging/web/get-started)
+Both website upload forms use `src/lib/kycFile.ts` before calling the existing upload endpoint. Run `node --experimental-strip-types --test tests/kyc-file.test.mjs` with Node 22.18 or later to check file rejection and PDF parsing. Images also use browser decoding and a basic contrast check. Duplicate detection is local to the mounted upload form.
+
+The API returns a file record on upload. The existing supplier profile approval status still controls access. The Django service must independently validate every upload and verify identity and business ownership against a trusted source before approving an applicant. The website cannot enforce this for API or mobile clients. No external verification provider receives files from the website.
 
 ## Verification
 

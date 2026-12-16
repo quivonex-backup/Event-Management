@@ -1,4 +1,8 @@
+import { CompareToggle } from "../../components/website/ComparisonControls";
 import mandap from "../../assets/sky-mandap.jpg";
+import marathiWedding from "../../assets/sky-marathi-wedding.jpg";
+import birthday from "../../assets/sky-birthday.jpg";
+import gulal from "../../assets/sky-gulal.jpg";
 import palace from "../../assets/sky-palace.jpg";
 import wedding from "../../assets/sky-wedding.jpg";
 import mountains from "../../assets/sky-mountains.jpg";
@@ -17,6 +21,7 @@ import heroCateringImg from "../../assets/hero-catering.jpg";
 import heroDecorImg from "../../assets/hero-decor.jpg";
 import heroVenueImg from "../../assets/hero-venue.jpg";
 import heroImg from "../../assets/hero.jpg";
+import reception from "../../assets/sky-reception.jpg";
 import {
   fetchBrowseCategories,
   fetchCities,
@@ -86,7 +91,10 @@ function CategoryGlyph({
       </svg>
     );
   }
-  if (n.includes("dj") || n.includes("music") || n.includes("entertain")) {
+  if (n.includes("video")) {
+    return <svg {...common}><rect x="2" y="5" width="13" height="14" rx="2" /><path d="m15 10 7-4v12l-7-4Z" /></svg>;
+  }
+  if (n.includes("dj") || n.includes("band") || n.includes("music") || n.includes("entertain")) {
     return (
       <svg {...common}>
         <path d="M9 18V5l12-2v13" />
@@ -105,12 +113,16 @@ function CategoryGlyph({
   );
 }
 
-const FALLBACK_CATEGORY_PHOTOS = [
-  heroVenueImg,
-  heroCateringImg,
-  heroDecorImg,
-  heroImg,
-];
+const categoryPhotos: Record<string, string> = {
+  photography: wedding,
+  videography: mountains,
+  band: reception,
+  dj: heroImg,
+  decoration: heroDecorImg,
+  catering: heroCateringImg,
+  venue: heroVenueImg,
+  makeup: mandap,
+};
 
 const WORKFLOW_STEPS: Array<{
   num: string;
@@ -206,6 +218,10 @@ const HOME_FAQS = [
 ];
 
 const heroGalleryTiles = [
+  { src: heroImg, pos: "72% 45%" },
+  { src: marathiWedding, pos: "91% 35%" },
+  { src: birthday, pos: "95% 63%" },
+  { src: gulal, pos: "93% 5%" },
   { src: mandap, pos: "75% 55%" },
   { src: palace, pos: "55% 54%" },
   { src: wedding, pos: "78% 20%" },
@@ -713,7 +729,8 @@ export function HomePage() {
         }
         .ek-cat-card {
           display: grid;
-          border-radius: 16px;
+          grid-template-rows: auto 1fr;
+          border-radius: 1.25rem;
           overflow: hidden;
           background: var(--surface);
           border: 1px solid var(--border);
@@ -728,7 +745,7 @@ export function HomePage() {
         }
         .ek-cat-media {
           position: relative;
-          height: 6.25rem;
+          height: clamp(15rem, 21vw, 22rem);
           background: linear-gradient(145deg, var(--soft), var(--soft-gold));
           display: grid;
           place-items: center;
@@ -736,21 +753,23 @@ export function HomePage() {
           overflow: hidden;
         }
         .ek-cat-media img {
+          position: absolute;
+          inset: 0;
           width: 100%;
           height: 100%;
           object-fit: cover;
           transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
         }
         .ek-cat-card:hover .ek-cat-media img {
-          transform: scale(1.1);
+          transform: scale(1.045);
         }
         .ek-cat-badge {
           position: absolute;
-          bottom: 0.45rem;
-          right: 0.45rem;
-          width: 1.9rem;
-          height: 1.9rem;
-          border-radius: 9px;
+          top: 1rem;
+          left: 1rem;
+          width: 2.55rem;
+          height: 2.55rem;
+          border-radius: 50%;
           background: rgba(255, 255, 255, 0.92);
           color: var(--primary);
           display: grid;
@@ -764,12 +783,13 @@ export function HomePage() {
           color: #fff;
         }
         .ek-cat-meta {
-          padding: 0.7rem 0.8rem;
+          padding: 1.25rem;
+          min-height: 5.8rem;
           display: grid;
-          gap: 0.12rem;
+          gap: .3rem .65rem;
         }
-        .ek-cat-meta strong { font-size: 0.88rem; line-height: 1.3; }
-        .ek-cat-meta span { font-size: 0.76rem; color: var(--muted); }
+        .ek-cat-meta strong { font-size: 1.1rem; line-height: 1.3; }
+        .ek-cat-meta span { font-size: .9rem; color: var(--muted); }
 
         .ek-city-bar {
           display: flex;
@@ -848,17 +868,38 @@ export function HomePage() {
         .ek-occasion-panel p { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.9rem; max-width: 58ch; }
 
         /* 5. FEATURED SERVICES GRID */
+        .ek-featured .ek-sec-head h2 em { color: var(--primary); }
+        .ek-featured .ek-sec-head h2::before {
+          content: "";
+          display: block;
+          width: 3.5rem;
+          height: 3px;
+          margin-bottom: 1rem;
+          background: #ba8a47;
+        }
         .ek-featured-controls {
           display: flex;
           flex-wrap: wrap;
           gap: 0.5rem;
+          max-width: 100%;
+          background: var(--surface);
+          padding: .45rem;
+          border-radius: 1.1rem;
+          border: 1px solid var(--border);
+          box-shadow: var(--shadow);
         }
         .ek-featured-controls select {
           width: auto;
-          min-width: 8.75rem;
-          min-height: 2.35rem;
-          font-size: 0.84rem;
+          min-width: 0;
+          min-height: 3rem;
+          font-size: .9rem;
+          font-weight: 600;
+          background-color: var(--page);
+          border: 1px solid transparent;
+          border-radius: .75rem;
+          cursor: pointer;
         }
+        .ek-featured-controls select:is(:hover,:focus-visible) { border-color: var(--primary); }
         .ek-vendor-grid {
           display: grid;
           grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -881,14 +922,28 @@ export function HomePage() {
         }
         .ek-vendor-media {
           position: relative;
-          height: 12.5rem;
-          background: var(--soft);
+          aspect-ratio: 1.45;
+          background: linear-gradient(135deg,var(--soft),var(--soft-gold));
           display: grid;
           place-items: center;
           color: var(--primary);
           overflow: hidden;
         }
+        .ek-vendor-cover {
+          position: absolute;
+          inset: 0;
+          display: grid;
+          place-items: center;
+        }
+        .ek-vendor-cover::after {
+          content: "";
+          position: absolute;
+          inset: 0;
+          background: linear-gradient(transparent 48%, #08192c99);
+        }
         .ek-vendor-media img {
+          position: absolute;
+          inset: 0;
           width: 100%;
           height: 100%;
           object-fit: cover;
@@ -897,22 +952,24 @@ export function HomePage() {
         .ek-vendor-card:hover .ek-vendor-media img {
           transform: scale(1.06);
         }
-        .ek-verified {
+        .ek-vendor-category {
           position: absolute;
-          top: 0.65rem;
-          left: 0.65rem;
-          padding: 0.22rem 0.6rem;
-          border-radius: 999px;
-          background: rgba(15, 38, 35, 0.8);
-          backdrop-filter: blur(4px);
+          bottom: 1rem;
+          left: 1.3rem;
           color: #fff;
-          font-size: 0.72rem;
+          display: flex;
+          align-items: center;
+          gap: .55rem;
+          font-size: .78rem;
+          text-transform: uppercase;
+          letter-spacing: .12em;
           font-weight: 700;
+          pointer-events: none;
         }
         .ek-heart {
           position: absolute;
-          top: 0.6rem;
-          right: 0.6rem;
+          top: 1rem;
+          right: 1rem;
           width: 2.15rem;
           height: 2.15rem;
           border-radius: 999px;
@@ -943,7 +1000,9 @@ export function HomePage() {
           align-items: start;
           gap: 0.5rem;
         }
-        .ek-vendor-title { margin: 0; font-size: 1rem; line-height: 1.3; }
+        .ek-vendor-title { margin: 0; font-size: 1.32rem; line-height: 1.3; letter-spacing: -.025em; overflow-wrap: anywhere; }
+        .ek-vendor-location { display: flex; align-items: center; gap: .4rem; margin-top: .45rem; color: var(--muted); font-size: .9rem; }
+        .ek-vendor-location span { color: #14684e; font-weight: 600; }
         .ek-rating-pill {
           flex-shrink: 0;
           padding: 0.2rem 0.55rem;
@@ -955,7 +1014,8 @@ export function HomePage() {
         }
         .ek-vendor-sub {
           margin: 0;
-          font-size: 0.86rem;
+          font-size: 1rem;
+          overflow-wrap: anywhere;
           color: var(--muted);
           display: -webkit-box;
           -webkit-line-clamp: 2;
@@ -963,14 +1023,24 @@ export function HomePage() {
           overflow: hidden;
         }
         .ek-vendor-foot {
+          display: grid;
+          gap: 1rem;
+          padding-top: 1rem;
+          border-top: 1px solid var(--border);
+        }
+        .ek-vendor-rate {
           display: flex;
           justify-content: space-between;
           align-items: center;
           flex-wrap: wrap;
           gap: 0.5rem;
-          padding-top: 0.6rem;
-          border-top: 1px solid var(--border);
         }
+        .ek-vendor-rate strong { color: var(--plum-dark); font-size: 1.45rem; letter-spacing: -.03em; }
+        .ek-vendor-rate .ek-caption { font-size: .9rem; }
+        .ek-vendor-rate button[aria-pressed=false] { background: transparent; border-color: transparent; color: var(--primary); }
+        .ek-vendor-rate button:hover { text-decoration: underline; }
+        .ek-vendor-actions { display: grid; grid-template-columns: 1fr 1.25fr; gap: .65rem; }
+        .ek-vendor-actions .btn { min-height: 3.15rem; border-radius: .8rem; font-size: .92rem; padding-inline: .4rem; white-space: normal; }
 
         /* 6. INTERACTIVE WORKFLOW TIMELINE */
         .ek-flow-wrap {
@@ -1150,10 +1220,8 @@ export function HomePage() {
         }
         .ek-home .ek-sec-head p { max-width: 58ch; line-height: 1.65; }
         .ek-home .ek-cat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.2rem; }
-        .ek-home .ek-cat-media { height: clamp(10rem, 16vw, 16rem); }
-        .ek-home .ek-cat-meta { padding: 1.15rem 1.1rem; gap: .35rem; }
         .ek-home .ek-vendor-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.35rem; }
-        .ek-home .ek-vendor-body { padding: 1.1rem; gap: .8rem; }
+        .ek-home .ek-vendor-body { padding: clamp(1rem,1.6vw,1.55rem); gap: 1.15rem; }
         .ek-home .ek-pillar { padding: 1.15rem; background: var(--home-cream); }
         .ek-home .ek-occasion-box { background: var(--home-tint); }
         .ek-home .ek-occasion-box, .ek-home .ek-flow-wrap { padding: clamp(1rem, 3vw, 2.75rem); gap: 1.5rem; }
@@ -1161,15 +1229,7 @@ export function HomePage() {
         .ek-home :is(a, button, select, input):focus-visible { outline: 2px solid var(--plum-dark); outline-offset: 3px; }
 
         /* Category photos follow the curved top of each card. */
-        .ek-home .ek-cat-card {
-          --category-corner: clamp(1.75rem, 5vw, 4.5rem);
-          grid-template-rows: auto 1fr;
-          border-radius: var(--category-corner) var(--category-corner) 1rem 1rem;
-          background: var(--home-cream);
-        }
-        .ek-home .ek-cat-card:nth-child(even) {
-          background: var(--home-tint);
-        }
+        .ek-cat-card:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
         .ek-home .ek-cat-meta {
           grid-template-columns: minmax(0, 1fr) auto;
           align-content: center;
@@ -1181,10 +1241,11 @@ export function HomePage() {
           place-items: center;
           grid-column: 2;
           grid-row: 1 / 3;
-          width: 1.65rem;
-          height: 1.65rem;
+          width: 2.35rem;
+          height: 2.35rem;
+          font-size: 1.25rem;
           border-radius: 50%;
-          background: var(--surface);
+          background: var(--soft);
           color: var(--plum-dark);
           transition: background 200ms ease, color 200ms ease, transform 200ms ease;
         }
@@ -1195,12 +1256,7 @@ export function HomePage() {
         }
         .ek-cat-card:focus-visible .ek-cat-media img { transform: scale(1.06); }
 
-        /* Featured cards use inset photos and a scalloped corner. */
-        .ek-home .ek-vendor-card {
-          padding: .55rem;
-          border-radius: 1.65rem 1.65rem .9rem 1.65rem;
-        }
-        .ek-home .ek-vendor-media { border-radius: 1.1rem 1.1rem 2.75rem .55rem; }
+        .ek-home .ek-vendor-card { border-radius: 1.35rem; }
         .ek-vendor-card:focus-within {
           border-color: var(--primary);
           box-shadow: var(--shadow-hover);
@@ -1249,11 +1305,17 @@ export function HomePage() {
 
         @media (max-width: 40rem) {
           .ek-home .ek-cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-          .ek-home .ek-cat-meta { padding: .75rem; }
+          .ek-home .ek-cat-media { height: clamp(12rem, 50vw, 19rem); }
+          .ek-home .ek-cat-meta { padding: .85rem; min-height: 5rem; gap: .25rem; }
+          .ek-cat-meta strong { font-size: .95rem; }
+          .ek-cat-meta .ek-cat-arrow { width: 1.75rem; height: 1.75rem; font-size: 1rem; }
+          .ek-cat-badge { top: .65rem; left: .65rem; width: 2.15rem; height: 2.15rem; }
           .ek-home .ek-vendor-grid, .ek-home .ek-steps-grid, .ek-home .ek-pillars-grid { grid-template-columns: minmax(0, 1fr); }
         }
 
         @media (max-width: 25rem) {
+          .ek-cat-meta .ek-cat-arrow { grid-row: 2; }
+          .ek-cat-meta strong { grid-column: 1 / -1; }
           .ek-search-card { grid-template-columns: minmax(0, 1fr); }
         }
 
@@ -1397,10 +1459,9 @@ export function HomePage() {
           </div>
         ) : (
           <div className="ek-cat-grid">
-            {categories.slice(0, 8).map((cat, idx) => {
+            {categories.slice(0, 8).map((cat) => {
               const photo =
-                categoryPhotoMap.get(cat.id) ??
-                FALLBACK_CATEGORY_PHOTOS[idx % FALLBACK_CATEGORY_PHOTOS.length];
+                categoryPhotos[cat.name.trim().toLowerCase()] ?? categoryPhotoMap.get(cat.id) ?? palace;
               const count = cat.listing_count ?? 0;
               return (
                 <Link
@@ -1411,7 +1472,7 @@ export function HomePage() {
                   <div className="ek-cat-media">
                     <img src={photo} alt="" loading="lazy" />
                     <span className="ek-cat-badge" aria-hidden="true">
-                      <CategoryGlyph name={cat.icon || cat.name} size={15} />
+                      <CategoryGlyph name={cat.icon || cat.name} size={19} />
                     </span>
                   </div>
                   <div className="ek-cat-meta">
@@ -1494,11 +1555,11 @@ export function HomePage() {
       </section>
 
       {/* 4. FEATURED SERVICES */}
-      <section className="container" data-reveal>
+      <section className="container ek-featured" data-reveal aria-labelledby="featured-services">
         <div className="ek-sec-head">
           <div>
-            <h2>Featured Services in {placeHeading}</h2>
-            <p>Compare verified listings, save favorites, or add directly to your package.</p>
+            <h2 id="featured-services">Featured Services in <em>{placeHeading}</em></h2>
+            <p>Compare prices, save favourites and build your event package.</p>
           </div>
 
           <div className="ek-featured-controls">
@@ -1575,12 +1636,14 @@ export function HomePage() {
               return (
                 <article key={item.id} className="ek-vendor-card">
                   <div className="ek-vendor-media">
-                    {item.cover?.file_url ? (
-                      <img src={item.cover.file_url} alt={item.title} loading="lazy" />
-                    ) : (
-                      <CategoryGlyph name={item.category.name} size={36} />
-                    )}
-                    <span className="ek-verified">✓ Verified</span>
+                    <Link className="ek-vendor-cover" to={`/services/${item.id}`} aria-label={`View ${item.title} by ${item.business_name}`}>
+                      {item.cover?.file_url && item.cover.media_type !== "VIDEO" ? (
+                        <img src={item.cover.file_url} alt="" loading="lazy" />
+                      ) : (
+                        <CategoryGlyph name={item.category.name} size={56} />
+                      )}
+                    </Link>
+                    <span className="ek-vendor-category"><CategoryGlyph name={item.category.name} size={19} />{item.category.name}</span>
                     <button
                       type="button"
                       className="ek-heart"
@@ -1588,7 +1651,9 @@ export function HomePage() {
                       aria-pressed={saved}
                       onClick={() => handleToggleSave(item.id, item.business_name)}
                     >
-                      {saved ? "♥" : "♡"}
+                      <svg width="21" height="21" viewBox="0 0 24 24" fill={saved ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <path d="M12 21 3.5 12.5C-2 6.8 6.1-.5 12 6c5.9-6.5 14 0.8 8.5 6.5Z" />
+                      </svg>
                     </button>
                   </div>
 
@@ -1597,9 +1662,12 @@ export function HomePage() {
                       <div className="ek-vendor-top">
                         <div>
                           <h3 className="ek-vendor-title">{item.business_name}</h3>
-                          <span className="ek-caption text-muted">
-                            {item.category.name} · {item.supplier_city || "India"}
-                          </span>
+                          <div className="ek-vendor-location">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                              <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/>
+                            </svg>
+                            {item.supplier_city || "India"} · <span>✓ Verified</span>
+                          </div>
                         </div>
                         {item.rating_average != null && (
                           <span className="ek-rating-pill">
@@ -1607,30 +1675,29 @@ export function HomePage() {
                           </span>
                         )}
                       </div>
-                      <p className="ek-vendor-sub" style={{ marginTop: "0.35rem" }}>
+                      <p className="ek-vendor-sub" style={{ marginTop: ".8rem" }}>
                         {item.title}
                       </p>
                     </div>
 
                     <div className="ek-vendor-foot">
-                      <div>
-                        <strong style={{ color: "var(--primary)", fontSize: "0.96rem" }}>
-                          {formatINR(item.price)}
-                        </strong>{" "}
-                        <span className="ek-caption text-muted">
-                          {formatPriceUnit(item.price_unit)}
-                        </span>
+                      <div className="ek-vendor-rate">
+                        <div>
+                          <strong>{formatINR(item.price)}</strong>{" "}
+                          <span className="ek-caption text-muted">{formatPriceUnit(item.price_unit)}</span>
+                        </div>
+                        <CompareToggle listing={item} />
                       </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <div className="ek-vendor-actions">
                         <Link className="btn btn-secondary btn-sm" to={`/services/${item.id}`}>
-                          Details
+                          View details
                         </Link>
                         <button
                           type="button"
                           className={`btn btn-sm ${inPackage ? "btn-accent" : "btn-primary"}`}
                           onClick={() => handleQuickAddToPackage(item)}
                         >
-                          {inPackage ? "Added ✓" : "+ Package"}
+                          {inPackage ? "Added ✓" : "+ Add to package"}
                         </button>
                       </div>
                     </div>
@@ -1824,7 +1891,7 @@ export function HomePage() {
           <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap", position: "relative", zIndex: 1 }}>
             <Link
               className="btn btn-accent"
-              to={user ? "/supplier/profile" : "/register?redirect=%2Fsupplier%2Fprofile"}
+              to={user ? "/account/profile?apply=1" : "/register"}
             >
               {user ? "Open Supplier Hub →" : "Register Your Business →"}
             </Link>

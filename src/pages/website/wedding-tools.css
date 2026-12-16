@@ -12,3 +12,10 @@
 .invitation-layout form { display: grid; gap: 1rem; padding: 1.5rem; min-width: 0; }
 .invitation-layout input, .invitation-layout select { min-width: 0; width: 100%; }
 .invitation-layout svg { width: 100%; max-width: 31rem; height: auto; justify-self: center; box-shadow: var(--shadow); }
+.invite-designs { min-width: 0; border: 0; padding: 0; margin: 0; }
+.invite-designs legend { font-weight: 600; padding: 0 0 .5rem; }
+.invite-designs > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.75rem, 1fr)); gap: .5rem; }
+.invite-designs button { display: grid; gap: .35rem; background: white; color: #24374a; border: 2px solid #dce3e9; border-radius: .65rem; padding: .35rem; font: inherit; font-size: .82rem; cursor: pointer; }
+.invite-designs button:hover, .invite-designs button[aria-pressed=true] { border-color: var(--primary); }
+.invite-designs button[aria-pressed=true] { background: var(--soft); font-weight: 700; }
+.invite-designs svg { display: block; box-shadow: none; max-width: 6rem; }

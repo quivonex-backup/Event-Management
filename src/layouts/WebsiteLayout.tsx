@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
 import FirstVisitTerms from "../components/website/FirstVisitTerms";
-import PackageComparison from "../components/website/PackageComparison";
 import WebsiteHeader from "../components/website/WebsiteHeader";
 import WebsiteFooter from "../components/website/WebsiteFooter";
 import WelcomeGuideModal from "../components/website/WelcomeGuideModal";
@@ -12,7 +11,7 @@ import { formatINR } from "../api/platform";
 import { useAuth } from "../context/AuthContext";
 import { usePackage } from "../context/PackageContext";
 
-type IconName = "home" | "search" | "package" | "requests" | "profile";
+type IconName = "home" | "search" | "dashboard" | "profile";
 
 function NavigationIcon({ name }: { name: IconName }) {
   return (
@@ -42,19 +41,8 @@ function NavigationIcon({ name }: { name: IconName }) {
         </>
       )}
 
-      {name === "package" && (
-        <>
-          <path d="m12 3 9 5-9 5-9-5z" />
-          <path d="M3 8v9l9 5 9-5V8" />
-          <path d="M12 13v9M7.5 5.5l9 5" />
-        </>
-      )}
-
-      {name === "requests" && (
-        <>
-          <rect x="5" y="4" width="14" height="17" rx="2" />
-          <path d="M9 4V2h6v2M9 10h6M9 14h6M9 18h4" />
-        </>
+      {name === "dashboard" && (
+        <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
       )}
 
       {name === "profile" && (
@@ -69,7 +57,7 @@ function NavigationIcon({ name }: { name: IconName }) {
 
 export function WebsiteLayout() {
   const { pathname } = useLocation();
-  const { user, portalView } = useAuth();
+  const { user, portalView, isApprovedSupplier } = useAuth();
 
   const {
     items,
@@ -81,19 +69,7 @@ export function WebsiteLayout() {
 
   const [drawerHidden, setDrawerHidden] = useState(false);
 
-  const supplierView = Boolean(
-    (user?.is_supplier ||
-      user?.role?.toUpperCase() === "SUPPLIER") &&
-      portalView === "supplier",
-  );
-
-  const requestsPath = supplierView
-    ? "/supplier/leads"
-    : "/customer/requests";
-
-  const requestsLink = user
-    ? requestsPath
-    : `/login?redirect=${encodeURIComponent(requestsPath)}`;
+  const supplierView = isApprovedSupplier && portalView === "supplier";
 
   const authPage = [
     "/login",
@@ -126,19 +102,12 @@ export function WebsiteLayout() {
       icon: "search" as IconName,
     },
     {
-      to: "/package-builder",
-      label: "My plan",
-      icon: "package" as IconName,
-      count: items.length,
+      to: user ? (supplierView ? "/supplier/dashboard" : "/customer/dashboard") : "/subscription-plans",
+      label: user ? "Dashboard" : "Plans",
+      icon: "dashboard" as IconName,
     },
     {
-      to: requestsLink,
-      label: supplierView ? "Leads" : "Requests",
-      icon: "requests" as IconName,
-      requiresLogin: !user,
-    },
-    {
-      to: user ? "/account/profile" : "/login",
+      to: user ? (supplierView ? "/supplier/profile" : "/customer/profile") : "/login",
       label: user ? "Account" : "Sign in",
       icon: "profile" as IconName,
     },
@@ -343,7 +312,7 @@ export function WebsiteLayout() {
             bottom: 0;
             z-index: 90;
             display: grid;
-            grid-template-columns: repeat(5, minmax(0, 1fr));
+            grid-template-columns: repeat(4, minmax(0, 1fr));
             align-items: stretch;
             gap: 3px;
             padding:
@@ -386,21 +355,6 @@ export function WebsiteLayout() {
             place-items: center;
           }
 
-          .ek-site-bottom-count {
-            position: absolute;
-            top: -7px;
-            left: 13px;
-            display: grid;
-            place-items: center;
-            min-width: 16px;
-            min-height: 16px;
-            padding: 1px 4px;
-            border-radius: 99px;
-            background: var(--primary);
-            color: var(--on-primary, #fff);
-            font-size: 9px;
-            font-weight: 700;
-          }
 
 
 
@@ -461,7 +415,6 @@ export function WebsiteLayout() {
 
       <div id="main-content" className="ek-site-content" tabIndex={-1}>
         <Outlet />
-        <PackageComparison />
       </div>
 
       <WebsiteFooter />
@@ -479,23 +432,14 @@ export function WebsiteLayout() {
             end={item.end}
             className={({ isActive }) =>
               `ek-site-bottom-link${
-                isActive && !item.requiresLogin ? " active" : ""
+                isActive ? " active" : ""
               }`
             }
-            aria-label={
-              item.count
-                ? `${item.label}, ${item.count} services selected`
-                : item.label
-            }
+            aria-label={item.label}
           >
             <span className="ek-site-bottom-icon">
               <NavigationIcon name={item.icon} />
 
-              {Boolean(item.count) && (
-                <span className="ek-site-bottom-count" aria-hidden="true">
-                  {(item.count ?? 0) > 99 ? "99+" : item.count}
-                </span>
-              )}
             </span>
 
             <span>{item.label}</span>

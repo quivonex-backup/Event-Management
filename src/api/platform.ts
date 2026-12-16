@@ -203,20 +203,22 @@ export function lookupPincode(pincode: string): Promise<{
   });
 }
 
+const categoryRequests = new Map<string, Promise<CategoryItem[]>>();
+
 export function fetchBrowseCategories(location?: {
   state_id?: number;
   city_id?: number;
 }): Promise<CategoryItem[]> {
-  if (location?.state_id || location?.city_id) {
-    return apiRequest<CategoryItem[]>("browse/categories/", {
-      method: "POST",
-      body: {
-        ...(location.state_id ? { state_id: location.state_id } : {}),
-        ...(location.city_id ? { city_id: location.city_id } : {}),
-      },
-    });
-  }
-  return apiRequest<CategoryItem[]>("browse/categories/");
+  const key = JSON.stringify([location?.state_id, location?.city_id]);
+  const pending = categoryRequests.get(key);
+  if (pending) return pending;
+  const request = apiRequest<CategoryItem[]>("browse/categories/",
+    location?.state_id || location?.city_id
+      ? { method: "POST", body: { state_id: location.state_id, city_id: location.city_id } }
+      : undefined
+  ).finally(() => categoryRequests.delete(key));
+  categoryRequests.set(key, request);
+  return request;
 }
 
 export function searchBrowseListings(payload: {
@@ -261,7 +263,7 @@ export function searchBrowseReviews(payload: {
 }
 
 export function fetchSubscriptionPlans(): Promise<SubscriptionPlan[]> {
-  return apiRequest<SubscriptionPlan[]>("subscriptions/plans/");
+  return apiRequest<SubscriptionPlan[]>("pub/subscription/plans/");
 }
 
 // ---------------- Customer APIs (#C) ----------------
@@ -1014,7 +1016,13 @@ export function searchSupplierListings(payload?: {
   });
 }
 
-export function createSupplierListing(payload: {
+async function requireListingAccess() {
+  const [profile, subscription] = await Promise.all([getSupplierProfile(), getSupplierSubscription()]);
+  if (profile.approval_status !== "APPROVED") throw new Error("Your business needs admin approval first.");
+  if (subscription.has_active_plan !== true) throw new Error("Activate a subscription before posting a listing.");
+}
+
+export async function createSupplierListing(payload: {
   category_id: number;
   title: string;
   price: string;
@@ -1023,6 +1031,7 @@ export function createSupplierListing(payload: {
   event_type_ids?: number[];
   city_ids?: number[];
 }): Promise<SupplierListingDetail> {
+  await requireListingAccess();
   return apiRequest("supplier/listings/create/", {
     method: "POST",
     session: "user",
@@ -1040,7 +1049,7 @@ export function getSupplierListingDetail(
   });
 }
 
-export function updateSupplierListing(payload: {
+export async function updateSupplierListing(payload: {
   id: number;
   category_id?: number;
   title?: string;
@@ -1050,6 +1059,7 @@ export function updateSupplierListing(payload: {
   event_type_ids?: number[];
   city_ids?: number[];
 }): Promise<SupplierListingDetail> {
+  await requireListingAccess();
   return apiRequest("supplier/listings/update/", {
     method: "POST",
     session: "user",
@@ -1065,9 +1075,10 @@ export function deleteSupplierListing(id: number): Promise<{ message: string }> 
   });
 }
 
-export function submitSupplierListing(
+export async function submitSupplierListing(
   id: number,
 ): Promise<SupplierListingDetail> {
+  await requireListingAccess();
   return apiRequest("supplier/listings/submit/", {
     method: "POST",
     session: "user",
@@ -1085,9 +1096,10 @@ export function pauseSupplierListing(
   });
 }
 
-export function resumeSupplierListing(
+export async function resumeSupplierListing(
   id: number,
 ): Promise<SupplierListingDetail> {
+  await requireListingAccess();
   return apiRequest("supplier/listings/resume/", {
     method: "POST",
     session: "user",
@@ -1095,11 +1107,12 @@ export function resumeSupplierListing(
   });
 }
 
-export function uploadListingMedia(payload: {
+export async function uploadListingMedia(payload: {
   listing_id: number;
   file: File;
   caption?: string;
 }): Promise<MediaItem> {
+  await requireListingAccess();
   const form = new FormData();
   form.append("listing_id", String(payload.listing_id));
   form.append("file", payload.file);
@@ -1111,7 +1124,8 @@ export function uploadListingMedia(payload: {
   });
 }
 
-export function setListingCoverMedia(id: number): Promise<MediaItem> {
+export async function setListingCoverMedia(id: number): Promise<MediaItem> {
+  await requireListingAccess();
   return apiRequest("supplier/listings/media/set-cover/", {
     method: "POST",
     session: "user",
@@ -1119,10 +1133,11 @@ export function setListingCoverMedia(id: number): Promise<MediaItem> {
   });
 }
 
-export function reorderListingMedia(
+export async function reorderListingMedia(
   listing_id: number,
   media_ids: number[],
 ): Promise<MediaItem[]> {
+  await requireListingAccess();
   return apiRequest<MediaItem[]>("supplier/listings/media/reorder/", {
     method: "POST",
     session: "user",

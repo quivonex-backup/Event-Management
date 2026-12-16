@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { CustomerOverview } from "../../components/website/DashboardOverview";
+import AccountPage from "./AccountPage";
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 
 import {
@@ -30,7 +32,11 @@ import SupportNotificationsPanel from "../../components/website/SupportNotificat
 import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
 
+const PackageBuilderPage = lazy(() => import("./PackageBuilderPage"));
+
 type Section =
+  | "packages"
+  | "profile" | "saved"
   | "dashboard"
   | "requests"
   | "create"
@@ -63,11 +69,13 @@ function timelineStepFromStatus(status: string): number {
 }
 
 export function CustomerPortalPage({ section }: { section: Section }) {
-  const { user, loading: accountLoading, setPortalView, location: siteLocation } = useAuth();
+  const { user, loading: accountLoading, location: siteLocation } = useAuth();
   const location = useLocation();
-  const { showToast } = usePackage();
+  const { showToast, items } = usePackage();
   const { requestId } = useParams();
 
+  const [totalRequests, setTotalRequests] = useState(0);
+  const [reviewError, setReviewError] = useState(false);
   const [requests, setRequests] = useState<CustomerRequestSummary[]>([]);
   const [statusTab, setStatusTab] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
@@ -76,6 +84,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
   const [apiError, setApiError] = useState("");
 
   const [detail, setDetail] = useState<CustomerRequestDetail | null>(null);
+  const [timelineUnavailable, setTimelineUnavailable] = useState(false);
   const [timeline, setTimeline] = useState<RequestTimelineEvent[]>([]);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [cancelTargetId, setCancelTargetId] = useState<number | null>(null);
@@ -111,6 +120,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
     if (version !== listVersion.current) return;
     if (reqRes.status === "fulfilled") {
       setRequests(reqRes.value.results ?? []);
+      setTotalRequests(reqRes.value.count ?? reqRes.value.results?.length ?? 0);
     } else {
       setRequests([]);
       setApiError(
@@ -119,6 +129,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
           : "Could not load your event requests.",
       );
     }
+    setReviewError(revRes.status === "rejected");
     if (revRes.status === "fulfilled") {
       setToReview(revRes.value.to_review ?? []);
       setReviews(revRes.value.results ?? []);
@@ -139,10 +150,11 @@ export function CustomerPortalPage({ section }: { section: Section }) {
     try {
       const [detRes, tlRes] = await Promise.all([
         getCustomerRequestDetail(id),
-        getCustomerRequestTimeline(id),
+        getCustomerRequestTimeline(id).catch(() => null),
       ]);
       if (version !== detailVersion.current) return;
       setDetail(detRes);
+      setTimelineUnavailable(tlRes === null);
       setTimeline(tlRes ?? []);
     } catch (err) {
       if (version !== detailVersion.current) return;
@@ -175,6 +187,10 @@ export function CustomerPortalPage({ section }: { section: Section }) {
   }
 
   if (accountLoading) return <div className="container ek-page" role="status">Loading your workspace...</div>;
+
+  if (section === "packages" && (!user || location.state?.standaloneBuilder)) {
+    return <PackageBuilderPage key={new URLSearchParams(location.search).get("draftId") ?? "new"} />;
+  }
 
   if (!user) {
     return (
@@ -235,40 +251,55 @@ export function CustomerPortalPage({ section }: { section: Section }) {
     }
   }
 
-  const heading = section === "detail"
+  const accountSection = section === "profile" || section === "saved" ? section : null;
+  const heading = section === "profile" ? { title: "My profile", description: "Update your contact details and event location." }
+    : section === "saved" ? { title: "Saved services", description: "Revisit your shortlist and compare suppliers." }
+    : section === "detail"
     ? { title: requestId ? `Request #${requestId}` : "Request details", description: "Review your event details, supplier connections, and request timeline." }
     : section === "reviews"
       ? { title: "Reviews", description: "Review completed services and see replies from suppliers." }
       : section === "support"
-        ? { title: location.pathname.endsWith("/support") ? "Help & support" : "Notifications", description: "Catch up on event updates or ask the Event Karya team for help." }
+        ? location.pathname.endsWith("/support")
+          ? { title: "Help & support", description: "Ask a question or follow up on a ticket." }
+          : { title: "Notifications", description: "Open an update to see the related event request, review or support ticket." }
         : section === "requests"
           ? { title: "Event requests", description: "Find your drafts, track open requests, and review completed events." }
-          : { title: "Your event workspace", description: "Plan an event, check a request, or pick up where you left off." };
+          : { title: user.first_name ? "Welcome, " + user.first_name : "Your event dashboard", description: "Plan an event, check a request, or pick up where you left off." };
 
-  const requestRows = section === "dashboard" ? requests.slice(0, 5) : filteredRequests;
+  const requestRows = filteredRequests;
 
   return (
     <PortalWorkspace
-      workspace="Customer workspace"
-      title={heading.title}
+      mode="customer"
+      title={section === "packages" ? "" : heading.title}
       description={heading.description}
       links={[
-        { label: "Overview", to: "/customer/dashboard", icon: "overview", active: section === "dashboard" },
+        { label: "Dashboard", to: "/customer/dashboard", icon: "overview", active: section === "dashboard" },
+        { label: "Packages", to: "/package-builder", icon: "plan", active: section === "packages", count: items.length },
         { label: "Event requests", to: "/customer/requests", icon: "requests", active: section === "requests" || section === "detail" },
         { label: "Reviews", to: "/customer/reviews", icon: "reviews", active: section === "reviews", count: toReview.length },
         { label: "Notifications", to: "/customer/notifications", icon: "alerts", active: section === "support" && !location.pathname.endsWith("/support") },
         { label: "Help & support", to: "/customer/support", icon: "leads", active: location.pathname.endsWith("/support") },
-        { label: "Profile & security", to: "/account/profile", icon: "account" },
+        { label: "My profile", to: "/customer/profile", icon: "account", active: section === "profile" },
+        { label: "Saved services", to: "/customer/saved", icon: "listings", active: section === "saved" },
       ]}
-      action={section === "detail"
+      action={section === "profile" ? null
+        : section === "saved" ? <Link className="btn btn-primary" to="/services">Browse services</Link>
+        : section === "detail"
         ? <Link className="btn btn-secondary" to="/customer/requests">Back to requests</Link>
         : <Link className="btn btn-primary" to="/package-builder">New event request</Link>}
-      switchAction={user.is_supplier && (
-        <Link className="btn btn-secondary" to="/supplier/dashboard" onClick={() => setPortalView("supplier")}>
-          Switch to supplier
-        </Link>
-      )}
     >
+      {section === "packages" && (
+        <Suspense fallback={<p role="status">Loading packages...</p>}>
+          <PackageBuilderPage key={new URLSearchParams(location.search).get("draftId") ?? "new"} />
+        </Suspense>
+      )}
+      {accountSection && <AccountPage panelTab={accountSection} />}
+      {section === "dashboard" && (
+        <CustomerOverview requests={requests} total={totalRequests} reviews={reviewError ? null : toReview.length}
+          loading={loading} error={apiError} retry={() => void loadPortalLists()} />
+      )}
+
       {/* NOTIFICATIONS & SUPPORT */}
       {section === "support" && <SupportNotificationsPanel scope="customer" />}
 
@@ -370,12 +401,11 @@ export function CustomerPortalPage({ section }: { section: Section }) {
       )}
 
       {/* REQUESTS LIST & DETAIL */}
-      {(section === "dashboard" || section === "requests" || section === "detail" || section === "create") && (
+      {(section === "requests" || section === "detail" || section === "create") && (
         <div style={{ display: "grid", gap: "1.4rem" }}>
           {section !== "detail" && <section className="card" style={{ display: "grid", gap: "1rem" }}>
             <div className="ek-portal-item-actions" style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <h2 className="ek-portal-section-heading">{section === "dashboard" ? "Recent requests" : "Find a request"}</h2>
-              {section === "dashboard" && <Link to="/customer/requests">View all requests</Link>}
+              <h2 className="ek-portal-section-heading">{"Find a request"}</h2>
             </div>
             {section === "requests" && (
               <div className="ek-portal-toolbar">
@@ -434,7 +464,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                   >
                     <div style={{ display: "grid", gap: "0.25rem" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                        <strong>{req.event_type.name} ? #{req.id}</strong>
+                        <strong>{req.event_type.name} · #{req.id}</strong>
                         <StatusBadge status={req.status} />
                       </div>
                       <span className="text-muted ek-small">
@@ -672,7 +702,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
 
                   <section className="card" style={{ display: "grid", gap: "0.75rem" }}>
                     <h3 style={{ margin: 0 }}>Activity Log</h3>
-                    {timeline.length === 0 ? (
+                    {timelineUnavailable ? <button className="btn btn-secondary" onClick={() => void loadRequestDetail(detail.id)}>Retry loading activity</button> : timeline.length === 0 ? (
                       <p className="text-muted ek-small" style={{ margin: 0 }}>No timeline entries yet.</p>
                     ) : (
                       timeline.map((ev, i) => (
@@ -689,7 +719,13 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                   </section>
                 </aside>
               </div>
-            ) : null
+            ) : (
+              <section className="card" role="alert">
+                <h2>Request unavailable</h2>
+                <p>Check the request number or try loading the details again.</p>
+                <button className="btn btn-secondary" onClick={() => void loadRequestDetail(Number(requestId))}>Retry</button>
+              </section>
+            )
           )}
         </div>
       )}
