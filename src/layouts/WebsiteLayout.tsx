@@ -398,7 +398,11 @@ export function WebsiteLayout() {
             </span>
           </div>
 
-          <Link className="btn btn-primary" to="/package-builder">
+          <Link
+            className="btn btn-primary btn-sm"
+            to="/package-builder"
+            style={{ borderRadius: "999px", paddingInline: "1rem" }}
+          >
             Open my plan →
           </Link>
 
@@ -407,6 +411,7 @@ export function WebsiteLayout() {
             className="ek-site-dismiss"
             aria-label="Hide event plan summary"
             onClick={() => setDrawerHidden(true)}
+            style={{ borderRadius: "999px", width: "32px", height: "32px" }}
           >
             <span aria-hidden="true">×</span>
           </button>

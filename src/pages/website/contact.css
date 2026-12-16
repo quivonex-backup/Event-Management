@@ -1,16 +1,16 @@
-﻿.contact-page {
+.contact-page {
   display: grid;
-  grid-template-columns: minmax(0, .82fr) minmax(0, 1.2fr);
+  grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
   grid-template-rows: auto 1fr;
-  gap: 1.5rem clamp(1.5rem, 5vw, 5rem);
+  gap: 1.5rem clamp(1.5rem, 3vw, 2.5rem);
   align-items: start;
-  max-width: 77rem;
-  padding-block: clamp(1.6rem, 5vw, 4rem);
+  max-width: 72rem;
+  padding-block: clamp(1.25rem, 3vw, 2.25rem);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
-.contact-page h1 { font-size: clamp(2.3rem, 5vw, 3.6rem); margin: .6rem 0; line-height: 1.1; }
-.contact-page h2 { margin: 0; font-size: 1.6rem; }
+.contact-page h1 { font-size: clamp(1.65rem, 2.8vw, 2.2rem); margin: .5rem 0; line-height: 1.15; }
+.contact-page h2 { margin: 0; font-size: 1.25rem; }
 .contact-intro p, .contact-faq p, .contact-form small { color: var(--muted); font-weight: 400; }
 .contact-links, .contact-form form, .contact-success { display: grid; gap: 1.1rem; }
 .contact-links { gap: .65rem; margin-top: 1.5rem; }

@@ -246,12 +246,12 @@ export function ServiceDetailsPage() {
           <header className="sp-intro">
             {imageMedia.length ? (
               <button className="sp-cover" onClick={() => setLightboxIndex(0)}>
-                <img src={imageMedia[0].url} alt={imageMedia[0].caption} />
+                <img src={imageMedia[0].url} alt={imageMedia[0].caption} style={{ maxHeight: "360px", width: "100%", objectFit: "cover" }} />
               </button>
             ) : videoMedia.length ? (
-              <video className="sp-cover" controls src={videoMedia[0].file_url!} />
+              <video className="sp-cover" controls src={videoMedia[0].file_url!} style={{ maxHeight: "360px", width: "100%", objectFit: "cover" }} />
             ) : <div className="sp-cover sp-sample">
-              <img src={sampleImage(listing.category.name)} alt="" />
+              <img src={sampleImage(listing.category.name)} alt="" style={{ maxHeight: "360px", width: "100%", objectFit: "cover" }} />
               <span>Illustrative photo</span>
             </div>}
             <div className="sp-box sp-identity">
@@ -267,6 +267,14 @@ export function ServiceDetailsPage() {
                 </a>
               </div>
               <div className="sp-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  style={{ borderRadius: "999px" }}
+                  onClick={() => document.getElementById("enquiry")?.scrollIntoView({ behavior: "smooth" })}
+                >
+                  + Add to Package
+                </button>
                 {(imageMedia.length > 0 || videoMedia.length > 0) && <a href="#projects">{imageMedia.length ? `${imageMedia.length} Photos` : "Videos"}</a>}
                 <button aria-pressed={saved} onClick={() => toggleShortlist(listing.id, listing.business_name)}>{saved ? "♥ Saved" : "♡ Shortlist"}</button>
                 <a href="#reviews">Reviews</a>

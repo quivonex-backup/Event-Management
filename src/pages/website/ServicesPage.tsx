@@ -35,11 +35,18 @@ function SupplierDropdown({ label, value, options, onChange }: {
 }) {
   const id = useId();
   const root = useRef<HTMLDetailsElement>(null);
+  const [query, setQuery] = useState("");
   const selected = options.find((option) => option.value === value);
+  const filteredOptions = query.trim()
+    ? options.filter((o) => o.label.toLowerCase().includes(query.trim().toLowerCase()))
+    : options;
   return (
     <div className="field ek-dropdown-field">
       <span id={`${id}-label`}>{label}</span>
       <details ref={root} name="supplier-filter" className="ek-filter-dropdown"
+        onToggle={(event) => {
+          if (!event.currentTarget.open) setQuery("");
+        }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault(); root.current?.removeAttribute("open");
@@ -51,16 +58,40 @@ function SupplierDropdown({ label, value, options, onChange }: {
         </summary>
         <fieldset className="ek-filter-options">
           <legend className="ek-sr-only">{label}</legend>
-          {options.map((option) => (
-            <label key={option.value} className={`ek-filter-option${value === option.value ? " is-selected" : ""}`}>
-              <input type="radio" name={id} value={option.value} checked={value === option.value}
-                onChange={() => {
-                  onChange(option.value); root.current?.removeAttribute("open");
-                  root.current?.querySelector("summary")?.focus();
-                }} />
-              <span>{option.label}</span>
-            </label>
-          ))}
+          <div style={{ padding: "0.35rem 0.45rem", position: "sticky", top: 0, background: "var(--surface)", zIndex: 1 }}>
+            <input
+              type="search"
+              value={query}
+              placeholder={`Search ${label.toLowerCase()}…`}
+              onChange={(e) => setQuery(e.target.value)}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "100%",
+                padding: "0.35rem 0.55rem",
+                fontSize: "0.85rem",
+                borderRadius: "8px",
+                border: "1px solid var(--border)",
+              }}
+            />
+          </div>
+          {filteredOptions.length === 0 ? (
+            <div style={{ padding: "0.5rem 0.65rem", fontSize: "0.82rem", color: "var(--muted)" }}>
+              No matches
+            </div>
+          ) : (
+            filteredOptions.map((option) => (
+              <label key={option.value} className={`ek-filter-option${value === option.value ? " is-selected" : ""}`}>
+                <input type="radio" name={id} value={option.value} checked={value === option.value}
+                  onChange={() => {
+                    onChange(option.value);
+                    setQuery("");
+                    root.current?.removeAttribute("open");
+                    root.current?.querySelector("summary")?.focus();
+                  }} />
+                <span>{option.label}</span>
+              </label>
+            ))
+          )}
         </fieldset>
       </details>
     </div>
@@ -402,23 +433,68 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         @media (max-width: 28rem) { .ek-horizontal-filters { grid-template-columns: minmax(0, 1fr); } }
         @media (prefers-reduced-motion: reduce) { .ek-services .card-interactive { transition: none; } .ek-services .card-interactive:hover { transform: none; } }
 
-        .directory-results { display:grid; gap:1.4rem; }
-        .directory-results.directory-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,21rem),1fr)); }
-        .ek-services article.directory-card { display:grid; grid-template-rows:auto 1fr; min-width:0; padding:0; border-radius:1.1rem; box-shadow:0 5px 18px #102c4810; }
-        .directory-photo { position:relative; height:clamp(14rem,19vw,18rem); background:var(--soft); overflow:hidden; }
-        .directory-photo img { display:block; width:100%; height:100%; object-fit:cover; }
-        .directory-body { display:flex; flex-direction:column; align-items:flex-start; gap:.65rem; padding:clamp(.95rem,1.5vw,1.35rem); overflow-wrap:anywhere; min-width:0; }
-        .directory-body .ek-service-title { margin:0; font-size:1.22rem; line-height:1.3; }
-        .directory-body .service-details-link { color:var(--primary-dark); text-decoration:none; }
-        .directory-body .ek-small { font-size:.9rem; }
-        .directory-footer { width:100%; margin-top:auto; display:grid; gap:.9rem; border-top:1px solid var(--border); padding-top:.85rem; }
-        .directory-actions { display:flex; flex-wrap:wrap; gap:.6rem; }
-        .directory-actions .btn { flex:1 1 auto; min-height:2.6rem; font-size:.88rem; }
-        .directory-body .ek-service-price { color:var(--primary-dark); font-size:1.25rem; }
-        .directory-body .ek-caption { font-size:.83rem; }
+        .directory-results { display:grid; gap:1.35rem; }
+        .directory-results.directory-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,20.5rem),1fr)); }
+        .ek-services article.directory-card {
+          display:grid;
+          grid-template-rows:auto 1fr;
+          min-width:0;
+          padding:0;
+          border-radius:16px;
+          overflow:hidden;
+          background:var(--surface);
+          border:1px solid var(--border);
+          box-shadow:0 4px 18px rgba(16,44,72,0.06);
+          transition:transform 240ms cubic-bezier(.22,1,.36,1), box-shadow 240ms ease, border-color 240ms ease;
+        }
+        .ek-services article.directory-card:hover {
+          transform:translateY(-5px);
+          box-shadow:0 18px 38px rgba(16,44,72,0.12);
+          border-color:color-mix(in srgb, var(--primary) 42%, var(--border));
+        }
+        .directory-photo {
+          position:relative;
+          width:100%;
+          aspect-ratio:16 / 10;
+          background:var(--soft);
+          overflow:hidden;
+        }
+        .directory-photo img {
+          display:block;
+          width:100%;
+          height:100%;
+          object-fit:cover;
+          transition:transform 460ms cubic-bezier(.22,1,.36,1);
+        }
+        .ek-services article.directory-card:hover .directory-photo img {
+          transform:scale(1.06);
+        }
+        .directory-photo::after {
+          content:"";
+          position:absolute;
+          inset:0;
+          background:linear-gradient(180deg, rgba(0,0,0,0.16) 0%, transparent 45%, rgba(0,0,0,0.48) 100%);
+          pointer-events:none;
+        }
+        .directory-photo > .badge,
+        .directory-photo > .ek-heart-btn {
+          z-index:2;
+          backdrop-filter:blur(8px);
+          -webkit-backdrop-filter:blur(8px);
+        }
+        .directory-body { display:flex; flex-direction:column; align-items:flex-start; gap:.45rem; padding:1rem 1.15rem 1.15rem; overflow-wrap:anywhere; min-width:0; }
+        .directory-body .ek-service-title { margin:0; font-size:1.08rem; font-weight:700; line-height:1.3; }
+        .directory-body .service-details-link { color:var(--text); text-decoration:none; }
+        .directory-body .service-details-link:hover { color:var(--primary); }
+        .directory-body .ek-small { font-size:.85rem; }
+        .directory-footer { width:100%; margin-top:auto; display:grid; gap:.75rem; border-top:1px solid var(--border); padding-top:.8rem; }
+        .directory-actions { display:flex; flex-wrap:wrap; gap:.45rem; align-items:center; }
+        .directory-actions .btn { min-height:2.25rem; font-size:.82rem; padding:0.38rem 0.75rem; border-radius:999px; }
+        .directory-body .ek-service-price { color:var(--primary-dark); font-size:1.18rem; font-weight:700; }
+        .directory-body .ek-caption { font-size:.8rem; }
         @media(min-width:48rem) {
           .directory-list article.directory-card { grid-template-columns: minmax(16rem,32%) minmax(0,1fr); grid-template-rows:auto; }
-          .directory-list .directory-photo { height:100%; min-height:15rem; }
+          .directory-list .directory-photo { height:100%; min-height:15rem; aspect-ratio:auto; }
           .directory-list .directory-footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; }
         }
         .ek-search-layout article.card-interactive { position: relative; isolation: isolate; cursor: pointer; }
@@ -474,12 +550,11 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           <span className="ek-directory-eyebrow">PLAN SOMETHING SPECIAL</span>
           <h1>{isVenueView ? "Wedding & event venues" + (area ? " in " + area : "") : "Find your perfect event team"}</h1>
           <p className="text-muted" style={{ margin: "0.25rem 0 0" }}>
-            {isVenueView ? "Browse venues and suppliers with inside and outside rates. Open a listing to see venue pricing." : "Select Compare on two or more listings in one category, then open the comparison to choose a supplier."}
+            {isVenueView ? "Browse venues and suppliers with inside and outside rates. Open a listing to see venue pricing." : "Browse verified suppliers and add services to your event package."}
           </p>
         </div>
 
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
-          <ComparisonLinks />
           <button
             type="button"
             className="btn btn-accent btn-sm"
@@ -658,7 +733,15 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                       </div>
 
                       <div className="directory-body">
-                        <span className="badge" style={{ width: "fit-content" }}>
+                        <span
+                          style={{
+                            fontSize: "0.72rem",
+                            fontWeight: 700,
+                            textTransform: "uppercase",
+                            letterSpacing: "0.05em",
+                            color: "var(--primary)",
+                          }}
+                        >
                           {item.category.name}
                         </span>
                         <h3 className="ek-service-title">

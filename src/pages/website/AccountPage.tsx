@@ -1418,7 +1418,14 @@ export function AccountPage({
                               key={listing.id}
                               className="account-saved-card"
                             >
-                              <strong>{listing.title}</strong>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
+                                <strong>{listing.title}</strong>
+                                {listing.category?.name && (
+                                  <span className="badge" style={{ fontSize: "0.72rem", flexShrink: 0 }}>
+                                    {listing.category.name}
+                                  </span>
+                                )}
+                              </div>
 
                               <span className="account-hint">
                                 {listing.supplier?.business_name ||
@@ -1432,10 +1439,10 @@ export function AccountPage({
                                 {formatPriceUnit(listing.price_unit)}
                               </strong>
 
-                              <div className="account-saved-actions">
+                              <div className="account-saved-actions" style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", alignItems: "center" }}>
                                 <CompareToggle listing={listing} />
                                 <Link
-                                  className="btn btn-primary"
+                                  className="btn btn-primary btn-sm"
                                   to={`/services/${listing.id}`}
                                 >
                                   View details
@@ -1443,7 +1450,7 @@ export function AccountPage({
 
                                 <button
                                   type="button"
-                                  className="btn btn-secondary"
+                                  className="btn btn-ghost btn-sm"
                                   aria-label={`Remove ${listing.title} from saved services`}
                                   onClick={() =>
                                     toggleShortlist(

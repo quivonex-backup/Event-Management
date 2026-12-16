@@ -971,6 +971,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                           <span>State *</span>
                           <select required value={profileStateId} onChange={(e) => { setProfileStateId(e.target.value ? Number(e.target.value) : ""); setProfileCityId(""); }}>
                             <option value="">Select state</option>
+                            <option value="ALL">All India (All States)</option>
                             {states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                           </select>
                         </label>
@@ -1146,12 +1147,18 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     return (
                       <article
                         key={p.id}
-                        className="card"
+                        className="card card-interactive"
+                        onClick={() => setSelectedOrderPlanId(p.id)}
                         style={{
-                          border: p.is_featured ? "2px solid var(--accent)" : undefined,
-                          outline: sel ? "2px solid var(--primary)" : undefined,
+                          cursor: "pointer",
+                          borderRadius: "16px",
+                          padding: "1.25rem",
+                          border: sel ? "2px solid var(--primary)" : p.is_featured ? "2px solid var(--accent)" : "1px solid var(--border)",
+                          background: sel ? "var(--soft)" : "var(--surface)",
+                          boxShadow: sel ? "0 12px 28px color-mix(in srgb, var(--primary) 16%, transparent)" : undefined,
                           display: "grid",
-                          gap: "0.75rem",
+                          gap: "0.8rem",
+                          transition: "transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease, background 220ms ease",
                         }}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -1175,7 +1182,10 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                             type="button"
                             className="btn btn-primary btn-sm"
                             disabled={checkoutBusy || profile?.approval_status !== "APPROVED" || Number(p.price) < 1}
-                            onClick={() => void startRazorpayCheckout(p)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void startRazorpayCheckout(p);
+                            }}
                           >
                             Pay {formatINR(p.price)} →
                           </button>
@@ -1567,7 +1577,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                         <StatusBadge status={selectedLead.is_expired ? "EXPIRED" : selectedLead.status} />
                       </div>
                       <div className="ek-small" style={{ display: "grid", gap: "0.3rem" }}>
-                        <div><strong>Event:</strong> {selectedLead.event_type} on {selectedLead.event_date}</div>
+                        <div><strong>Event:</strong> {selectedLead.event_type} on {selectedLead.event_date ? new Date(selectedLead.event_date + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : ""}</div>
                         <div><strong>Location:</strong> {selectedLead.city}, {selectedLead.state} {selectedLead.venue_pincode ? `(${selectedLead.venue_pincode})` : ""}</div>
                         <div style={{ overflowWrap: "anywhere" }}>
                           <strong>Venue type:</strong> {selectedLead.venue_type || "Not specified"}

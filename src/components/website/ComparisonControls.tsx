@@ -1,4 +1,4 @@
-﻿import { Link } from "react-router-dom";
+import { Link } from "react-router-dom";
 import type { PublicListingCard } from "../../api/platform";
 import { useComparison } from "../../context/useComparison";
 
@@ -16,15 +16,26 @@ export function CompareToggle({ listing }: { listing: PublicListingCard }) {
   const { listings, toggle } = useComparison();
   const group = listings.filter(row => row.category.id === listing.category.id);
   const selected = group.some(row => row.id === listing.id);
-  return <>
-    <button type="button" className={`btn btn-sm ${selected ? "btn-accent" : "btn-secondary"}`}
-      aria-pressed={selected} onClick={() => toggle(listing)}>
-      {selected ? "✓ Selected" : "Compare"}
-    </button>
-    {selected && group.length >= 2 && (
-      <Link className="btn btn-primary btn-sm" to={`/compare?category=${listing.category.id}`}>
-        Compare now ({group.length})
-      </Link>
-    )}
-  </>;
+  return (
+    <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", alignItems: "center" }}>
+      <button
+        type="button"
+        className="btn btn-secondary btn-sm"
+        aria-pressed={selected}
+        onClick={() => toggle(listing)}
+        style={
+          selected
+            ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
+            : undefined
+        }
+      >
+        {selected ? "✓ In Compare" : "+ Compare"}
+      </button>
+      {selected && group.length >= 2 && (
+        <Link className="btn btn-secondary btn-sm" to={`/compare?category=${listing.category.id}`}>
+          View ({group.length}) →
+        </Link>
+      )}
+    </div>
+  );
 }

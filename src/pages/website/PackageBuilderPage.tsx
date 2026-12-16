@@ -1136,6 +1136,8 @@ export function PackageBuilderPage() {
 
         .pb-section { display: grid; gap: .9rem; }
         .pb-section + .pb-section { padding-top: 1rem; border-top: 1px solid var(--border); }
+        .pb-head h1 { font-size: clamp(1.35rem, 2.2vw, 1.7rem); line-height: 1.25; margin: 0; }
+        .pb-card h2 { font-size: clamp(1.1rem, 1.6vw, 1.3rem); line-height: 1.3; }
         .pb-section > h3 { margin: 0; font-size: 1rem; color: var(--primary-dark); }
         .pb-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
         @media (max-width: 640px) { .pb-two { grid-template-columns: minmax(0, 1fr); } }

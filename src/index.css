@@ -1,16 +1,16 @@
 /* Event Karya website themes */
 :root,
 :root[data-theme="signature"] {
-  --primary: #ea580c;
-  --primary-dark: #c2410c;
-  --plum: #c81e4b;
-  --plum-dark: #2b1218;
-  --header-bg: #881337;
-  --header-top-bg: #6b0f2b;
-  --header-highlight: #fde047;
-  --soft: #fff3e6;
-  --soft-gold: #fef9c3;
-  --hero-accent: #e11d48;
+  --primary: #e72e77;
+  --primary-dark: #c41c5e;
+  --plum: #be123c;
+  --plum-dark: #1e1b2e;
+  --header-bg: #b4245d;
+  --header-top-bg: #8a1644;
+  --header-highlight: #fde68a;
+  --soft: #fdf2f7;
+  --soft-gold: #fffbeb;
+  --hero-accent: #e72e77;
 }
 
 :root[data-theme="navy"] {

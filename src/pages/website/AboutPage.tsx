@@ -1,4 +1,4 @@
-import planning from "../../assets/sky-planning.jpg";
+import planning from "../../assets/hero.jpg";
 import reception from "../../assets/sky-reception.jpg";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
@@ -153,8 +153,16 @@ export default function AboutPage() {
           align-items: center;
           gap: clamp(1.5rem, 5vw, 4rem);
         }
-        .ek-about-photo { display: block; width: 100%; height: auto; border-radius: 1.25rem; }
-        .ek-about-story .ek-about-photo { margin-top: 1.5rem; }
+        .ek-about-photo {
+          display: block;
+          width: 100%;
+          aspect-ratio: 16 / 10;
+          max-height: 360px;
+          object-fit: cover;
+          border-radius: 1.25rem;
+          box-shadow: 0 12px 30px rgba(0, 0, 0, 0.08);
+        }
+        .ek-about-story .ek-about-photo { margin-top: 0; }
         .ek-about-hero .ek-about-btn-light { background: var(--primary); color: white; }
         .ek-about-hero .ek-about-btn-ghost { border-color: var(--primary); color: var(--primary); }
         .ek-about-hero .ek-about-btn:hover { background: var(--primary-dark); color: white; }
@@ -331,11 +339,9 @@ export default function AboutPage() {
       {/* Story */}
       <section className="ek-about-section">
         <div className="container ek-about-story">
-          <div>
-            <h2 className="ek-about-heading">Why we built Event Karya</h2>
-            <img className="ek-about-photo" loading="lazy" src={reception} width="1536" height="1024" alt="A lakeside reception with blue tableware and fresh flowers" />
-          </div>
+          <img className="ek-about-photo" loading="lazy" src={reception} width="1536" height="1024" alt="A lakeside reception with blue tableware and fresh flowers" />
           <div className="ek-about-story-body">
+            <h2 className="ek-about-heading">Why we built Event Karya</h2>
             <p>
               Planning an event usually means finding a venue, then a photographer, then a
               decorator, then a caterer, and repeating the same details to each of them.
@@ -348,7 +354,14 @@ export default function AboutPage() {
             </p>
             <p>
               We want planning to feel organised, and we want good local vendors to be easy
-              to find.
+              to find. Every supplier on Event Karya is verified, so families and event
+              organisers can shortlist venues, decorators, caterers, and photographers with
+              confidence.
+            </p>
+            <p>
+              Whether you are hosting an intimate haldi, a grand destination wedding, or a
+              corporate celebration, Event Karya helps you compare transparent quotes, track
+              every service in one package, and connect directly with the right team.
             </p>
           </div>
         </div>

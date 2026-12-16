@@ -1,9 +1,12 @@
-﻿import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
+  fetchBrowseCategories,
   fetchBrowseListingDetail,
   formatINR,
   formatPriceUnit,
+  searchBrowseListings,
+  type CategoryItem,
   type PublicListingCard,
   type PublicListingDetail,
 } from "../../api/platform";
@@ -363,9 +366,51 @@ export default function ComparePage() {
   const [params, setParams] = useSearchParams();
   const categories = new Map(listings.map((row) => [row.category.id, row.category.name]));
   const requested = Number(params.get("category"));
-  const category = categories.has(requested) ? requested : listings[0]?.category.id;
-  const group = listings.filter((row) => row.category.id === category);
+  const category = requested || listings[0]?.category.id || 0;
+
+  const [allCategories, setAllCategories] = useState<CategoryItem[]>([]);
+  const [browseCatId, setBrowseCatId] = useState<number>(category);
+  const activeCategoryId = browseCatId || category;
+  const group = listings.filter((row) => row.category.id === activeCategoryId);
   const active = group.find((row) => row.id === Number(params.get("listing")));
+  const [catBusinesses, setCatBusinesses] = useState<PublicListingCard[]>([]);
+  const [loadingCatBusinesses, setLoadingCatBusinesses] = useState(false);
+
+  useEffect(() => {
+    fetchBrowseCategories()
+      .then((cats) => {
+        setAllCategories(cats);
+        if (!browseCatId && cats.length > 0) {
+          setBrowseCatId(cats[0].id);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (category && category !== browseCatId) {
+      setBrowseCatId(category);
+    }
+  }, [category]);
+
+  useEffect(() => {
+    if (!browseCatId) return;
+    let mounted = true;
+    setLoadingCatBusinesses(true);
+    searchBrowseListings({ category_id: browseCatId, page_size: 50 })
+      .then((res) => {
+        if (mounted) setCatBusinesses(res.results || []);
+      })
+      .catch(() => {
+        if (mounted) setCatBusinesses([]);
+      })
+      .finally(() => {
+        if (mounted) setLoadingCatBusinesses(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [browseCatId]);
 
   const detailMap = useListingDetails(group.map((row) => row.id));
 
@@ -489,6 +534,96 @@ export default function ComparePage() {
         <h1>Compare suppliers</h1>
         {group.length > 0 && <span>{group.length} selected · {group[0].category.name}</span>}
       </header>
+
+      <div className="card" style={{ padding: "1rem 1.15rem", marginBottom: "1.25rem", display: "grid", gap: "0.85rem" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 600 }}>
+            <span>Category:</span>
+            <select
+              value={browseCatId || ""}
+              onChange={(e) => {
+                const nextId = Number(e.target.value);
+                setBrowseCatId(nextId);
+                setParams({ category: String(nextId) });
+              }}
+              style={{ minWidth: "12rem" }}
+            >
+              {allCategories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
+            <span className="cmp-small">
+              <strong>{listings.filter((l) => l.category.id === browseCatId).length}</strong> / 10 selected to compare
+            </span>
+            {listings.some((l) => l.category.id === browseCatId) && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => clear(browseCatId)}>
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+
+        {loadingCatBusinesses ? (
+          <p className="cmp-small">Loading businesses in this category…</p>
+        ) : catBusinesses.length === 0 ? (
+          <p className="cmp-small">No businesses found in this category.</p>
+        ) : (
+          <>
+          {catBusinesses.length === 1 && (
+            <p className="cmp-small">Only 1 supplier is currently listed in this category.</p>
+          )}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
+              gap: "0.6rem",
+              maxHeight: "260px",
+              overflowY: "auto",
+              paddingRight: "0.25rem",
+            }}
+          >
+            {catBusinesses.map((biz) => {
+              const isSelected = listings.some((l) => l.id === biz.id);
+              const selectedCount = listings.filter((l) => l.category.id === browseCatId).length;
+              const disabled = !isSelected && selectedCount >= 10;
+              return (
+                <button
+                  key={biz.id}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => toggle(biz)}
+                  style={{
+                    textAlign: "left",
+                    padding: "0.6rem 0.75rem",
+                    borderRadius: "10px",
+                    border: isSelected ? "2px solid var(--primary)" : "1px solid var(--border)",
+                    background: isSelected ? "var(--soft)" : "var(--surface)",
+                    cursor: disabled ? "not-allowed" : "pointer",
+                    opacity: disabled ? 0.55 : 1,
+                    display: "grid",
+                    gap: "0.2rem",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.35rem" }}>
+                    <strong style={{ fontSize: "0.9rem", color: "var(--text)" }}>{biz.business_name}</strong>
+                    <span style={{ fontSize: "0.8rem", fontWeight: 700, color: isSelected ? "var(--primary)" : "var(--muted)" }}>
+                      {isSelected ? "✓" : "+"}
+                    </span>
+                  </div>
+                  <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
+                    {biz.supplier_city || "India"} · {formatINR(biz.price)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          </>
+        )}
+      </div>
       {!group.length ? (
         <div className="card compare-empty">
           <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -503,32 +638,10 @@ export default function ComparePage() {
         </div>
       ) : (
         <>
-          <div className="comparison-actions compare-toolbar">
-            {categories.size > 1 ? (
-              <label>
-                Category
-                <select value={category} onChange={(e) => setParams({ category: e.target.value })}>
-                  {Array.from(categories, ([id, name]) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : (
-              <h2>{group.length === 1 ? "Add another supplier" : "Your selection"}</h2>
-            )}
-            <Link className="btn btn-secondary btn-sm" to={`/services?category=${category}`}>
-              + Add suppliers
-            </Link>
-            <button className="btn btn-ghost btn-sm" onClick={() => clear(category)}>
-              Clear category
-            </button>
-          </div>
-          <p>
+          <p className="cmp-small" style={{ marginBottom: "0.75rem" }}>
             {group.length === 1
-              ? "Select another supplier in this category to compare."
-              : "Choose a supplier below for details, or use Overview to compare them side by side."}
+              ? "Add 1 more supplier in this category to compare them side by side."
+              : "Compare prices, ratings, and availability below. Click any supplier to view details or remove them from the list."}
           </p>
 
           <nav className="comparison-tabs" aria-label="Supplier views">
@@ -560,7 +673,19 @@ export default function ComparePage() {
                       <th scope="col">Supplier</th>
                       {group.map((row) => (
                         <th scope="col" key={row.id}>
-                          <Link to={`?category=${category}&listing=${row.id}`}>{label(row)}</Link>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.4rem" }}>
+                            <Link to={`?category=${category}&listing=${row.id}`}>{label(row)}</Link>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ padding: "0.1rem 0.4rem", minHeight: "auto", fontSize: "0.75rem" }}
+                              onClick={() => remove(row.id)}
+                              aria-label={`Remove ${label(row)}`}
+                              title="Remove from comparison"
+                            >
+                              ✕
+                            </button>
+                          </div>
                           {verdict.pickId === row.id && <span className="cmp-head-badge">Best fit for your event</span>}
                         </th>
                       ))}

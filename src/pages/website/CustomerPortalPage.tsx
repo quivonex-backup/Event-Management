@@ -468,7 +468,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                         <StatusBadge status={req.status} />
                       </div>
                       <span className="text-muted ek-small">
-                        {req.event_date} · {req.city.name}, {req.city.state} · {req.item_count} service(s)
+                        {req.event_date ? new Date(req.event_date + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : ""} · {req.city.name}, {req.city.state} · {req.item_count} service(s)
                         {req.guest_count ? ` · ${req.guest_count} guests` : ""}
                       </span>
                     </div>
@@ -515,7 +515,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                           Request #{detail.id} — {detail.event_type.name}
                         </h2>
                         <span className="ek-small text-muted">
-                          {detail.event_date} · {detail.city.name}, {detail.city.state}
+                          {detail.event_date ? new Date(detail.event_date + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : ""} · {detail.city.name}, {detail.city.state}
                           {detail.venue_pincode ? ` (${detail.venue_pincode})` : ""}
                         </span>
                       </div>

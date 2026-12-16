@@ -340,9 +340,11 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
         .sn-error,.sn-notice{margin:12px 0;padding:12px;border:1px solid var(--border);border-left:3px solid var(--error,#b42318);border-radius:9px;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
         .sn-error{color:var(--error,#b42318)}
         .sn-notice{border-left-color:var(--success,#15803d)}
-        .sn-group{display:grid;gap:10px;margin-top:20px}
-        .sn-group-title{margin:0;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
-        .sn-notification{display:grid;gap:8px;padding:14px;border:1px solid var(--border);border-radius:10px;min-width:0}
+        .sn-group{display:grid;gap:0;margin-top:16px;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface)}
+        .sn-group-title{margin:0;padding:8px 14px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em;background:var(--page);border-bottom:1px solid var(--border)}
+        .sn-notification{display:grid;gap:4px;padding:10px 14px;border-bottom:1px solid var(--border);min-width:0;transition:background 150ms ease}
+        .sn-notification:hover{background:var(--page)}
+        .sn-notification:last-child{border-bottom:none}
         .sn-notification[data-unread="true"]{background:var(--soft,var(--surface));border-left:3px solid var(--primary)}
         .sn-open-notification{display:grid;gap:7px;width:100%;min-width:0;border:0;padding:4px 0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
         .sn-open-notification strong{font-size:14px;line-height:1.5;overflow-wrap:anywhere}

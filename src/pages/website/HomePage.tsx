@@ -1,3 +1,5 @@
+import dj from "../../assets/category-dj.jpg";
+import mehndi from "../../assets/category-mehndi.jpg";
 import { CompareToggle } from "../../components/website/ComparisonControls";
 import mandap from "../../assets/sky-mandap.jpg";
 import marathiWedding from "../../assets/sky-marathi-wedding.jpg";
@@ -218,7 +220,6 @@ const HOME_FAQS = [
 ];
 
 const heroGalleryTiles = [
-  { src: heroImg, pos: "72% 45%" },
   { src: marathiWedding, pos: "91% 35%" },
   { src: birthday, pos: "95% 63%" },
   { src: gulal, pos: "93% 5%" },
@@ -507,8 +508,38 @@ export function HomePage() {
           from { opacity: 0; transform: translateY(6px); }
           to { opacity: 1; transform: translateY(0); }
         }
+        @keyframes ekGlowPulse {
+          0%, 100% { box-shadow: 0 10px 28px color-mix(in srgb, var(--primary) 12%, transparent); }
+          50% { box-shadow: 0 14px 36px color-mix(in srgb, var(--primary) 24%, transparent); }
+        }
         .ek-home [data-reveal][data-visible="true"]:not(:focus-within) {
-          animation: ekHeroIn 450ms cubic-bezier(.22, 1, .36, 1) backwards;
+          animation: ekHeroIn 520ms cubic-bezier(.22, 1, .36, 1) backwards;
+        }
+        .ek-home .ek-search-bar {
+          animation: ekGlowPulse 4s ease-in-out infinite;
+          transition: transform 240ms ease, box-shadow 240ms ease;
+        }
+        .ek-home .ek-search-bar:focus-within {
+          transform: translateY(-2px);
+        }
+        .ek-home :is(.ek-cat-card, .ek-occasion-card, .ek-vendor-card, .ek-step-card, .ek-benefit-card) {
+          transition: transform 240ms cubic-bezier(.22, 1, .36, 1), box-shadow 240ms ease, border-color 240ms ease;
+        }
+        .ek-home :is(.ek-cat-card, .ek-occasion-card, .ek-vendor-card, .ek-step-card, .ek-benefit-card):hover {
+          transform: translateY(-5px);
+          box-shadow: var(--shadow-hover);
+        }
+        .ek-home :is(.ek-cat-card, .ek-occasion-card, .ek-vendor-card) img {
+          transition: transform 420ms cubic-bezier(.22, 1, .36, 1);
+        }
+        .ek-home :is(.ek-cat-card, .ek-occasion-card, .ek-vendor-card):hover img {
+          transform: scale(1.06);
+        }
+        .ek-home .btn {
+          transition: transform 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+        }
+        .ek-home .btn:active {
+          transform: scale(0.97);
         }
 
         .ek-hero {
@@ -1053,24 +1084,40 @@ export function HomePage() {
           gap: 1.35rem;
         }
         .ek-steps-grid {
+          position: relative;
           display: grid;
           grid-template-columns: repeat(4, minmax(0, 1fr));
-          gap: .85rem;
+          gap: 1.15rem;
+        }
+        .ek-steps-grid::before {
+          content: "";
+          position: absolute;
+          top: 2.1rem;
+          left: 8%;
+          right: 8%;
+          height: 3px;
+          background: linear-gradient(90deg, var(--primary), var(--plum), var(--primary));
+          opacity: 0.28;
+          z-index: 0;
+          pointer-events: none;
         }
         .ek-step-card {
+          position: relative;
+          z-index: 1;
           display: grid;
           grid-template-columns: auto minmax(0, 1fr);
           align-items: center;
           gap: .8rem;
-          padding: 1rem;
+          padding: 1.15rem 1rem;
           border: 1px solid var(--border);
-          border-radius: .85rem;
+          border-top: 3px solid var(--primary);
+          border-radius: 1rem;
           background: var(--surface);
           color: var(--text);
           font: inherit;
           text-align: left;
           cursor: pointer;
-          transition: border-color 160ms ease, box-shadow 160ms ease;
+          transition: border-color 160ms ease, box-shadow 160ms ease, transform 220ms ease;
         }
         .ek-step-card:hover, .ek-step-card:focus-visible {
           border-color: var(--primary);
@@ -1291,6 +1338,7 @@ export function HomePage() {
 
         @media (max-width: 68rem) {
           .ek-home .ek-pillars-grid, .ek-home .ek-steps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .ek-home .ek-steps-grid::before { display: none; }
           .ek-home .ek-cat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
           .ek-home .ek-vendor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
           .ek-home .ek-faq-split { grid-template-columns: minmax(0, 1fr); }
@@ -1317,6 +1365,193 @@ export function HomePage() {
           .ek-cat-meta .ek-cat-arrow { grid-row: 2; }
           .ek-cat-meta strong { grid-column: 1 / -1; }
           .ek-search-card { grid-template-columns: minmax(0, 1fr); }
+        }
+
+        .ek-browse-services { color: var(--primary); font-weight: 600; }
+        .ek-browse-services:hover { text-decoration: underline; }
+        .ek-search-tiles {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 1rem;
+        }
+        .ek-search-tiles a {
+          display: flex;
+          align-items: center;
+          gap: .8rem;
+          padding: .85rem;
+          border: 1px solid var(--border);
+          border-radius: 1rem;
+          background: var(--home-cream);
+          color: var(--text);
+          font-size: .92rem;
+          font-weight: 600;
+          transition: transform .22s, border-color .22s, background .22s;
+        }
+        .ek-search-tiles img {
+          width: 3.4rem;
+          height: 3.4rem;
+          border-radius: 50%;
+          object-fit: cover;
+          flex: none;
+        }
+        .ek-search-tiles span {
+          margin-left: auto;
+          color: var(--primary);
+          font-size: 1.2rem;
+          transition: transform .22s;
+        }
+        .ek-search-tiles a:is(:hover, :focus-visible) {
+          transform: translateY(-3px);
+          background: var(--soft);
+          border-color: var(--primary);
+        }
+        .ek-search-tiles a:is(:hover, :focus-visible) span { transform: translate(2px,-2px); }
+        [data-visible="true"] .ek-search-tiles img { animation: ekHeroIn .45s ease backwards; }
+
+        .ek-home .ek-app-promo {
+          display: grid;
+          grid-template-columns: 1.2fr 1fr;
+          align-items: center;
+          gap: 2rem;
+          padding: 0 clamp(1.25rem, 6vw, 5rem);
+          overflow: hidden;
+          border-radius: 2rem;
+          background: radial-gradient(circle at 78% 85%, #ffffff26 0 22%, transparent 22.2%),
+            linear-gradient(115deg, var(--plum-dark) 25%, var(--plum));
+          color: white;
+        }
+        .ek-app-promo > div:first-child { padding-block: 3rem; }
+        .ek-app-status {
+          display: inline-block;
+          padding: .4rem .85rem;
+          border-radius: 2rem;
+          border: 1px solid #ffffff55;
+          background: #ffffff14;
+          font-size: .8rem;
+          font-weight: 600;
+        }
+        .ek-home .ek-app-promo h2 {
+          font: 500 clamp(2rem, 3.6vw, 3.4rem)/1.08 var(--home-display);
+          color: white;
+          margin: 1.2rem 0 1rem;
+        }
+        .ek-app-promo h2 em { display: block; color: #ffe2ac; }
+        .ek-app-promo p { margin: 0; color: #fff; line-height: 1.7; max-width: 46ch; }
+        .ek-app-preview {
+          position: relative;
+          align-self: center;
+          justify-self: center;
+          width: min(100%, 23rem);
+          padding-block: 3rem;
+          color: #25192b;
+        }
+        .ek-app-phone {
+          container-type: inline-size;
+          position: relative;
+          width: min(86%, 16rem);
+          aspect-ratio: 9 / 18.6;
+          margin: 0 auto;
+          border: 7px solid #101014;
+          border-radius: 16% / 8%;
+          background: #fffaf6;
+          transform: rotate(5deg);
+          box-shadow: 0 0 0 2px #cac7c5, 0 0 0 4px #595760, 0 1.5rem 3rem #0006;
+        }
+        .ek-app-phone::before, .ek-app-phone::after {
+          content: "";
+          position: absolute;
+          top: 25%;
+          left: -14px;
+          width: 4px;
+          height: 9%;
+          border-radius: 3px;
+          background: #bbb9bf;
+          box-shadow: 0 12cqw #bbb9bf;
+        }
+        .ek-app-phone::after { left: auto; right: -14px; top: 31%; height: 15%; box-shadow: none; }
+        .ek-phone-screen {
+          position: absolute;
+          inset: 0;
+          overflow: hidden;
+          border-radius: inherit;
+          padding: 4cqw 6cqw;
+          display: flex;
+          flex-direction: column;
+          gap: 4cqw;
+          font: 500 5cqw/1.25 system-ui;
+          text-align: left;
+        }
+        .ek-phone-status, .ek-phone-tabs {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          font-size: 4.4cqw;
+          font-weight: 700;
+        }
+        .ek-phone-status { padding-inline: 4cqw; }
+        .ek-phone-status i {
+          position: absolute;
+          left: 34%;
+          width: 32%;
+          height: 9cqw;
+          border-radius: 6cqw;
+          background: radial-gradient(circle at 86% 50%, #394562 3%, #151720 6%, #050508 8%);
+        }
+        .ek-phone-status svg { width: 19cqw; }
+        .ek-phone-screen strong { margin-top: 4cqw; font: bold 10cqw var(--home-display); color: var(--primary-dark); }
+        .ek-phone-screen > img { width: 100%; height: 61cqw; object-fit: cover; border-radius: 6cqw; }
+        .ek-phone-screen b { font-size: 7cqw; }
+        .ek-phone-row { display: flex; gap: 4cqw; align-items: center; font-weight: 600; }
+        .ek-phone-row img { width: 18cqw; height: 18cqw; object-fit: cover; border-radius: 4cqw; }
+        .ek-phone-row small { display: block; margin-top: 1cqw; color: #685967; font-weight: 400; }
+        .ek-phone-tabs { margin-top: auto; border-top: 1px solid #eadfe0; padding: 5cqw 2cqw 6cqw; }
+        .ek-phone-tabs span { color: var(--primary-dark); }
+        .ek-phone-screen::after {
+          content: "";
+          position: absolute;
+          inset: auto 32% 2.5cqw;
+          height: 1.6cqw;
+          border-radius: 2cqw;
+          background: #101014;
+        }
+        .ek-app-alert {
+          position: absolute;
+          top: 38%;
+          left: 0;
+          display: flex;
+          align-items: center;
+          gap: .6rem;
+          padding: .8rem 1rem;
+          border-radius: 1rem;
+          background: white;
+          box-shadow: 0 .6rem 2rem #0003;
+          font-size: .85rem;
+          font-weight: 600;
+        }
+        .ek-app-alert span {
+          background: #dbf7e9;
+          color: #11603e;
+          border-radius: 50%;
+          width: 1.6rem;
+          text-align: center;
+          line-height: 1.6rem;
+        }
+        .ek-app-promo[data-visible="true"] .ek-app-preview { animation: ekHeroIn .65s .12s backwards; }
+        .ek-app-promo[data-visible="true"] .ek-app-alert { animation: ekHeroIn .5s .55s backwards; }
+        @media (max-width: 1100px) {
+          .ek-search-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 760px) {
+          .ek-home .ek-app-promo { grid-template-columns: 1fr; text-align: center; gap: 0; }
+          .ek-app-promo > div:first-child { padding: 2rem 0 0; }
+          .ek-app-promo p { margin-inline: auto; }
+          .ek-app-phone { text-align: left; }
+          .ek-app-preview { padding-top: 2rem; }
+        }
+        @media (max-width: 560px) {
+          .ek-search-tiles { gap: .6rem; }
+          .ek-search-tiles a { flex-direction: column; text-align: center; padding: .75rem .4rem; gap: .5rem; font-size: .85rem; }
+          .ek-search-tiles span { display: none; }
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -1775,6 +2010,121 @@ export function HomePage() {
         </section>
       )}
 
+      {/* 5B. E-INVITES SECTION */}
+      <section className="container" data-reveal>
+        <div className="ek-sec-head">
+          <div>
+            <h2>Digital Wedding E-Invites</h2>
+            <p>Create and download custom Indian wedding &amp; save-the-date cards in minutes.</p>
+          </div>
+          <Link className="btn btn-secondary btn-sm" to="/invitations">
+            View All 20+ Designs →
+          </Link>
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+            gap: "1rem",
+          }}
+        >
+          {[
+            { title: "Shubh Vivah", sub: "Traditional Hindu Kalash & Toran", img: mandap, to: "/invitations" },
+            { title: "Royal Palace", sub: "Rajasthani Jharokha Arch", img: palace, to: "/invitations" },
+            { title: "Marigold & Haldi", sub: "Festive Floral Garlands", img: heroDecorImg, to: "/invitations" },
+            { title: "Save the Date", sub: "Shareable Digital Cards", img: wedding, to: "/invitations?type=save-date" },
+          ].map((card) => (
+            <Link
+              key={card.title}
+              to={card.to}
+              className="ek-occasion-card"
+              style={{
+                display: "grid",
+                borderRadius: "16px",
+                overflow: "hidden",
+                border: "1px solid var(--border)",
+                background: "var(--surface)",
+                textDecoration: "none",
+                color: "var(--text)",
+              }}
+            >
+              <div style={{ aspectRatio: "16 / 10", overflow: "hidden" }}>
+                <img
+                  src={card.img}
+                  alt={card.title}
+                  loading="lazy"
+                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                />
+              </div>
+              <div style={{ padding: "0.85rem 1rem", display: "grid", gap: "0.2rem" }}>
+                <strong style={{ fontSize: "0.98rem" }}>{card.title}</strong>
+                <span className="ek-caption text-muted">{card.sub}</span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="container" data-reveal aria-labelledby="popular-searches">
+        <div className="ek-sec-head">
+          <h2 id="popular-searches">Popular Searches</h2>
+          <Link className="ek-browse-services" to="/services">Browse all <span aria-hidden="true">→</span></Link>
+        </div>
+        <div className="ek-search-tiles">
+          {[
+            ["Wedding Venues", heroVenueImg],
+            ["Bridal Makeup", marathiWedding],
+            ["Candid Photography", wedding],
+            ["Mandap & Floral Decor", mandap],
+            ["Mehndi Artists", mehndi],
+            ["Wedding Caterers", heroCateringImg],
+            ["Sangeet DJ & Sound", dj],
+            ["Birthday Party Venues", birthday],
+          ].map(([term, photo], index) => (
+            <Link key={term} to={`/services?search=${encodeURIComponent(term)}`}>
+              <img src={photo} loading="lazy" alt="" style={{ animationDelay: `${index * 55}ms` }} />
+              {term}
+              <span aria-hidden="true">↗</span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="container ek-app-promo" data-reveal aria-labelledby="app-heading">
+        <div>
+          <span className="ek-app-status">Coming soon on iOS &amp; Android</span>
+          <h2 id="app-heading">Plan on the go with the <em>Event Karya App</em></h2>
+          <p>Compare packages, chat with verified vendors and get notified as soon as a quote arrives.</p>
+        </div>
+        <div className="ek-app-preview" aria-hidden="true">
+          <div className="ek-app-phone">
+            <div className="ek-phone-screen">
+              <div className="ek-phone-status">
+                9:41<i />
+                <svg viewBox="0 0 48 12" fill="currentColor">
+                  <path d="M0 11V8h2v3zm4 0V6h2v5zm4 0V3h2v8zm4 0V1h2v10zM16 4q7-7 14 0l-7 8z" />
+                  <rect x="32" y="2" width="14" height="8" rx="2" fill="none" stroke="currentColor" />
+                  <path d="M34 4h10v4H34zm13 0h1v4h-1z" />
+                </svg>
+              </div>
+              <strong>Event Karya</strong>
+              <img src={heroDecorImg} loading="lazy" alt="" />
+              <b>My wedding</b>
+              <div className="ek-phone-row">
+                <img src={heroVenueImg} loading="lazy" alt="" />
+                <div>Venues<small>3 saved venues</small></div>
+              </div>
+              <div className="ek-phone-row">
+                <img src={heroCateringImg} loading="lazy" alt="" />
+                <div>Catering<small>1 new quote</small></div>
+              </div>
+              <div className="ek-phone-tabs"><span>Home</span> <div>Saved</div> <div>Messages</div></div>
+            </div>
+          </div>
+          <div className="ek-app-alert"><span>✓</span> New quote received</div>
+        </div>
+      </section>
+
       {/* 6. INTERACTIVE HOW IT WORKS TIMELINE */}
       <section id="how-it-works" className="container" data-reveal>
         <div className="ek-flow-wrap">
@@ -1890,7 +2240,13 @@ export function HomePage() {
           </div>
           <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap", position: "relative", zIndex: 1 }}>
             <Link
-              className="btn btn-accent"
+              className="btn"
+              style={{
+                background: "#fff",
+                color: "var(--primary)",
+                borderColor: "#fff",
+                fontWeight: 700,
+              }}
               to={user ? "/account/profile?apply=1" : "/register"}
             >
               {user ? "Open Supplier Hub →" : "Register Your Business →"}
