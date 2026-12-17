@@ -33,6 +33,7 @@ export type SiteLocation = {
 
 type AuthContextValue = {
   isApprovedSupplier: boolean;
+  ownBusinessName: string | null;
   checkingSupplier: boolean;
   supplierCheckFailed: boolean;
   user: AuthUser | null;
@@ -221,10 +222,11 @@ export function AuthProvider({
   useEffect(() => {
     if (!loading && user) void disableWebNotifications(portalViewRef.current, user.id).catch(() => undefined);
   }, [loading, user]);
-  const [access, setAccess] = useState<{ account: AuthUser; granted: boolean; failed?: boolean } | null>(null);
+  const [access, setAccess] = useState<{ account: AuthUser; granted: boolean; failed?: boolean; businessName?: string | null } | null>(null);
   const candidate = isSupplier(user);
   const checkingSupplier = candidate && access?.account !== user;
   const isApprovedSupplier = candidate && access?.account === user && access.granted;
+  const ownBusinessName = access?.account === user ? access.businessName ?? null : null;
   const supplierCheckFailed = candidate && access?.account === user && Boolean(access.failed);
 
   useEffect(() => {
@@ -240,7 +242,7 @@ export function AuthProvider({
       try {
         const business = await getSupplierProfile();
         if (!active) return;
-        setAccess({ account, granted: business.approval_status === "APPROVED" });
+        setAccess({ account, granted: business.approval_status === "APPROVED", businessName: business.business_name || null });
         if (business.approval_status === "PENDING") {
           timer = window.setTimeout(() => void check(account), 20000);
         }
@@ -478,6 +480,7 @@ export function AuthProvider({
         checkingSupplier,
         supplierCheckFailed,
         isApprovedSupplier,
+        ownBusinessName,
         portalView: isApprovedSupplier ? portalView : "customer",
         setPortalView,
         location,

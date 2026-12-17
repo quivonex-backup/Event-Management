@@ -24,6 +24,7 @@ import heroDecorImg from "../../assets/hero-decor.jpg";
 import heroVenueImg from "../../assets/hero-venue.jpg";
 import heroImg from "../../assets/hero.jpg";
 import reception from "../../assets/sky-reception.jpg";
+import hinduWeddingWide from "../../assets/hindu-wedding-wide.jpg";
 import {
   fetchBrowseCategories,
   fetchCities,
@@ -232,7 +233,7 @@ const heroGalleryTiles = [
 export function HomePage() {
   const navigate = useNavigate();
   const rootRef = useRef<HTMLDivElement>(null);
-  const { user, location } = useAuth();
+  const { user, location, ownBusinessName } = useAuth();
   const {
     items: packageItems,
     addItem,
@@ -360,7 +361,12 @@ export function HomePage() {
       page_size: 6,
     })
       .then((res) => {
-        if (active) setFeaturedListings(res.results ?? []);
+        if (!active) return;
+        const ownBiz = ownBusinessName?.trim().toLowerCase() || "";
+        const rows = (res.results ?? []).filter(
+          (row) => !ownBiz || row.business_name.trim().toLowerCase() !== ownBiz,
+        );
+        setFeaturedListings(rows);
       })
       .catch((err) => {
         if (active) {
@@ -512,9 +518,34 @@ export function HomePage() {
           0%, 100% { box-shadow: 0 10px 28px color-mix(in srgb, var(--primary) 12%, transparent); }
           50% { box-shadow: 0 14px 36px color-mix(in srgb, var(--primary) 24%, transparent); }
         }
+        @keyframes ekSheenSweep {
+          from { transform: translateX(-140%) skewX(-18deg); }
+          to { transform: translateX(240%) skewX(-18deg); }
+        }
+        @keyframes ekFloatSoft {
+          0%, 100% { transform: rotate(5deg) translateY(0px); }
+          50% { transform: rotate(5deg) translateY(-7px); }
+        }
+        @keyframes ekBadgeFloat {
+          0%, 100% { transform: translateY(0px); }
+          50% { transform: translateY(-5px); }
+        }
+        @keyframes ekCardCascade {
+          from { opacity: 0; transform: translateY(18px) scale(0.98); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
+        }
         .ek-home [data-reveal][data-visible="true"]:not(:focus-within) {
           animation: ekHeroIn 520ms cubic-bezier(.22, 1, .36, 1) backwards;
         }
+        .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-pillar, .ek-invite-card, .ek-step-card, .ek-search-tiles a) {
+          animation: ekCardCascade 480ms cubic-bezier(.22, 1, .36, 1) backwards;
+        }
+        .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-pillar, .ek-invite-card, .ek-step-card, .ek-search-tiles a):nth-child(2) { animation-delay: 60ms; }
+        .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-pillar, .ek-invite-card, .ek-step-card, .ek-search-tiles a):nth-child(3) { animation-delay: 120ms; }
+        .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-pillar, .ek-invite-card, .ek-step-card, .ek-search-tiles a):nth-child(4) { animation-delay: 180ms; }
+        .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-invite-card, .ek-search-tiles a):nth-child(5) { animation-delay: 240ms; }
+        .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-invite-card, .ek-search-tiles a):nth-child(6) { animation-delay: 300ms; }
+        .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-invite-card, .ek-search-tiles a):nth-child(n+7) { animation-delay: 340ms; }
         .ek-home .ek-search-bar {
           animation: ekGlowPulse 4s ease-in-out infinite;
           transition: transform 240ms ease, box-shadow 240ms ease;
@@ -694,6 +725,8 @@ export function HomePage() {
           gap: 0.9rem;
         }
         .ek-pillar {
+          position: relative;
+          overflow: hidden;
           padding: 1rem 1.1rem;
           border-radius: 14px;
           background: var(--surface);
@@ -701,12 +734,25 @@ export function HomePage() {
           display: flex;
           align-items: flex-start;
           gap: 0.8rem;
-          transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+          transition: transform 220ms cubic-bezier(.22, 1, .36, 1), border-color 220ms ease, box-shadow 220ms ease;
+        }
+        .ek-pillar::after {
+          content: "";
+          position: absolute;
+          top: 0;
+          left: 0;
+          width: 0;
+          height: 3px;
+          background: linear-gradient(90deg, var(--primary), var(--plum));
+          transition: width 260ms ease;
         }
         .ek-pillar:hover {
-          transform: translateY(-3px);
+          transform: translateY(-4px);
           border-color: var(--primary);
-          box-shadow: var(--shadow);
+          box-shadow: var(--shadow-hover);
+        }
+        .ek-pillar:hover::after {
+          width: 100%;
         }
         .ek-pillar-icon {
           width: 2.35rem;
@@ -791,8 +837,23 @@ export function HomePage() {
           object-fit: cover;
           transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
         }
+        .ek-cat-media::before {
+          content: "";
+          position: absolute;
+          top: 0;
+          left: 0;
+          width: 45%;
+          height: 100%;
+          background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.32), transparent);
+          transform: translateX(-140%) skewX(-18deg);
+          z-index: 2;
+          pointer-events: none;
+        }
+        .ek-cat-card:hover .ek-cat-media::before {
+          animation: ekSheenSweep 750ms ease;
+        }
         .ek-cat-card:hover .ek-cat-media img {
-          transform: scale(1.045);
+          transform: scale(1.06);
         }
         .ek-cat-badge {
           position: absolute;
@@ -1124,7 +1185,17 @@ export function HomePage() {
         }
         .ek-step-card[aria-pressed="true"] {
           border-color: var(--primary);
-          box-shadow: inset 0 0 0 1px var(--primary);
+          background: linear-gradient(145deg, var(--soft) 0%, var(--surface) 100%);
+          box-shadow: 0 12px 26px color-mix(in srgb, var(--primary) 15%, transparent), inset 0 0 0 1px var(--primary);
+          transform: translateY(-3px);
+        }
+        .ek-step-card[aria-pressed="true"] .ek-workflow-number {
+          color: #fff;
+          background: linear-gradient(135deg, var(--primary), var(--plum));
+          padding: 0.4rem 0.58rem;
+          border-radius: 12px;
+          font-size: 1.15rem;
+          box-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 28%, transparent);
         }
         .ek-workflow-number {
           color: var(--primary-dark);
@@ -1259,7 +1330,7 @@ export function HomePage() {
         }
 
 
-        .ek-home > section.container { width: min(100%, 84rem); }
+        .ek-home > section.container { width: 100%; max-width: none; padding-inline: clamp(1rem, 3.5vw, 4rem); }
         .ek-home .ek-sec-head { margin-bottom: 1.65rem; gap: .85rem 2rem; }
         .ek-home .ek-sec-head h2 {
           font: 500 clamp(2rem, 3.4vw, 3.2rem)/1.08 var(--home-display);
@@ -1554,6 +1625,113 @@ export function HomePage() {
           .ek-search-tiles span { display: none; }
         }
 
+        .ek-invite-grid {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 1.15rem;
+        }
+        .ek-invite-card {
+          position: relative;
+          display: grid;
+          grid-template-rows: auto 1fr;
+          border-radius: 1.5rem 1.5rem 1.5rem 0.5rem;
+          overflow: hidden;
+          border: 1px solid var(--border);
+          background: var(--surface);
+          text-decoration: none;
+          color: var(--text);
+          box-shadow: var(--shadow);
+          transition: transform 240ms cubic-bezier(.22, 1, .36, 1), box-shadow 240ms ease, border-color 240ms ease;
+        }
+        .ek-invite-card:hover {
+          transform: translateY(-6px);
+          border-color: var(--primary);
+          box-shadow: var(--shadow-hover);
+        }
+        .ek-invite-media {
+          position: relative;
+          aspect-ratio: 16 / 10;
+          overflow: hidden;
+          background: var(--soft);
+        }
+        .ek-invite-media::before {
+          content: "";
+          position: absolute;
+          top: 0;
+          left: 0;
+          width: 45%;
+          height: 100%;
+          background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+          transform: translateX(-140%) skewX(-18deg);
+          z-index: 2;
+          pointer-events: none;
+        }
+        .ek-invite-card:hover .ek-invite-media::before {
+          animation: ekSheenSweep 750ms ease;
+        }
+        .ek-invite-media img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
+          transition: transform 440ms cubic-bezier(.22, 1, .36, 1);
+        }
+        .ek-invite-card:hover .ek-invite-media img {
+          transform: scale(1.07);
+        }
+        .ek-invite-tag {
+          position: absolute;
+          top: 0.75rem;
+          left: 0.75rem;
+          z-index: 1;
+          padding: 0.24rem 0.65rem;
+          border-radius: 999px;
+          background: rgba(255, 255, 255, 0.92);
+          backdrop-filter: blur(8px);
+          color: var(--primary-dark);
+          font-size: 0.72rem;
+          font-weight: 700;
+          letter-spacing: 0.03em;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+        .ek-invite-body {
+          padding: 0.95rem 1.05rem;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 0.75rem;
+        }
+        .ek-invite-body strong { display: block; font-size: 1rem; color: var(--text); }
+        .ek-invite-arrow {
+          width: 2rem;
+          height: 2rem;
+          border-radius: 50%;
+          background: var(--soft);
+          color: var(--primary);
+          display: grid;
+          place-items: center;
+          font-weight: 700;
+          flex-shrink: 0;
+          transition: transform 200ms ease, background 200ms ease, color 200ms ease;
+        }
+        .ek-invite-card:hover .ek-invite-arrow {
+          transform: translateX(3px);
+          background: var(--primary);
+          color: #fff;
+        }
+        .ek-app-promo[data-visible="true"] .ek-app-phone {
+          animation: ekFloatSoft 5s ease-in-out infinite;
+        }
+        .ek-app-promo[data-visible="true"] .ek-app-alert {
+          animation: ekHeroIn .5s .55s backwards, ekBadgeFloat 3.6s ease-in-out 1s infinite;
+        }
+        @media (max-width: 68rem) {
+          .ek-invite-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 34rem) {
+          .ek-invite-grid { grid-template-columns: minmax(0, 1fr); }
+        }
+
         @media (prefers-reduced-motion: reduce) {
           .ek-home * { animation: none !important; transition-duration: 0.01ms !important; }
           .ek-home :is(a, button, article):hover,
@@ -1585,7 +1763,7 @@ export function HomePage() {
                   onChange={(e) => setHeroCategoryId(e.target.value)}
                 >
                   <option value="">All services</option>
-                  {categories.map((c) => (
+                  {categories.slice(0, 10).map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
                     </option>
@@ -1694,7 +1872,7 @@ export function HomePage() {
           </div>
         ) : (
           <div className="ek-cat-grid">
-            {categories.slice(0, 8).map((cat) => {
+            {categories.slice(0, 10).map((cat) => {
               const photo =
                 categoryPhotos[cat.name.trim().toLowerCase()] ?? categoryPhotoMap.get(cat.id) ?? palace;
               const count = cat.listing_count ?? 0;
@@ -1764,10 +1942,18 @@ export function HomePage() {
             </div>
             <Link className="ek-sec-link" to="/venues">Browse venues &rarr;</Link>
           </div>
-          <div className="ek-popular-row" aria-label="Venue keyword searches">
-            {VENUE_SEARCH_TYPES.map(({ label, search }) => (
-              <Link key={search} to={`/venues?search=${encodeURIComponent(search)}`}>{label}</Link>
-            ))}
+          <div className="ek-search-tiles" aria-label="Venue keyword searches">
+            {VENUE_SEARCH_TYPES.map(({ label, search }, idx) => {
+              const venueThumbs = [heroVenueImg, palace, reception, mandap, mountains, heroDecorImg];
+              const thumb = venueThumbs[idx % venueThumbs.length];
+              return (
+                <Link key={search} to={`/venues?search=${encodeURIComponent(search)}`}>
+                  <img src={thumb} loading="lazy" alt="" style={{ animationDelay: `${idx * 50}ms` }} />
+                  {label}
+                  <span aria-hidden="true">↗</span>
+                </Link>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -1804,7 +1990,7 @@ export function HomePage() {
               onChange={(e) => setFeaturedCatId(e.target.value)}
             >
               <option value="">All categories</option>
-              {categories.map((c) => (
+              {categories.slice(0, 10).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
@@ -1865,7 +2051,7 @@ export function HomePage() {
           </div>
         ) : (
           <div className="ek-vendor-grid">
-            {featuredListings.map((item) => {
+            {featuredListings.slice(0, 10).map((item) => {
               const saved = shortlistIds.includes(item.id);
               const inPackage = packageItems.some((p) => p.listingId === item.id);
               return (
@@ -1959,7 +2145,7 @@ export function HomePage() {
             </div>
 
             <div className="ek-occasion-tabs" role="group" aria-label="Event occasions">
-              {eventTypes.slice(0, 8).map((ev, idx) => (
+              {eventTypes.slice(0, 10).map((ev, idx) => (
                 <button
                   key={ev.id}
                   type="button"
@@ -2021,44 +2207,32 @@ export function HomePage() {
             View All 20+ Designs →
           </Link>
         </div>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
-            gap: "1rem",
-          }}
-        >
+        <div className="ek-invite-grid">
           {[
-            { title: "Shubh Vivah", sub: "Traditional Hindu Kalash & Toran", img: mandap, to: "/invitations" },
-            { title: "Royal Palace", sub: "Rajasthani Jharokha Arch", img: palace, to: "/invitations" },
-            { title: "Marigold & Haldi", sub: "Festive Floral Garlands", img: heroDecorImg, to: "/invitations" },
-            { title: "Save the Date", sub: "Shareable Digital Cards", img: wedding, to: "/invitations?type=save-date" },
+            { title: "Shubh Vivah", tag: "Traditional", sub: "Hindu Kalash & Toran", img: mandap, to: "/invitations" },
+            { title: "Royal Palace", tag: "Royal", sub: "Rajasthani Jharokha Arch", img: palace, to: "/invitations" },
+            { title: "Marigold & Haldi", tag: "Festive", sub: "Floral Garlands & Borders", img: heroDecorImg, to: "/invitations" },
+            { title: "Save the Date", tag: "Shareable", sub: "Digital Cards in Seconds", img: wedding, to: "/invitations?type=save-date" },
           ].map((card) => (
             <Link
               key={card.title}
               to={card.to}
-              className="ek-occasion-card"
-              style={{
-                display: "grid",
-                borderRadius: "16px",
-                overflow: "hidden",
-                border: "1px solid var(--border)",
-                background: "var(--surface)",
-                textDecoration: "none",
-                color: "var(--text)",
-              }}
+              className="ek-invite-card"
             >
-              <div style={{ aspectRatio: "16 / 10", overflow: "hidden" }}>
+              <div className="ek-invite-media">
+                <span className="ek-invite-tag">{card.tag}</span>
                 <img
                   src={card.img}
                   alt={card.title}
                   loading="lazy"
-                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
                 />
               </div>
-              <div style={{ padding: "0.85rem 1rem", display: "grid", gap: "0.2rem" }}>
-                <strong style={{ fontSize: "0.98rem" }}>{card.title}</strong>
-                <span className="ek-caption text-muted">{card.sub}</span>
+              <div className="ek-invite-body">
+                <div>
+                  <strong>{card.title}</strong>
+                  <span className="ek-caption text-muted">{card.sub}</span>
+                </div>
+                <span className="ek-invite-arrow" aria-hidden="true">→</span>
               </div>
             </Link>
           ))}

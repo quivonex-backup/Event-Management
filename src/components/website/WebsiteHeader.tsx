@@ -1164,6 +1164,13 @@ export function WebsiteHeader() {
             <span className="ek-drawer-row-label">{user ? "My profile" : "Sign in"}</span>
             <span className="ek-drawer-chevron" aria-hidden="true">&rsaquo;</span>
           </Link>
+          {!user && (
+            <Link state={navbarState} to="/register" className="ek-drawer-row ek-drawer-profile" onClick={closeMenus}>
+              <DrawerIcon name="profile" />
+              <span className="ek-drawer-row-label">Register</span>
+              <span className="ek-drawer-chevron" aria-hidden="true">&rsaquo;</span>
+            </Link>
+          )}
 
           {user && (
             <section className="ek-drawer-group" aria-labelledby="drawer-dashboards">
@@ -1621,9 +1628,23 @@ export function WebsiteHeader() {
                 </div>
               </>
             ) : (
-              <Link to="/login" className="ek-wmg-login-btn" onClick={closeMenus}>
-                Log in
-              </Link>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <Link to="/login" className="ek-wmg-login-btn" onClick={closeMenus}>
+                  Log in
+                </Link>
+                <Link
+                  to="/register"
+                  className="ek-wmg-login-btn"
+                  style={{
+                    background: "rgba(255, 255, 255, 0.16)",
+                    color: "#fff",
+                    border: "1px solid rgba(255, 255, 255, 0.45)",
+                  }}
+                  onClick={closeMenus}
+                >
+                  Register
+                </Link>
+              </div>
             )}
           </div>
 

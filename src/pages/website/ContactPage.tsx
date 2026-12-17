@@ -1,7 +1,8 @@
-﻿import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { createSupportTicket, type TicketCategory } from "../../api/platform";
 import { useAuth } from "../../context/AuthContext";
+import { usePackage } from "../../context/PackageContext";
 import "./contact.css";
 
 const email = "support@eventkarya.in";
@@ -19,6 +20,7 @@ function Icon({ path }: { path: string }) {
 
 export default function ContactPage() {
   const { user, portalView } = useAuth();
+  const { showToast } = usePackage();
   const supportPath = "/" + portalView + "/support";
   const [topic, setTopic] = useState(topics[0]);
   const [subject, setSubject] = useState("");
@@ -41,7 +43,9 @@ export default function ContactPage() {
     if (busy) return;
     clearFeedback();
     if (!subject.trim() || !message.trim()) {
-      setError("Enter a subject and message before continuing.");
+      const msg = "Enter a subject and message before continuing.";
+      setError(msg);
+      showToast(msg, { tone: "error" });
       return;
     }
     if (!user) {
@@ -54,6 +58,7 @@ export default function ContactPage() {
     try {
       await createSupportTicket(portalView, { subject: subject.trim(), category: topic.id, message: message.trim(), attachment: file });
       setSent(true);
+      showToast("Support ticket submitted.", { tone: "success" });
       setFile(null);
       setSubject("");
       setMessage("");

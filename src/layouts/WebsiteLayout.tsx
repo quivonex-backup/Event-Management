@@ -376,6 +376,21 @@ export function WebsiteLayout() {
         <aside
           className="ek-site-plan-summary"
           aria-label="Event plan and shortlist summary"
+          style={{
+            position: "fixed",
+            top: "auto",
+            right: "auto",
+            bottom: "1.25rem",
+            left: "1.25rem",
+            width: "auto",
+            maxWidth: "calc(100vw - 2.5rem)",
+            margin: 0,
+            zIndex: 45,
+            borderRadius: "999px",
+            padding: "0.55rem 0.75rem 0.55rem 1.15rem",
+            borderLeft: "4px solid var(--primary)",
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.14)",
+          }}
         >
           <div className="ek-site-plan-copy">
             <strong>

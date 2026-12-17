@@ -100,7 +100,7 @@ function SupplierDropdown({ label, value, options, onChange }: {
 
 export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { location } = useAuth();
+  const { location, ownBusinessName } = useAuth();
   const categoryFromUrl = searchParams.get("category") ?? searchParams.get("category_id") ?? "";
   const {
     items: packageItems,
@@ -162,7 +162,10 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
     selectedCityId, searchText, minPrice, maxPrice, sort, page, attempt]);
   const [result, setResult] = useState<{ key: string; rows: PublicListingCard[]; count: number; pages: number; error?: string }>();
   const currentResult = result?.key === searchKey ? result : undefined;
-  const displayedListings = currentResult?.rows ?? [];
+  const ownBiz = ownBusinessName?.trim().toLowerCase() || "";
+  const displayedListings = (currentResult?.rows ?? []).filter(
+    (row) => !ownBiz || row.business_name.trim().toLowerCase() !== ownBiz,
+  );
   const totalCount = currentResult?.count ?? 0;
   const totalPages = currentResult?.pages ?? 1;
   const loading = showResults && !currentResult;

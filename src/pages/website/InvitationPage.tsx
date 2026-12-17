@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { useAuth } from "../../context/AuthContext";
 import "./wedding-tools.css";
 
 const designs = [
@@ -247,6 +248,7 @@ function InvitationFrame({ design, ink }: { design: Design; ink: string }) {
 }
 
 export default function InvitationPage() {
+  const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const saveDate = params.get("type") === "save-date";
   const [names, setNames] = useState("");
@@ -255,6 +257,7 @@ export default function InvitationPage() {
   const [ink, setInk] = useState("#185783");
   const [design, setDesign] = useState<Design>("Shubh Vivah");
   const [showForm, setShowForm] = useState(false);
+  const [authPrompt, setAuthPrompt] = useState(false);
   const textColor = design === "Moonlit" ? "#fff5de" : ink;
   const card = useRef<SVGSVGElement>(null);
   const heading = saveDate ? "Save the date" : "Wedding invitation";
@@ -263,6 +266,10 @@ export default function InvitationPage() {
   }) : "Your wedding date";
 
   function download() {
+    if (!user) {
+      setAuthPrompt(true);
+      return;
+    }
     if (!card.current) return;
     const source = new XMLSerializer().serializeToString(card.current);
     const url = URL.createObjectURL(new Blob([source], { type: "image/svg+xml" }));
@@ -366,8 +373,8 @@ export default function InvitationPage() {
                   <InvitationFrame design={option} ink={ink} />
                   <g fill={option === "Moonlit" || option === "Sangeet Night" ? "#fff5de" : ink} textAnchor="middle" fontFamily="Georgia, serif">
                     <text x="300" y="252" fontSize="24" letterSpacing="3">{heading.toUpperCase()}</text>
-                    <text x="300" y="405" fontSize="46">{names.trim() || "Aditi & Aarav"}</text>
-                    <text x="300" y="520" fontSize="24">{date ? formattedDate : "12 December 2026"}</text>
+                    {names.trim() && <text x="300" y="405" fontSize="46">{names.trim()}</text>}
+                    {date && <text x="300" y="520" fontSize="24">{formattedDate}</text>}
                   </g>
                 </svg>
               </div>
@@ -400,12 +407,25 @@ export default function InvitationPage() {
               ))}
             </div>
           </fieldset>
-          <label className="field">Couple’s names<input required maxLength={38} value={names} placeholder="Aditi & Aarav" onChange={e => setNames(e.target.value)} /></label>
+          <label className="field">Couple’s names<input required maxLength={38} value={names} placeholder="Veera & Aarav" onChange={e => setNames(e.target.value)} /></label>
           <label className="field">Wedding date<input required type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
           <label className="field">Venue or city<input required maxLength={50} value={venue} placeholder="Udaipur, Rajasthan" onChange={e => setVenue(e.target.value)} /></label>
           <label className="field">Card colour<select value={ink} onChange={e => setInk(e.target.value)}>
             <option value="#185783">Sapphire</option><option value="#12634d">Jade</option><option value="#78375c">Rose</option>
           </select></label>
+          {!user && authPrompt && (
+            <div className="alert alert-error" role="alert" style={{ display: "grid", gap: "0.55rem" }}>
+              <span>Please log in or register first to download your invitation card.</span>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <Link className="btn btn-primary btn-sm" to="/login?redirect=/invitations">
+                  Log in
+                </Link>
+                <Link className="btn btn-secondary btn-sm" to="/register?redirect=/invitations">
+                  Register
+                </Link>
+              </div>
+            </div>
+          )}
           <button className="btn btn-primary" disabled={!names.trim() || !venue.trim() || !date}>Download card (SVG)</button>
           <small>Your details stay in this tab. Download the card before leaving.</small>
         </form>

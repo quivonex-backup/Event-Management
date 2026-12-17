@@ -9,6 +9,8 @@ import { login } from "../../api/auth";
 import { extractFieldErrors } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
+import "./auth-mobile.css";
+import wideBackground from "../../assets/diwali-wide.jpg";
 
 function getSafeRedirect(value: string | null): string | null {
   if (!value) return null;
@@ -114,25 +116,34 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="ek-login-page">
+    <main
+      className="ek-login-page"
+    >
       <style>{`
         .ek-login-page {
-          padding: clamp(16px, 4vw, 48px);
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          min-height: calc(100vh - 64px);
           color: var(--text);
-          background: var(--background);
+          background: #1a101e url("${wideBackground}") 26% 30% / cover no-repeat;
         }
 
         .ek-login-shell {
           display: grid;
-          grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
-          width: 100%;
-          max-width: 920px;
-          margin-inline: auto;
+          grid-template-columns: minmax(0, 1fr);
+          max-width: 460px;
+          grid-column: 2;
+          justify-self: center;
+          align-self: center;
+          width: calc(100% - 48px);
+          margin-block: 32px;
           overflow: hidden;
-          border: 1px solid var(--border);
+          border: 1px solid rgba(255, 255, 255, 0.48);
           border-radius: 20px;
-          background: var(--surface);
-          box-shadow: 0 12px 36px rgb(0 0 0 / 5%);
+          background: rgba(255, 255, 255, 0.74);
+          backdrop-filter: blur(16px);
+          -webkit-backdrop-filter: blur(16px);
+          box-shadow: 0 24px 60px rgb(0 0 0 / 24%);
         }
 
         .ek-login-intro {
@@ -396,115 +407,12 @@ export default function LoginPage() {
           }
         }
 
-        @media (max-width: 700px) {
-          .ek-login-shell {
-            grid-template-columns: minmax(0, 1fr);
-            max-width: 480px;
-            border-radius: 16px;
-          }
-
-          .ek-login-intro {
-            gap: 12px;
-            padding: 20px;
-          }
-
-          .ek-login-brand {
-            font-size: 12px;
-          }
-
-          .ek-login-intro h2 {
-            margin-bottom: 7px;
-            font-size: 22px;
-          }
-
-          .ek-login-intro-copy {
-            font-size: 13px;
-            line-height: 1.55;
-          }
-
-          .ek-login-benefits,
-          .ek-login-intro-note {
-            display: none;
-          }
-
-          .ek-login-main {
-            padding: 24px 20px;
-          }
-
-          .ek-login-description {
-            margin-bottom: 20px;
-          }
-        }
-
-        @media (max-width: 360px) {
-          .ek-login-page {
-            padding: 10px;
-          }
-
-          .ek-login-main {
-            padding: 22px 16px;
-          }
-
-          .ek-login-intro {
-            padding: 18px 16px;
-          }
-        }
       `}</style>
 
       <section
         className="ek-login-shell"
         aria-labelledby="ek-login-heading"
       >
-        <aside className="ek-login-intro">
-          <Link className="ek-login-brand" to="/">
-            Event Karya
-          </Link>
-
-          <div>
-            <h2>Your next event starts here.</h2>
-            <p className="ek-login-intro-copy">
-              Explore services, organise your event and keep track of
-              your requests.
-            </p>
-          </div>
-
-          <div className="ek-login-benefits">
-            <div className="ek-login-benefit">
-              <span className="ek-login-icon" aria-hidden="true">
-                ✓
-              </span>
-              <div>
-                <strong>Plan with clarity</strong>
-                <p>Keep your shortlisted services and requirements together.</p>
-              </div>
-            </div>
-
-            <div className="ek-login-benefit">
-              <span className="ek-login-icon" aria-hidden="true">
-                ✓
-              </span>
-              <div>
-                <strong>Follow your requests</strong>
-                <p>Return to your dashboard to see progress and updates.</p>
-              </div>
-            </div>
-
-            <div className="ek-login-benefit">
-              <span className="ek-login-icon" aria-hidden="true">
-                ✓
-              </span>
-              <div>
-                <strong>Manage your business</strong>
-                <p>Use your supplier account to manage listings and leads.</p>
-              </div>
-            </div>
-          </div>
-
-          <p className="ek-login-intro-note">
-            One account for planning events and offering your services.
-          </p>
-        </aside>
-
         <div className="ek-login-main">
           <p className="ek-login-eyebrow">Sign in</p>
 

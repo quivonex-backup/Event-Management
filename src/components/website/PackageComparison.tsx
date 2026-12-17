@@ -11,6 +11,7 @@ import {
   type PublicListingDetail,
 } from "../../api/platform";
 import { useComparison } from "../../context/useComparison";
+import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
 import "./package-comparison.css";
 
@@ -361,7 +362,12 @@ function Check({ value }: { value: boolean | null }) {
 }
 
 export default function ComparePage() {
-  const { listings, toggle, clear } = useComparison();
+  const { ownBusinessName } = useAuth();
+  const ownBiz = ownBusinessName?.trim().toLowerCase() || "";
+  const { listings: rawListings, toggle, clear } = useComparison();
+  const listings = rawListings.filter(
+    (row) => !ownBiz || row.business_name.trim().toLowerCase() !== ownBiz,
+  );
   const { addItem, items, details } = usePackage();
   const [params, setParams] = useSearchParams();
   const categories = new Map(listings.map((row) => [row.category.id, row.category.name]));
@@ -399,7 +405,13 @@ export default function ComparePage() {
     setLoadingCatBusinesses(true);
     searchBrowseListings({ category_id: browseCatId, page_size: 50 })
       .then((res) => {
-        if (mounted) setCatBusinesses(res.results || []);
+        if (mounted) {
+          setCatBusinesses(
+            (res.results || []).filter(
+              (row) => !ownBiz || row.business_name.trim().toLowerCase() !== ownBiz,
+            ),
+          );
+        }
       })
       .catch(() => {
         if (mounted) setCatBusinesses([]);

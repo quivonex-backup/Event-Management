@@ -1,0 +1,76 @@
+@media (max-width: 54rem) {
+  .registration-page {
+    --auth-photo: url("../../assets/registration-mandap.jpg");
+  }
+
+  .ek-login-page {
+    --auth-photo: url("../../assets/diwali-wide.jpg");
+  }
+
+  main:is(.ek-login-page, .registration-page) {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    min-height: calc(100svh - 64px);
+    background: #4a2e1b var(--auth-photo) right center / cover no-repeat;
+  }
+
+  .ek-login-page::before,
+  .registration-page::before {
+    content: "";
+    height: clamp(176px, 53vw, 300px);
+    background: #4a2e1b var(--auth-photo) left 30% / 190% auto no-repeat;
+  }
+
+  .ek-login-page::before {
+    background-position: left 18%;
+  }
+
+  main > :is(.ek-login-shell, .registration-shell) {
+    grid-column: 1;
+    width: 100%;
+    max-width: 560px;
+    margin: -20px 0 0;
+    position: relative;
+    border: 0;
+    border-radius: 22px 22px 0 0;
+    background: rgb(255 239 220 / 68%);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    box-shadow: none;
+  }
+
+  main :is(.ek-login-main, .registration-main) {
+    padding: 20px clamp(16px, 5vw, 28px) max(24px, env(safe-area-inset-bottom));
+  }
+
+  main :is(.ek-login-description, .registration-description) {
+    margin: 6px 0 16px;
+    line-height: 1.45;
+  }
+
+  main :is(.ek-login-field, .registration-field) label {
+    font-size: 14px;
+  }
+
+  :is(.ek-login-field, .registration-field) input {
+    min-height: 48px !important;
+    font-size: 16px !important;
+  }
+
+  main:is(.ek-login-page, .registration-page) .btn {
+    min-height: 48px;
+  }
+
+  main .ek-login-register {
+    margin-top: 16px;
+    padding-top: 12px;
+  }
+}
+
+@media (min-width: 36rem) and (max-width: 54rem) {
+  .ek-login-page::before,
+  .registration-page::before {
+    background-size: 150% auto;
+    background-position: left 20%;
+  }
+}

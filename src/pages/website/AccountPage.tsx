@@ -330,6 +330,25 @@ export function AccountPage({
       return;
     }
 
+    const errs: Record<string, string> = {};
+    if (fullName.trim().length < 2) {
+      errs.full_name = "Enter your full name (at least 2 characters).";
+    }
+    const cleanPhone = phone.replace(/[\s-]/g, "");
+    if (!cleanPhone || !/^\+?\d{10,13}$/.test(cleanPhone)) {
+      errs.phone = "Enter a valid 10-digit mobile number.";
+    }
+    if (pincode.trim() && !/^\d{6}$/.test(pincode.trim())) {
+      errs.pincode = "Enter a valid 6-digit pincode.";
+    }
+    if (Object.keys(errs).length > 0) {
+      const firstMsg = Object.values(errs)[0];
+      setProfileErrors(errs);
+      setProfileError(firstMsg);
+      showToast(firstMsg, { tone: "error" });
+      return;
+    }
+
     profilePending.current = true;
     setSavingProfile(true);
     setProfileError("");
@@ -861,8 +880,41 @@ export function AccountPage({
         .settings-confirm { width: 100%; padding: 1rem; background: var(--page); border-radius: .7rem; overflow-wrap: anywhere; }
         .settings-confirm p { margin: 0 0 .75rem; }
         .settings-buttons { justify-content: flex-end; }
+        @keyframes settingsFadeIn {
+          from { opacity: 0; transform: translateY(12px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .account-security-grid {
+          display: grid;
+          gap: 1.15rem;
+          animation: settingsFadeIn 320ms cubic-bezier(.22, 1, .36, 1);
+        }
+        .account-security-cards {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+          gap: 0.85rem;
+        }
+        .account-sec-stat {
+          padding: 1rem 1.15rem;
+          border-radius: 14px;
+          border: 1px solid var(--border);
+          background: var(--surface);
+          display: grid;
+          gap: 0.25rem;
+          transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
+        }
+        .account-sec-stat:hover {
+          transform: translateY(-3px);
+          border-color: var(--primary);
+          box-shadow: var(--shadow);
+        }
         .account-security {
-          max-width: 620px;
+          max-width: 680px;
+          padding: 1.35rem 1.45rem;
+          border-radius: 16px;
+          border: 1px solid var(--border);
+          background: var(--surface);
+          box-shadow: var(--shadow);
         }
 
         .account-password {
@@ -1472,9 +1524,30 @@ export function AccountPage({
               )}
 
               {tab === "security" && (
-                <section className="account-panel">
+                <section className="account-panel account-security-grid">
+                  <div className="account-security-cards">
+                    <div className="account-sec-stat">
+                      <span className="ek-caption text-muted">Account status</span>
+                      <strong style={{ color: "var(--success)" }}>✓ Active &amp; Verified</strong>
+                    </div>
+                    <div className="account-sec-stat">
+                      <span className="ek-caption text-muted">Signed in email</span>
+                      <strong style={{ overflowWrap: "anywhere" }}>{user.email}</strong>
+                    </div>
+                    <div className="account-sec-stat">
+                      <span className="ek-caption text-muted">Quick actions</span>
+                      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.15rem" }}>
+                        <Link className="btn btn-secondary btn-sm" to="/account/profile">Edit profile</Link>
+                        <Link className="btn btn-ghost btn-sm" to="/contact">Support</Link>
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="account-security">
-                    <h2>Change password</h2>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", marginBottom: "0.35rem" }}>
+                      <span className="badge" style={{ background: "var(--soft)", color: "var(--primary)" }}>🔒 Security</span>
+                      <h2 style={{ margin: 0 }}>Change password</h2>
+                    </div>
 
                     <p className="account-description">
                       Choose a strong password. After updating it, you’ll

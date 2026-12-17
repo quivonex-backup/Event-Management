@@ -167,7 +167,7 @@ export function PackageBuilderPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const draftIdParam = searchParams.get("draftId");
-  const { user, location } = useAuth();
+  const { user, location, ownBusinessName } = useAuth();
   const {
     items,
     details,
@@ -420,7 +420,12 @@ export function PackageBuilderPage() {
     searchBrowseListings(listingQuery(1))
       .then((res) => {
         if (!active) return;
-        setCatalogListings(res.results ?? []);
+        const ownBiz = ownBusinessName?.trim().toLowerCase() || "";
+        setCatalogListings(
+          (res.results ?? []).filter(
+            (row) => !ownBiz || row.business_name.trim().toLowerCase() !== ownBiz,
+          ),
+        );
         setListingPage(1);
         setHasMoreListings(1 < (res.total_pages ?? 1));
       })

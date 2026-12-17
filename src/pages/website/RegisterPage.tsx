@@ -11,6 +11,8 @@ import { extractFieldErrors } from "../../api/client";
 import { OtpInputBoxes } from "../../components/ui/PlatformUI";
 import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
+import "./auth-mobile.css";
+import weddingBackground from "../../assets/registration-mandap.jpg";
 
 type Step = "email" | "otp" | "details" | "complete";
 
@@ -298,25 +300,36 @@ export default function RegisterPage() {
   }
 
   return (
-    <main className="registration-page">
+    <main
+      className="registration-page"
+    >
       <style>{`
         .registration-page {
-          padding: clamp(16px, 4vw, 48px);
-          background: var(--background);
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          min-height: calc(100vh - 64px);
+          background: #4a2e1b url("${weddingBackground}") 23% top / cover no-repeat;
+          /* The turban starts 145px down the 1672px-wide photo. Keep the bottom covered. */
+          background-position-y: max(100%, calc(32px - 8.67vw));
           color: var(--text);
         }
 
         .registration-shell {
           display: grid;
-          grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
-          width: 100%;
-          max-width: 960px;
-          margin-inline: auto;
+          grid-template-columns: minmax(0, 1fr);
+          max-width: 490px;
+          grid-column: 2;
+          justify-self: center;
+          align-self: center;
+          width: calc(100% - 48px);
+          margin-block: 32px;
           overflow: hidden;
-          border: 1px solid var(--border);
+          border: 1px solid rgba(255, 255, 255, 0.48);
           border-radius: 20px;
-          background: var(--surface);
-          box-shadow: 0 12px 36px rgb(0 0 0 / 5%);
+          background: rgba(255, 255, 255, 0.48);
+          backdrop-filter: blur(18px);
+          -webkit-backdrop-filter: blur(18px);
+          box-shadow: 0 24px 60px rgb(0 0 0 / 24%);
         }
 
         .registration-intro {
@@ -649,62 +662,26 @@ export default function RegisterPage() {
           }
         }
 
-        @media (max-width: 700px) {
-          .registration-shell {
-            grid-template-columns: minmax(0, 1fr);
-            max-width: 480px;
-            border-radius: 16px;
-          }
-
-          .registration-intro {
-            padding: 20px;
-            gap: 0;
-          }
-
-          .registration-intro h2 {
-            margin: 8px 0;
-            font-size: 22px;
-          }
-
-          .registration-intro-copy {
-            font-size: 13px;
-          }
-
-          .registration-benefits,
-          .registration-note {
-            display: none;
-          }
-
-          .registration-main {
-            padding: 22px 18px;
-          }
-
+        @media (max-width: 54rem) {
           .registration-progress {
-            gap: 7px;
-            margin-bottom: 20px;
-          }
-
-          .registration-progress li {
-            font-size: 11px;
-          }
-        }
-
-        @media (max-width: 360px) {
-          .registration-page {
-            padding: 10px;
-          }
-
-          .registration-main {
-            padding: 20px 14px;
+            gap: 4px;
+            margin-bottom: 18px;
           }
 
           .registration-progress li {
             flex-direction: column;
-            align-items: flex-start;
+            gap: 4px;
+            text-align: center;
           }
 
           .registration-actions > .btn {
             flex: 1 1 100%;
+          }
+
+          .registration-footer {
+            margin-top: 16px;
+            padding-top: 12px;
+            text-align: center;
           }
         }
 
@@ -719,51 +696,6 @@ export default function RegisterPage() {
         className="registration-shell"
         aria-labelledby="registration-heading"
       >
-        <aside className="registration-intro">
-          <div>
-            <p className="registration-eyebrow">Event Karya</p>
-            <h2>Great events start with a simple plan.</h2>
-            <p className="registration-intro-copy">
-              Find services, organise your requirements and track your event
-              requests in one place.
-            </p>
-          </div>
-
-          <div className="registration-benefits">
-            <div className="registration-benefit">
-              <span className="registration-benefit-icon" aria-hidden="true">
-                1
-              </span>
-              <div>
-                <strong>Explore your options</strong>
-                <p>Browse services for your location and event.</p>
-              </div>
-            </div>
-
-            <div className="registration-benefit">
-              <span className="registration-benefit-icon" aria-hidden="true">
-                2
-              </span>
-              <div>
-                <strong>Build your event plan</strong>
-                <p>Shortlist services and submit your requirements.</p>
-              </div>
-            </div>
-
-            <div className="registration-benefit">
-              <span className="registration-benefit-icon" aria-hidden="true">
-                3
-              </span>
-              <div>
-                <strong>Manage your profile</strong>
-                <p>Save your address and contact details.</p>
-              </div>
-            </div>
-          </div>
-
-          <p className="registration-note">{content.note}</p>
-        </aside>
-
         <div className="registration-main">
           {step !== "complete" && (
             <ol
