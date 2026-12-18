@@ -1,4 +1,4 @@
-import planning from "../../assets/hero.jpg";
+import planning from "../../assets/sky-palace.jpg";
 import reception from "../../assets/sky-reception.jpg";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";

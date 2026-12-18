@@ -171,13 +171,14 @@ export function WebsiteLayout() {
           align-items: center;
           gap: 10px;
           width: min(520px, calc(100% - 24px));
-          margin: 12px max(12px, var(--container-gutter)) 0 auto;
+          margin: 12px auto;
           padding: 10px 12px;
           border: 1px solid var(--border);
+          border-left: 4px solid var(--primary);
           border-radius: 14px;
           background: var(--surface);
           color: var(--text);
-          box-shadow: 0 8px 30px rgb(0 0 0 / 12%);
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
         }
 
         .ek-site-plan-copy {
@@ -268,22 +269,25 @@ export function WebsiteLayout() {
           font-weight: 700;
         }
 
-        @media (max-width: 30rem) {
+        @media (min-width: 960px) {
           .ek-site-plan-summary {
-            grid-template-columns: minmax(0, 1fr) auto;
-            gap: 6px;
-            margin-inline: auto;
+            position: fixed;
+            bottom: 1.25rem;
+            left: 1.25rem;
+            width: auto;
+            max-width: calc(100vw - 2.5rem);
+            margin: 0;
+            z-index: 45;
+            border-radius: 999px;
+            padding: 0.55rem 0.75rem 0.55rem 1.15rem;
           }
-
-          .ek-site-plan-summary .btn {
-            grid-column: 1 / -1;
-            grid-row: 2;
-          }
-
           .ek-site-plan-summary .ek-site-dismiss {
-            grid-area: 1 / 2;
+            width: 32px;
+            height: 32px;
           }
         }
+
+        .ek-plan-mobile { display: none; }
 
         .ek-site-bottom-link:focus-visible,
         .ek-site-dismiss:focus-visible,
@@ -303,14 +307,49 @@ export function WebsiteLayout() {
 
         @media (max-width: 959px) {
           .ek-site-layout {
-            padding-bottom: calc(72px + env(safe-area-inset-bottom));
+            padding-bottom: calc(${showSummary ? 148 : 72}px + env(safe-area-inset-bottom));
           }
 
-          .ek-site-bottom-nav {
+          .ek-site-dock {
             position: fixed;
             inset-inline: 0;
             bottom: 0;
             z-index: 90;
+          }
+
+          .ek-site-plan-summary {
+            width: 100%;
+            margin: 0;
+            padding: 9px 6px 9px 16px;
+            gap: 4px;
+            border: 0;
+            border-radius: 0;
+            box-shadow: 0 -4px 18px rgb(0 0 0 / 10%);
+          }
+
+          .ek-site-plan-copy, .ek-plan-desktop { display: none; }
+          .ek-plan-mobile { display: block; }
+
+          .ek-site-plan-summary > .ek-plan-mobile {
+            min-width: 0;
+            font-size: 16px;
+            line-height: 1.3;
+            overflow-wrap: anywhere;
+          }
+
+          .ek-plan-mobile small {
+            display: block;
+            color: var(--muted);
+            font-size: 12px;
+          }
+
+          .ek-site-plan-summary .ek-site-dismiss {
+            border: 0;
+            font-size: 20px;
+            color: var(--muted);
+          }
+
+          .ek-site-bottom-nav {
             display: grid;
             grid-template-columns: repeat(4, minmax(0, 1fr));
             align-items: stretch;
@@ -372,67 +411,6 @@ export function WebsiteLayout() {
 
       <WebsiteHeader />
 
-      {showSummary && (
-        <aside
-          className="ek-site-plan-summary"
-          aria-label="Event plan and shortlist summary"
-          style={{
-            position: "fixed",
-            top: "auto",
-            right: "auto",
-            bottom: "1.25rem",
-            left: "1.25rem",
-            width: "auto",
-            maxWidth: "calc(100vw - 2.5rem)",
-            margin: 0,
-            zIndex: 45,
-            borderRadius: "999px",
-            padding: "0.55rem 0.75rem 0.55rem 1.15rem",
-            borderLeft: "4px solid var(--primary)",
-            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.14)",
-          }}
-        >
-          <div className="ek-site-plan-copy">
-            <strong>
-              {items.length > 0
-                ? `${items.length} ${
-                    items.length === 1 ? "service" : "services"
-                  } in your plan`
-                : "Your shortlist is ready"}
-            </strong>
-
-            <span>
-              {items.length > 0 && (
-                <>Estimated total: {formatINR(estimatedTotal)}</>
-              )}
-
-              {items.length > 0 && shortlistIds.length > 0 && " · "}
-
-              {shortlistIds.length > 0 &&
-                `${shortlistIds.length} shortlisted`}
-            </span>
-          </div>
-
-          <Link
-            className="btn btn-primary btn-sm"
-            to="/package-builder"
-            style={{ borderRadius: "999px", paddingInline: "1rem" }}
-          >
-            Open my plan →
-          </Link>
-
-          <button
-            type="button"
-            className="ek-site-dismiss"
-            aria-label="Hide event plan summary"
-            onClick={() => setDrawerHidden(true)}
-            style={{ borderRadius: "999px", width: "32px", height: "32px" }}
-          >
-            <span aria-hidden="true">×</span>
-          </button>
-        </aside>
-      )}
-
       <div id="main-content" className="ek-site-content" tabIndex={-1}>
         <Outlet />
       </div>
@@ -441,31 +419,88 @@ export function WebsiteLayout() {
       <FirstVisitTerms />
       <WelcomeGuideModal />
 
-      <nav
-        className="ek-site-bottom-nav"
-        aria-label="Mobile quick navigation"
-      >
-        {navigation.map((item) => (
-          <NavLink
-            key={item.label}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) =>
-              `ek-site-bottom-link${
-                isActive ? " active" : ""
-              }`
-            }
-            aria-label={item.label}
+      <div className="ek-site-dock">
+        {showSummary && (
+          <aside
+            className="ek-site-plan-summary"
+            aria-label="Event plan and shortlist summary"
           >
-            <span className="ek-site-bottom-icon">
-              <NavigationIcon name={item.icon} />
+            <div className="ek-plan-mobile">
+              <strong>{items.length ? formatINR(estimatedTotal) : "Your shortlist"}</strong>
+              <small>
+                {items.length > 0 && (items.length === 1 ? "1 service" : items.length + " services")}
+                {items.length > 0 && shortlistIds.length > 0 && " \u00b7 "}
+                {shortlistIds.length > 0 && shortlistIds.length + " shortlisted"}
+              </small>
+            </div>
+            <div className="ek-site-plan-copy">
+              <strong>
+                {items.length > 0
+                  ? `${items.length} ${
+                      items.length === 1 ? "service" : "services"
+                    } in your plan`
+                  : "Your shortlist is ready"}
+              </strong>
 
-            </span>
+              <span>
+                {items.length > 0 && (
+                  <>Estimated total: {formatINR(estimatedTotal)}</>
+                )}
 
-            <span>{item.label}</span>
-          </NavLink>
-        ))}
-      </nav>
+                {items.length > 0 && shortlistIds.length > 0 && " · "}
+
+                {shortlistIds.length > 0 &&
+                  `${shortlistIds.length} shortlisted`}
+              </span>
+            </div>
+
+            <Link
+              className="btn btn-primary btn-sm"
+              to="/package-builder"
+              style={{ borderRadius: "999px", paddingInline: "1rem" }}
+            >
+              <span className="ek-plan-desktop">Open my plan &rarr;</span>
+              <span className="ek-plan-mobile">View plan</span>
+            </Link>
+
+            <button
+              type="button"
+              className="ek-site-dismiss"
+              aria-label="Hide event plan summary"
+              onClick={() => setDrawerHidden(true)}
+              style={{ borderRadius: "999px" }}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          </aside>
+        )}
+
+        <nav
+          className="ek-site-bottom-nav"
+          aria-label="Mobile quick navigation"
+        >
+          {navigation.map((item) => (
+            <NavLink
+              key={item.label}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) =>
+                `ek-site-bottom-link${
+                  isActive ? " active" : ""
+                }`
+              }
+              aria-label={item.label}
+            >
+              <span className="ek-site-bottom-icon">
+                <NavigationIcon name={item.icon} />
+
+              </span>
+
+              <span>{item.label}</span>
+            </NavLink>
+          ))}
+        </nav>
+      </div>
 
       <div
         className="ek-site-toasts"

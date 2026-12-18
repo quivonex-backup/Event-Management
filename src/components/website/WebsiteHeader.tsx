@@ -57,6 +57,20 @@ export function WebsiteHeader() {
   const routerLocation = useLocation();
   const navigate = useNavigate();
   const headerRef = useRef<HTMLElement>(null);
+  const topbarRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const header = headerRef.current;
+    const topbar = topbarRef.current;
+    if (!header || !topbar) return;
+
+    // Let the utility strip scroll past the viewport before the navbar sticks.
+    const observer = new ResizeObserver(() => {
+      header.style.top = `-${topbar.getBoundingClientRect().height}px`;
+    });
+    observer.observe(topbar, { box: "border-box" });
+    return () => observer.disconnect();
+  }, []);
   const searchDialog = useRef<HTMLDialogElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const menuDialogRef = useRef<HTMLDialogElement>(null);
@@ -1209,7 +1223,7 @@ export function WebsiteHeader() {
       </dialog>
 
       {/* Tier 1: WedMeGood-style Top Strip (City Selector + Reviews + Vendor CTA + Theme) */}
-      <div className="ek-wmg-topbar">
+      <div className="ek-wmg-topbar" ref={topbarRef}>
         <div className="container ek-wmg-topbar-inner">
           <div className="ek-wmg-top-left">
             <span className="ek-wmg-tagline">

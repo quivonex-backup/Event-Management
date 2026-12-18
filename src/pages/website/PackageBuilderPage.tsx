@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { extractFieldErrors } from "../../api/client";
+import { describeTiming, periodAt, periods, readRequestNotes, requestNotes } from "../../lib/eventTiming";
 import {
   addCustomerRequestItem,
   createCustomerRequest,
   fetchBrowseCategories,
   fetchCatalogCategories,
   fetchEventTypes,
+  fetchVenueTypes,
   fetchStates,
   formatINR,
   formatPriceUnit,
@@ -23,6 +25,7 @@ import {
   type CityItem,
   type CustomerRequestDetail,
   type EventTypeItem,
+  type VenueTypeItem,
   type PincodeLookupResult,
   type PublicListingCard,
   type StateItem,
@@ -203,6 +206,7 @@ export function PackageBuilderPage() {
   const [citiesError, setCitiesError] = useState("");
   const [cityAttempt, setCityAttempt] = useState(0);
   const [eventTypes, setEventTypes] = useState<EventTypeItem[]>([]);
+  const [venueTypes, setVenueTypes] = useState<VenueTypeItem[]>([]);
   const [states, setStates] = useState<StateItem[]>([]);
   const [cities, setCities] = useState<CityItem[]>([]);
   const [allCategories, setAllCategories] = useState<CategoryItem[]>([]);
@@ -263,13 +267,17 @@ export function PackageBuilderPage() {
   const categories = placeCategories.length > 0 ? placeCategories : allCategories;
 
   // ---------------------------------------------------------------------------
-  // Step 1 validation (mirrors the backend rules in event_requests/serializers.py)
+  // Event details needed for review. Drafts may omit the time of day.
   // ---------------------------------------------------------------------------
   const step0Errors = useMemo(() => {
     const errs: Record<string, string> = {};
     if (!details.eventTypeId) errs.eventType = "Select the type of event.";
     if (!details.eventDate) errs.eventDate = "Choose your event date.";
     else if (details.eventDate < minDate) errs.eventDate = "Choose a date after today.";
+    if (!details.period) errs.period = "Choose a time of day or select Not decided.";
+    if (details.startTime && details.startTime === details.endTime) {
+      errs.endTime = "Choose a different end time or leave it blank.";
+    }
     if (!/^\d+$/.test(details.guestCount) || guestsNum < 1) {
       errs.guests = "Enter how many guests are coming.";
     } else if (guestsNum > MAX_GUESTS) {
@@ -291,6 +299,9 @@ export function PackageBuilderPage() {
   }, [
     details.eventTypeId,
     details.eventDate,
+    details.period,
+    details.startTime,
+    details.endTime,
     details.guestCount,
     details.budget,
     details.venuePincode,
@@ -313,6 +324,12 @@ export function PackageBuilderPage() {
     let active = true;
     setCatalogLoading(true);
     setCatalogError("");
+    // Optional venue choices must not delay the required event and location fields.
+    fetchVenueTypes().then(types => {
+      if (active) setVenueTypes(types);
+    }).catch(() => {
+      if (active) setVenueTypes([]);
+    });
     Promise.allSettled([fetchEventTypes(), fetchStates(), fetchCatalogCategories()]).then(
       ([evRes, stRes, catRes]) => {
         if (!active) return;
@@ -503,7 +520,7 @@ export function PackageBuilderPage() {
           venuePincode: det.venue_pincode ?? "",
           guestCount: det.guest_count ? String(det.guest_count) : "",
           budget: det.budget ? String(Math.round(Number(det.budget))) : "",
-          notes: det.notes ?? "",
+          ...readRequestNotes(det.notes ?? ""),
         });
       })
       .catch(() => undefined);
@@ -666,7 +683,7 @@ export function PackageBuilderPage() {
       setFormError("Sign in or register first to save or send your request.");
       return;
     }
-    if (pincodeChecking || Object.keys(step0Errors).length > 0) {
+    if (pincodeChecking || Object.keys(step0Errors).some(key => submitImmediately || key !== "period")) {
       setAttemptedStep0(true);
       setFormError("Please fix the highlighted event details first.");
       setStep(0);
@@ -708,7 +725,7 @@ export function PackageBuilderPage() {
         venue_pincode: details.venuePincode.trim(),
         guest_count: guestsNum,
         budget: details.budget.trim() || null,
-        notes: details.notes.trim(),
+        notes: requestNotes(details),
       };
 
       let working = editingDraftId
@@ -776,6 +793,8 @@ export function PackageBuilderPage() {
       `Status: ${submittedRequest.status}`,
       `Event: ${submittedRequest.event_type.name}`,
       `Date: ${submittedRequest.event_date}`,
+      submittedRequest.notes || "",
+      [submittedRequest.venue_type?.name, submittedRequest.venue, submittedRequest.venue_address, submittedRequest.landmark].filter(Boolean).join(", "),
       `City: ${submittedRequest.city.name}, ${submittedRequest.city.state}`,
       `Pincode: ${submittedRequest.venue_pincode || "N/A"}`,
       `Guests: ${submittedRequest.guest_count ?? "N/A"}`,
@@ -850,6 +869,7 @@ export function PackageBuilderPage() {
               <div>
                 <span className="text-muted">Event: </span>
                 <strong>{submittedRequest.event_type.name}</strong> on <strong>{submittedRequest.event_date}</strong>
+                {submittedRequest.notes && <div style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{submittedRequest.notes}</div>}
               </div>
               <div>
                 <span className="text-muted">City: </span>
@@ -939,6 +959,7 @@ export function PackageBuilderPage() {
       </div>
       <div className="ek-small text-muted">
         {details.eventTypeName || "Event"} · {details.eventDate || "Pick a date"}
+        {details.period && " · " + describeTiming(details)}
         {guestsNum > 0 ? ` · ${guestsNum.toLocaleString("en-IN")} guests` : ""}
       </div>
 
@@ -1320,7 +1341,7 @@ export function PackageBuilderPage() {
               <div>
                 <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Tell us about your event</h2>
                 <p className="text-muted" style={{ margin: "0.25rem 0 0" }}>
-                  Five quick details help us show vendors near you.
+                  Fields marked * are required for review. You can add the pincode before sending.
                 </p>
               </div>
 
@@ -1378,6 +1399,7 @@ export function PackageBuilderPage() {
                       <span>Event date *</span>
                       <input
                         type="date"
+                        required
                         min={minDate}
                         value={details.eventDate}
                         aria-invalid={Boolean(shownErr("eventDate") || fieldErrors.event_date)}
@@ -1394,6 +1416,7 @@ export function PackageBuilderPage() {
                     <label className="field">
                       <span>Guests *</span>
                       <input
+                        required
                         type="text"
                         inputMode="numeric"
                         autoComplete="off"
@@ -1431,10 +1454,61 @@ export function PackageBuilderPage() {
                 </div>
 
                 <div className="pb-section">
+                  <h3>Function timing</h3>
+                  <label className="field">
+                    <span>Time of day *</span>
+                    <select
+                      required
+                      value={details.period}
+                      aria-invalid={Boolean(shownErr("period"))}
+                      onBlur={() => touch("period")}
+                      onChange={e => {
+                        const period = periods.find(item => item === e.target.value) ?? "";
+                        const keepTimes = period === "Full day" || period === periodAt(details.startTime);
+                        updateDetails({ period, ...(!keepTimes && { startTime: "", endTime: "" }) });
+                      }}
+                    >
+                      <option value="">Select time of day</option>
+                      {periods.map(period => <option key={period}>{period}</option>)}
+                    </select>
+                    {shownErr("period") && <span className="field-error" role="alert">{shownErr("period")}</span>}
+                  </label>
+                  <div className="pb-two">
+                    <label className="field">
+                      <span>Start time (optional)</span>
+                      <input type="time" value={details.startTime}
+                        onChange={e => {
+                          const startTime = e.target.value;
+                          updateDetails({
+                            startTime,
+                            period: !startTime || details.period === "Full day" ? details.period : periodAt(startTime),
+                            endTime: startTime ? details.endTime : "",
+                          });
+                        }}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>End time (optional)</span>
+                      <input type="time" value={details.endTime} disabled={!details.startTime}
+                        aria-invalid={Boolean(shownErr("endTime"))}
+                        onBlur={() => touch("endTime")}
+                        onChange={e => updateDetails({ endTime: e.target.value })}
+                      />
+                      {shownErr("endTime") && <span className="field-error" role="alert">{shownErr("endTime")}</span>}
+                    </label>
+                  </div>
+                  <span className="field-hint" aria-live="polite">
+                    {details.endTime && details.endTime < details.startTime
+                      ? "This function ends the next day."
+                      : "Use the venue’s local time. A start time updates the time of day automatically."}
+                  </span>
+                </div>
+
+                <div className="pb-section">
                   <h3>Location</h3>
 
                   <label className="field">
-                    <span>Venue pincode * (needed to send your request)</span>
+                    <span>Venue pincode (required to send)</span>
                     <input
                       type="text"
                       inputMode="numeric"
@@ -1567,6 +1641,42 @@ export function PackageBuilderPage() {
                       </button>
                     </div>
                   )}
+                </div>
+
+                <div className="pb-section">
+                  <h3>Venue and requirements (optional)</h3>
+                  <div className="pb-two">
+                    <label className="field">
+                      <span>Venue type</span>
+                      <select value={details.venueTypeId} disabled={(!venueTypes.length && !details.venueTypeId) || submitting}
+                        onChange={e => {
+                          const selected = venueTypes.find(type => type.id === Number(e.target.value));
+                          updateDetails({ venueTypeId: selected?.id ?? "", venueTypeName: selected?.name ?? "" });
+                        }}>
+                        <option value="">{venueTypes.length ? "Not decided" : catalogLoading ? "Loading…" : "Venue types unavailable"}</option>
+                        {details.venueTypeId && !venueTypes.some(type => type.id === details.venueTypeId) &&
+                          <option value={details.venueTypeId}>{details.venueTypeName}</option>}
+                        {venueTypes.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>Venue name</span>
+                      <input value={details.venue} onChange={e => updateDetails({ venue: e.target.value })} />
+                    </label>
+                  </div>
+                  <label className="field">
+                    <span>Venue address</span>
+                    <input value={details.venueAddress} onChange={e => updateDetails({ venueAddress: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span>Nearby landmark</span>
+                    <input value={details.landmark} onChange={e => updateDetails({ landmark: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span>Special requirements</span>
+                    <textarea rows={3} value={details.notes} placeholder="Dietary needs, accessibility, setup time or other requests"
+                      onChange={e => updateDetails({ notes: e.target.value })} />
+                  </label>
                 </div>
 
                 <div className="pb-section">
@@ -1850,6 +1960,11 @@ export function PackageBuilderPage() {
                 </div>
                 <div className="ek-small">
                   <strong>{details.eventTypeName}</strong> on <strong>{details.eventDate}</strong>
+                  <div>{describeTiming(details)}</div>
+                  <div style={{ overflowWrap: "anywhere" }}>
+                    {[details.venueTypeName, details.venue, details.venueAddress, details.landmark].filter(Boolean).join(", ")}
+                  </div>
+                  {details.notes && <div style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{details.notes}</div>}
                 </div>
                 <div className="ek-small text-muted">
                   {guestsNum > 0 ? `${guestsNum.toLocaleString("en-IN")} guests` : "Guests not set"} · {details.cityName}

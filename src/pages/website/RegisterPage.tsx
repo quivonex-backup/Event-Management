@@ -74,7 +74,7 @@ const stepContent = {
 
 export default function RegisterPage() {
   const [searchParams] = useSearchParams();
-  const { user, loading, portalView, dismissWelcome, setAuthenticatedSession } = useAuth();
+  const { user, loading, portalView, openWelcome, setAuthenticatedSession } = useAuth();
   const { showToast } = usePackage();
 
   const pending = useRef(false);
@@ -249,6 +249,7 @@ export default function RegisterPage() {
       );
 
       setAuthenticatedSession(session);
+      openWelcome();
       dismissWelcome();
       setPassword("");
       setConfirmPassword("");

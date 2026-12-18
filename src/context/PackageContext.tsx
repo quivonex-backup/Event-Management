@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { emptyTiming, type EventTiming } from "../lib/eventTiming";
 
 export type PackageItemDraft = {
   id: string;
@@ -24,7 +25,7 @@ export type PackageItemDraft = {
   notes?: string;
 };
 
-export type PackageEventDetails = {
+export type PackageEventDetails = EventTiming & {
   eventTypeId: number | "";
   eventTypeName: string;
   eventDate: string;
@@ -53,6 +54,7 @@ export type ToastMessage = {
 const DRAFT_STORAGE_KEY = "event-karya.package-draft.v1";
 
 const DEFAULT_EVENT_DETAILS: PackageEventDetails = {
+  ...emptyTiming,
   eventTypeId: "",
   eventTypeName: "Wedding",
   eventDate: "",

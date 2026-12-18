@@ -250,7 +250,7 @@ a {
   text-underline-offset: 0.2em;
 }
 
-a:hover {
+a:hover:where(:not(.btn)) {
   color: var(--primary-dark);
 }
 
@@ -466,7 +466,6 @@ textarea {
 
 .btn-primary:hover:not(:disabled) {
   background: var(--primary-dark);
-  color: var(--on-primary);
   transform: translateY(-1px);
   box-shadow: 0 10px 22px color-mix(in srgb, var(--primary) 30%, transparent);
 }
@@ -482,7 +481,6 @@ textarea {
 .btn-accent:hover:not(:disabled),
 .btn-gold:hover:not(:disabled) {
   background: var(--plum-dark);
-  color: var(--on-primary);
   transform: translateY(-1px);
   box-shadow: 0 10px 22px color-mix(in srgb, var(--plum) 30%, transparent);
 }

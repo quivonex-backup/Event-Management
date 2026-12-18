@@ -541,6 +541,11 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                       </div>
                     </dl>
 
+                    {(detail.venue_address || detail.landmark) && (
+                      <div>Address: {[detail.venue_address, detail.landmark].filter(Boolean).join(", ")}</div>
+                    )}
+                    {detail.notes && <div style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{detail.notes}</div>}
+
                     {detail.status === "CANCELLED" ? (
                       <div className="alert alert-error">
                         <strong>Cancelled</strong>

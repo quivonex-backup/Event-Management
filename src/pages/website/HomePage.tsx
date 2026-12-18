@@ -1,6 +1,7 @@
 import dj from "../../assets/category-dj.jpg";
 import mehndi from "../../assets/category-mehndi.jpg";
 import { CompareToggle } from "../../components/website/ComparisonControls";
+import { backgroundFor, type Design } from "./InvitationPage";
 import mandap from "../../assets/sky-mandap.jpg";
 import marathiWedding from "../../assets/sky-marathi-wedding.jpg";
 import birthday from "../../assets/sky-birthday.jpg";
@@ -727,13 +728,16 @@ export function HomePage() {
         .ek-pillar {
           position: relative;
           overflow: hidden;
-          padding: 1rem 1.1rem;
-          border-radius: 14px;
-          background: var(--surface);
+          padding: 1.45rem 1.35rem;
+          min-height: 11.5rem;
+          border-radius: 1.25rem;
+          background: linear-gradient(155deg, var(--surface) 0%, var(--soft) 100%);
           border: 1px solid var(--border);
           display: flex;
+          flex-direction: column;
           align-items: flex-start;
-          gap: 0.8rem;
+          gap: 0.9rem;
+          box-shadow: var(--shadow);
           transition: transform 220ms cubic-bezier(.22, 1, .36, 1), border-color 220ms ease, box-shadow 220ms ease;
         }
         .ek-pillar::after {
@@ -755,25 +759,24 @@ export function HomePage() {
           width: 100%;
         }
         .ek-pillar-icon {
-          width: 2.35rem;
-          height: 2.35rem;
-          border-radius: 11px;
-          background: var(--soft);
-          color: var(--primary);
+          width: 3rem;
+          height: 3rem;
+          border-radius: 14px;
+          background: linear-gradient(135deg, var(--primary), var(--plum));
+          color: #fff;
           display: grid;
           place-items: center;
           font-weight: 800;
-          font-size: 1.05rem;
+          font-size: 1.3rem;
           flex-shrink: 0;
-          transition: transform 200ms ease, background 200ms ease, color 200ms ease;
+          box-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 24%, transparent);
+          transition: transform 220ms ease;
         }
         .ek-pillar:hover .ek-pillar-icon {
           transform: scale(1.08) rotate(-4deg);
-          background: var(--primary);
-          color: #fff;
         }
-        .ek-pillar h3 { margin: 0; font-size: 0.94rem; }
-        .ek-pillar p { margin: 0.2rem 0 0; font-size: 0.8rem; color: var(--muted); line-height: 1.45; }
+        .ek-pillar h3 { margin: 0; font-size: 1.04rem; }
+        .ek-pillar p { margin: 0.3rem 0 0; font-size: 0.86rem; color: var(--muted); line-height: 1.5; }
 
         /* Section headers */
         .ek-sec-head {
@@ -1168,8 +1171,9 @@ export function HomePage() {
           display: grid;
           grid-template-columns: auto minmax(0, 1fr);
           align-items: center;
-          gap: .8rem;
-          padding: 1.15rem 1rem;
+          gap: .85rem;
+          min-height: 7.5rem;
+          padding: 1.5rem 1.25rem;
           border: 1px solid var(--border);
           border-top: 3px solid var(--primary);
           border-radius: 1rem;
@@ -1225,6 +1229,73 @@ export function HomePage() {
         }
         .ek-step-detail h3 { margin: 0; font-size: 1.05rem; }
         .ek-step-detail p { margin: 0.25rem 0 0; font-size: 0.9rem; color: var(--muted); max-width: 62ch; }
+
+        /* 6B. STATS & STORIES */
+        .ek-stats-strip {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 1rem;
+          margin-bottom: 1.5rem;
+        }
+        .ek-stat-box {
+          padding: 1.25rem 1.4rem;
+          border-radius: 1.25rem;
+          background: linear-gradient(135deg, var(--surface) 0%, var(--soft) 100%);
+          border: 1px solid var(--border);
+          display: grid;
+          gap: 0.25rem;
+          transition: transform 240ms cubic-bezier(.22, 1, .36, 1), box-shadow 240ms ease, border-color 240ms ease;
+        }
+        .ek-stat-box:hover {
+          transform: translateY(-4px);
+          border-color: var(--primary);
+          box-shadow: var(--shadow-hover);
+        }
+        .ek-stat-box strong {
+          font-size: clamp(1.65rem, 2.8vw, 2.25rem);
+          line-height: 1.1;
+          background: linear-gradient(90deg, var(--primary), var(--plum));
+          -webkit-background-clip: text;
+          -webkit-text-fill-color: transparent;
+        }
+        .ek-stories-grid {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 1.15rem;
+        }
+        .ek-story-card {
+          position: relative;
+          overflow: hidden;
+          padding: 1.35rem;
+          border-radius: 1.25rem 1.25rem 1.25rem 0.4rem;
+          background: var(--surface);
+          border: 1px solid var(--border);
+          box-shadow: var(--shadow);
+          display: grid;
+          gap: 0.85rem;
+          transition: transform 240ms cubic-bezier(.22, 1, .36, 1), box-shadow 240ms ease, border-color 240ms ease;
+        }
+        .ek-story-card::after {
+          content: "";
+          position: absolute;
+          top: 0;
+          left: 0;
+          width: 0;
+          height: 3px;
+          background: linear-gradient(90deg, var(--primary), var(--plum));
+          transition: width 280ms ease;
+        }
+        .ek-story-card:hover {
+          transform: translateY(-5px);
+          border-color: var(--primary);
+          box-shadow: var(--shadow-hover);
+        }
+        .ek-story-card:hover::after {
+          width: 100%;
+        }
+        @media (max-width: 54rem) {
+          .ek-stats-strip, .ek-stories-grid { grid-template-columns: minmax(0, 1fr); }
+        }
 
         /* 7. FAQ + CTA */
         .ek-faq-split {
@@ -1447,28 +1518,39 @@ export function HomePage() {
         }
         .ek-search-tiles a {
           display: flex;
+          flex-direction: column;
           align-items: center;
-          gap: .8rem;
-          padding: .85rem;
+          text-align: center;
+          gap: .65rem;
+          padding: 0 0 .95rem;
+          overflow: hidden;
           border: 1px solid var(--border);
-          border-radius: 1rem;
-          background: var(--home-cream);
+          border-top: 4px solid var(--primary);
+          border-radius: 999px 999px .9rem .9rem / 120px 120px .9rem .9rem;
+          background: var(--surface);
           color: var(--text);
           font-size: .92rem;
           font-weight: 600;
-          transition: transform .22s, border-color .22s, background .22s;
+          box-shadow: var(--shadow);
+          transition: transform .22s, border-color .22s, background .22s, box-shadow .22s;
         }
         .ek-search-tiles img {
-          width: 3.4rem;
-          height: 3.4rem;
-          border-radius: 50%;
+          display: block;
+          width: 100%;
+          height: 17rem;
+          border-radius: 0;
           object-fit: cover;
+          object-position: center 25%;
           flex: none;
+          transition: transform 420ms cubic-bezier(.22, 1, .36, 1);
+        }
+        .ek-search-tiles a:is(:hover, :focus-visible) img {
+          transform: scale(1.06);
         }
         .ek-search-tiles span {
-          margin-left: auto;
+          margin-left: 0;
           color: var(--primary);
-          font-size: 1.2rem;
+          font-size: 1rem;
           transition: transform .22s;
         }
         .ek-search-tiles a:is(:hover, :focus-visible) {
@@ -1650,7 +1732,8 @@ export function HomePage() {
         }
         .ek-invite-media {
           position: relative;
-          aspect-ratio: 16 / 10;
+          aspect-ratio: 4 / 3;
+          min-height: 14rem;
           overflow: hidden;
           background: var(--soft);
         }
@@ -1872,7 +1955,7 @@ export function HomePage() {
           </div>
         ) : (
           <div className="ek-cat-grid">
-            {categories.slice(0, 10).map((cat) => {
+            {categories.slice(0, 8).map((cat) => {
               const photo =
                 categoryPhotos[cat.name.trim().toLowerCase()] ?? categoryPhotoMap.get(cat.id) ?? palace;
               const count = cat.listing_count ?? 0;
@@ -2051,7 +2134,7 @@ export function HomePage() {
           </div>
         ) : (
           <div className="ek-vendor-grid">
-            {featuredListings.slice(0, 10).map((item) => {
+            {featuredListings.slice(0, 6).map((item) => {
               const saved = shortlistIds.includes(item.id);
               const inPackage = packageItems.some((p) => p.listingId === item.id);
               return (
@@ -2208,21 +2291,29 @@ export function HomePage() {
           </Link>
         </div>
         <div className="ek-invite-grid">
-          {[
-            { title: "Shubh Vivah", tag: "Traditional", sub: "Hindu Kalash & Toran", img: mandap, to: "/invitations" },
-            { title: "Royal Palace", tag: "Royal", sub: "Rajasthani Jharokha Arch", img: palace, to: "/invitations" },
-            { title: "Marigold & Haldi", tag: "Festive", sub: "Floral Garlands & Borders", img: heroDecorImg, to: "/invitations" },
-            { title: "Save the Date", tag: "Shareable", sub: "Digital Cards in Seconds", img: wedding, to: "/invitations?type=save-date" },
-          ].map((card) => (
+          {([
+            { title: "Shubh Vivah", tag: "Traditional", sub: "Hindu Kalash & Toran", design: "Shubh Vivah", to: "/invitations" },
+            { title: "Mandap", tag: "Sacred", sub: "Temple Pillars & Bells", design: "Mandap", to: "/invitations" },
+            { title: "Marigold", tag: "Festive", sub: "Haldi & Mehndi Garlands", design: "Marigold", to: "/invitations" },
+            { title: "Palace", tag: "Royal", sub: "Rajasthani Jharokha Arch", design: "Palace", to: "/invitations" },
+            { title: "Classic", tag: "Timeless", sub: "Minimalist Lotus Arch", design: "Classic", to: "/invitations" },
+            { title: "Garden", tag: "Botanical", sub: "Floral Arch Frame", design: "Garden", to: "/invitations" },
+            { title: "Moonlit", tag: "Evening", sub: "Starry Night & Crescent", design: "Moonlit", to: "/invitations" },
+            { title: "Neelkanth", tag: "Peacock", sub: "Emerald & Gold Motif", design: "Neelkanth", to: "/invitations" },
+            { title: "Royal Udaipur", tag: "Heritage", sub: "Crimson & Rose Arch", design: "Royal Udaipur", to: "/invitations" },
+            { title: "Jaipur Pink", tag: "Save the Date", sub: "Pink City Floral Card", design: "Jaipur Pink", to: "/invitations?type=save-date" },
+            { title: "Sangeet Night", tag: "Music", sub: "Evening Celebration Card", design: "Sangeet Night", to: "/invitations" },
+            { title: "Banaras", tag: "Ghats", sub: "Sacred Riverfront Invite", design: "Banaras", to: "/invitations" },
+          ] as { title: string; tag: string; sub: string; design: Design; to: string }[]).map((card) => (
             <Link
               key={card.title}
               to={card.to}
               className="ek-invite-card"
             >
-              <div className="ek-invite-media">
+              <div className="ek-invite-media" style={{ aspectRatio: "4 / 5", minHeight: "16rem" }}>
                 <span className="ek-invite-tag">{card.tag}</span>
                 <img
-                  src={card.img}
+                  src={backgroundFor(card.design)}
                   alt={card.title}
                   loading="lazy"
                 />
@@ -2246,17 +2337,17 @@ export function HomePage() {
         </div>
         <div className="ek-search-tiles">
           {[
-            ["Wedding Venues", heroVenueImg],
-            ["Bridal Makeup", marathiWedding],
-            ["Candid Photography", wedding],
-            ["Mandap & Floral Decor", mandap],
-            ["Mehndi Artists", mehndi],
-            ["Wedding Caterers", heroCateringImg],
-            ["Sangeet DJ & Sound", dj],
-            ["Birthday Party Venues", birthday],
-          ].map(([term, photo], index) => (
+            ["Wedding Venues", heroVenueImg, "center center"],
+            ["Bridal Makeup", marathiWedding, "82% 25%"],
+            ["Candid Photography", wedding, "78% 20%"],
+            ["Mandap & Floral Decor", mandap, "center center"],
+            ["Mehndi Artists", mehndi, "center center"],
+            ["Wedding Caterers", heroCateringImg, "center center"],
+            ["Sangeet DJ & Sound", dj, "center center"],
+            ["Birthday Party Venues", birthday, "center center"],
+          ].map(([term, photo, pos], index) => (
             <Link key={term} to={`/services?search=${encodeURIComponent(term)}`}>
-              <img src={photo} loading="lazy" alt="" style={{ animationDelay: `${index * 55}ms` }} />
+              <img src={photo} loading="lazy" alt="" style={{ animationDelay: `${index * 55}ms`, objectPosition: pos }} />
               {term}
               <span aria-hidden="true">↗</span>
             </Link>
@@ -2349,6 +2440,47 @@ export function HomePage() {
               {activeWorkflowStep.ctaLabel} →
             </Link>
           </div>
+        </div>
+      </section>
+
+      {/* 6B. LIVE PLATFORM HIGHLIGHTS */}
+      <section className="container" data-reveal>
+        <div className="ek-sec-head">
+          <div>
+            <h2>Built for Every Indian Celebration</h2>
+            <p>Live categories, cities, and event planning tools ready for your next occasion.</p>
+          </div>
+          <Link to="/package-builder" className="ek-sec-link">
+            Start planning →
+          </Link>
+        </div>
+
+        <div className="ek-stories-grid">
+          {[
+            {
+              tag: "Package Builder",
+              title: "One brief, multiple services",
+              body: "Combine venues, catering, decoration, and photography into a single event request with your budget and guest count.",
+            },
+            {
+              tag: "Compare",
+              title: "Compare suppliers side by side",
+              body: "Review pricing, ratings, and inclusions across suppliers in the same category before requesting quotes.",
+            },
+            {
+              tag: "Direct Connect",
+              title: "Unlock contact when you accept",
+              body: "Your contact details stay private until you accept a supplier's quote, then connect directly via phone or WhatsApp.",
+            },
+          ].map((item) => (
+            <article key={item.title} className="ek-story-card">
+              <span className="badge" style={{ width: "fit-content", fontSize: "0.72rem" }}>{item.tag}</span>
+              <strong style={{ fontSize: "1.02rem", color: "var(--primary-dark)" }}>{item.title}</strong>
+              <p style={{ margin: 0, fontSize: "0.9rem", lineHeight: 1.6, color: "var(--muted)" }}>
+                {item.body}
+              </p>
+            </article>
+          ))}
         </div>
       </section>
 

@@ -139,6 +139,7 @@ export function AccountPage({
   const [savedFailed, setSavedFailed] = useState(0);
   const [savedAttempt, setSavedAttempt] = useState(0);
 
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -697,6 +698,14 @@ export function AccountPage({
           gap: 18px;
           min-width: 0;
         }
+        .account-panel {
+          padding: clamp(1.15rem, 2.5vw, 1.75rem);
+          border-radius: 16px;
+          border: 1px solid var(--border);
+          background: var(--surface);
+          box-shadow: var(--shadow);
+          animation: settingsFadeIn 300ms cubic-bezier(.22, 1, .36, 1);
+        }
 
         .account-banner {
           display: flex;
@@ -707,9 +716,9 @@ export function AccountPage({
           padding: 14px 16px;
           margin-bottom: 18px;
           border: 1px solid var(--border);
-          border-left: 3px solid var(--primary);
-          border-radius: 10px;
-          background: var(--surface);
+          border-left: 4px solid var(--primary);
+          border-radius: 12px;
+          background: linear-gradient(120deg, var(--soft), var(--soft-gold));
           font-size: 13px;
           line-height: 1.6;
         }
@@ -764,6 +773,14 @@ export function AccountPage({
           color: var(--text);
           font: inherit;
           font-size: 16px;
+          transition: border-color 180ms ease, box-shadow 180ms ease;
+        }
+        .account-field input:focus,
+        .account-field select:focus,
+        .account-field textarea:focus {
+          border-color: var(--primary);
+          box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
+          outline: none;
         }
 
         .account-field textarea {
@@ -1544,16 +1561,32 @@ export function AccountPage({
                   </div>
 
                   <div className="account-security">
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", marginBottom: "0.35rem" }}>
-                      <span className="badge" style={{ background: "var(--soft)", color: "var(--primary)" }}>🔒 Security</span>
-                      <h2 style={{ margin: 0 }}>Change password</h2>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+                      <div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", marginBottom: "0.35rem" }}>
+                          <span className="badge" style={{ background: "var(--soft)", color: "var(--primary)" }}>🔒 Security</span>
+                          <h2 style={{ margin: 0 }}>Change password</h2>
+                        </div>
+
+                        <p className="account-description" style={{ margin: 0 }}>
+                          Choose a strong password. After updating it, you’ll
+                          sign in again.
+                        </p>
+                      </div>
+
+                      {!showPasswordForm && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => setShowPasswordForm(true)}
+                        >
+                          Change password
+                        </button>
+                      )}
                     </div>
 
-                    <p className="account-description">
-                      Choose a strong password. After updating it, you’ll
-                      sign in again.
-                    </p>
-
+                    {showPasswordForm && (
+                      <>
                     {passwordError && (
                       <p className="alert alert-error" role="alert">
                         {passwordError}
@@ -1643,15 +1676,29 @@ export function AccountPage({
                           Your account’s password validation rules apply.
                         </p>
 
-                        <div>
+                        <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
                           <button type="submit" className="btn btn-primary">
                             {passwordBusy
                               ? "Updating password…"
                               : "Update password"}
                           </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => {
+                              setShowPasswordForm(false);
+                              setOldPassword("");
+                              setNewPassword("");
+                              setConfirmPassword("");
+                            }}
+                          >
+                            Cancel
+                          </button>
                         </div>
                       </fieldset>
                     </form>
+                      </>
+                    )}
                   </div>
                 </section>
               )}
