@@ -1,5 +1,6 @@
+import LocationFields from "../../components/website/LocationFields";
 import { sampleImage } from "../../lib/serviceImage";
-import { CompareToggle, ComparisonLinks } from "../../components/website/ComparisonControls";
+import { CompareToggle } from "../../components/website/ComparisonControls";
 import { isVenueCategory, VENUE_SEARCH_TYPES } from "../../lib/venue";
 import { searchVenueListings } from "../../api/venueListings";
 import { useEffect, useId, useRef, useState } from "react";
@@ -7,16 +8,13 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import {
   fetchBrowseCategories,
-  fetchCities,
   fetchEventTypes,
   fetchVenueTypes,
   fetchStates,
   formatINR,
   formatPriceUnit,
   searchBrowseListings,
-  searchCities,
   type CategoryItem,
-  type CityItem,
   type EventTypeItem,
   type PublicListingCard,
   type StateItem,
@@ -79,18 +77,57 @@ function SupplierDropdown({ label, value, options, onChange }: {
               No matches
             </div>
           ) : (
-            filteredOptions.map((option) => (
-              <label key={option.value} className={`ek-filter-option${value === option.value ? " is-selected" : ""}`}>
-                <input type="radio" name={id} value={option.value} checked={value === option.value}
-                  onChange={() => {
+            filteredOptions.map((option) => {
+              const selectedOption = value === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="option"
+                  aria-selected={selectedOption}
+                  className={`ek-filter-option${selectedOption ? " is-selected" : ""}`}
+                  style={{
+                    width: "100%",
+                    border: "none",
+                    background: selectedOption ? "var(--soft)" : "transparent",
+                    textAlign: "left",
+                    font: "inherit",
+                    color: selectedOption ? "var(--primary-dark)" : "inherit",
+                  }}
+                  onClick={() => {
                     onChange(option.value);
                     setQuery("");
                     root.current?.removeAttribute("open");
                     root.current?.querySelector("summary")?.focus();
-                  }} />
-                <span>{option.label}</span>
-              </label>
-            ))
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: "14px",
+                      height: "14px",
+                      borderRadius: "50%",
+                      border: `2px solid ${selectedOption ? "var(--primary)" : "#9a8f96"}`,
+                      display: "grid",
+                      placeItems: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {selectedOption && (
+                      <span
+                        style={{
+                          width: "7px",
+                          height: "7px",
+                          borderRadius: "50%",
+                          background: "var(--primary)",
+                        }}
+                      />
+                    )}
+                  </span>
+                  <span style={{ flex: 1 }}>{option.label}</span>
+                </button>
+              );
+            })
           )}
         </fieldset>
       </details>
@@ -118,7 +155,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const [categoryReload, setCategoryReload] = useState(0);
   const [eventTypes, setEventTypes] = useState<EventTypeItem[]>([]);
   const [states, setStates] = useState<StateItem[]>([]);
-  const [cities, setCities] = useState<CityItem[]>([]);
+  const [selectedPlace, setSelectedPlace] = useState<{ id: number; name: string }>();
 
   // Filter states matching BrowseSearchInputSerializer
   const selectedCategoryId = categoryFromUrl;
@@ -128,10 +165,8 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const isVenueView = venueOnly || Boolean(activeCategory && isVenueCategory(activeCategory.name));
   const selectedEventTypeId = searchParams.get("event_type_id") ?? "";
   const cityFromUrl = searchParams.get("city_id");
-  const selectedStateId = searchParams.get("state_id") ??
-    (cityFromUrl === null && location.state_id ? String(location.state_id) : "");
-  const selectedCityId = cityFromUrl ??
-    (location.city_id && (!selectedStateId || selectedStateId === String(location.state_id)) ? String(location.city_id) : "");
+  const selectedStateId = searchParams.get("state_id") ?? "";
+  const selectedCityId = cityFromUrl ?? "";
   const venueType = venueOnly ? searchParams.get("venue_type") ?? "" : "";
   const [venueTypes, setVenueTypes] = useState<FilterOption[]>([]);
   useEffect(() => {
@@ -156,7 +191,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
     Boolean((browseCity && selectedCityId) || activeCategoryId || searchText.trim() || selectedEventTypeId || minPrice || maxPrice || sort !== "newest");
   const [attempt, setAttempt] = useState(0);
   const area = selectedCityId
-    ? cities.find(c => String(c.id) === selectedCityId)?.name || (String(location.city_id) === selectedCityId && location.city_name)
+    ? (selectedPlace?.id === Number(selectedCityId) ? selectedPlace.name : undefined) || (String(location.city_id) === selectedCityId && location.city_name)
     : states.find(s => String(s.id) === selectedStateId)?.name || (String(location.state_id) === selectedStateId && location.state_name);
   const searchKey = JSON.stringify([venueOnly, venueType, activeCategoryId, selectedEventTypeId, selectedStateId,
     selectedCityId, searchText, minPrice, maxPrice, sort, page, attempt]);
@@ -205,25 +240,6 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
     };
   }, [selectedStateId, selectedCityId, categoryReload]);
 
-  useEffect(() => {
-    let active = true;
-    if (selectedStateId) {
-      searchCities({ state_id: Number(selectedStateId), page_size: 200 })
-        .then((res) => {
-          if (active) setCities(res.results ?? []);
-        })
-        .catch(() => undefined);
-    } else {
-      fetchCities()
-        .then((res) => {
-          if (active && Array.isArray(res)) setCities(res);
-        })
-        .catch(() => undefined);
-    }
-    return () => {
-      active = false;
-    };
-  }, [selectedStateId]);
 
   function updateFilters(values: Record<string, string>, replace = false) {
     const next = new URLSearchParams(searchParams);
@@ -278,7 +294,9 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
     };
   }, [showResults, venueOnly, venueType, legacyIds, activeCategoryId, selectedStateId, selectedCityId, selectedEventTypeId, minPrice, maxPrice, searchText, sort, page, searchKey]);
 
+  const [locationReset, setLocationReset] = useState(0);
   function clearAll() {
+    setLocationReset(n => n + 1);
     setSearchParams({ state_id: "", city_id: "" });
   }
 
@@ -307,12 +325,13 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           options={[{ value: "", label: "All venue types" }, { value: "hall", label: "Halls" },
             ...(venueTypes.length ? venueTypes : VENUE_SEARCH_TYPES.map(type => ({ value: type.search, label: type.label })))]}
           onChange={value => updateFilters({ venue_type: value })} />}
-        <SupplierDropdown label="State" value={selectedStateId}
-          options={[{ value: "", label: "All States" }, ...states.map((state) => ({ value: String(state.id), label: state.name }))]}
-          onChange={(value) => updateFilters({ state_id: value, city_id: "" })} />
-        <SupplierDropdown label="City" value={selectedCityId}
-          options={[{ value: "", label: "All Cities" }, ...cities.map((city) => ({ value: String(city.id), label: city.name }))]}
-          onChange={(value) => updateFilters({ city_id: value })} />
+        <LocationFields key={locationReset} states={states} stateId={Number(selectedStateId) || ""}
+          cityId={Number(selectedCityId) || ""} cityName={area || undefined}
+          onChange={value => {
+            setSelectedPlace(value.cityId ? { id: value.cityId, name: value.cityName } : undefined);
+            if (String(value.stateId) !== selectedStateId || String(value.cityId) !== selectedCityId)
+              updateFilters({ state_id: String(value.stateId), city_id: String(value.cityId) });
+          }} />
         <div className="field ek-budget-field">
           <span>Price Range (₹)</span>
           <details name="supplier-filter" className="ek-budget-dropdown" onKeyDown={(event) => {
@@ -516,9 +535,18 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         .ek-budget-dropdown summary { cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.35rem; }
         .ek-budget-dropdown summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
         .ek-budget-popover { position: absolute; top: calc(100% + .4rem); left: 0; width: min(17rem,75vw); padding: .8rem; display: grid; gap: .7rem; background: white; border: 1px solid var(--border); border-radius: 7px; box-shadow: 0 8px 24px #00000018; z-index: 5; }
-        .ek-services:not(.ek-venues) .ek-compact-query { grid-column: span 2; }
-        @media (max-width: 48rem) { .ek-services .ek-compact-row { grid-template-columns: repeat(3,minmax(0,1fr)); } .ek-services .ek-compact-query { grid-column: span 2; } }
-        @media (max-width: 32rem) { .ek-services .ek-compact-row { grid-template-columns: repeat(2,minmax(0,1fr)); } .ek-services .ek-compact-query { grid-column: 1 / -1; } .ek-budget-popover { left: auto; right: 0; } }
+        .ek-services.ek-venues .ek-compact-query { grid-column: span 3; }
+        .ek-services:not(.ek-venues) .ek-compact-query { grid-column: span 4; }
+        @media (max-width: 48rem) {
+          .ek-services .ek-compact-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+          .ek-services .ek-compact-row > .ek-compact-query { grid-column: 1 / -1; }
+          .ek-services .ek-clear-filters { grid-column: 1 / -1; justify-self: start; }
+        }
+        @media (max-width: 32rem) {
+          .ek-services .ek-compact-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+          .ek-services .ek-compact-row > .ek-compact-query { grid-column: 1 / -1; }
+          .ek-budget-popover { left: auto; right: 0; }
+        }
 
         .ek-services.ek-page { padding-top: .75rem; }
         .ek-services .ek-breadcrumbs { margin-bottom: .5rem; font-size: .78rem; }
@@ -558,6 +586,15 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         </div>
 
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+          {showResults && !venueOnly && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={clearAll}
+            >
+              ← Back to categories
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-accent btn-sm"
@@ -569,8 +606,9 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
       </div>
 
       {browseCity && !selectedCityId && (
-        <p role="status" className="card">Choose a city below to see local suppliers. Select a state first to narrow the city list.</p>
+        <p role="status" className="card">Enter a pincode or choose a state, district and taluka to find local suppliers.</p>
       )}
+      {showResults && (
       <section className="card ek-search-panel ek-compact-search" aria-label="Search and filter suppliers">
         <div className="ek-compact-row">
           <label className="field ek-compact-query"><span>Search suppliers</span>
@@ -587,6 +625,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           <button type="button" className="btn btn-ghost btn-sm ek-clear-filters" onClick={clearAll}>Clear all</button>
         </div>
       </section>
+      )}
 
 
       {!showResults && !venueOnly && categories.length > 0 && (
@@ -633,12 +672,12 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
             </button>
           )}
           {selectedCityId && (
-            <button type="button" className="badge" style={{ cursor: "pointer" }} onClick={() => updateFilters({ city_id: "" })}>
-              📍 {cities.find((c) => String(c.id) === selectedCityId)?.name || `City #${selectedCityId}`} ✕
+            <button type="button" className="badge" style={{ cursor: "pointer" }} onClick={() => { setLocationReset(n => n + 1); updateFilters({ city_id: "" }); }}>
+              📍 {area || `City #${selectedCityId}`} ✕
             </button>
           )}
           {selectedStateId && !selectedCityId && (
-            <button type="button" className="badge" style={{ cursor: "pointer" }} onClick={() => updateFilters({ state_id: "", city_id: "" })}>
+            <button type="button" className="badge" style={{ cursor: "pointer" }} onClick={() => { setLocationReset(n => n + 1); updateFilters({ state_id: "", city_id: "" }); }}>
               {states.find((s) => String(s.id) === selectedStateId)?.name || `State #${selectedStateId}`} ✕
             </button>
           )}

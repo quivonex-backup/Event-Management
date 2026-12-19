@@ -16,10 +16,10 @@
 }
 .ek-portal-sidebar {
   position: sticky;
-  top: 7rem;
-  max-height: calc(100dvh - 8rem);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  top: 5.75rem;
+  max-height: none;
+  overflow-y: visible;
+  padding: .75rem;
 }
 .ek-portal-switch {
   display: grid;
@@ -27,15 +27,15 @@
   gap: .25rem;
   background: var(--surface-elevated);
   border-radius: .55rem;
-  padding: .25rem;
-  margin-bottom: .85rem;
+  padding: .22rem;
+  margin-bottom: .65rem;
 }
 .ek-portal-switch a,.ek-panel-title a {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: .32rem;
-  min-height: 42px;
+  min-height: 39px;
   font-size: .82rem;
   font-weight: 600;
   text-decoration: none;
@@ -64,9 +64,9 @@
 }
 .ek-panel-title { display: grid; grid-template-columns: auto 1fr; padding: .8rem; gap: .8rem; font-size: .95rem; background: var(--page); border: 1px solid var(--border); }
 .ek-panel-title small,.ek-panel-metric small { display: block; color: var(--muted); font-size: .74rem; }
-.ek-portal-workspace { margin: 1rem .5rem .35rem; font-size: .68rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
-.ek-portal-menu { display: grid; gap: .2rem; }
-.ek-portal-menu a { min-height: 44px; padding: .45rem; font-weight: 600; }
+.ek-portal-workspace { margin: .7rem .45rem .3rem; font-size: .7rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
+.ek-portal-menu { display: grid; gap: .15rem; }
+.ek-portal-menu a { min-height: 38px; padding: .35rem .5rem; font-weight: 600; font-size: .88rem; }
 .ek-portal-menu svg,.ek-panel-title > svg,.ek-panel-metric svg {
   box-sizing: content-box;
   flex: none;
@@ -75,7 +75,7 @@
   padding: .5rem;
   border-radius: .48rem;
 }
-.ek-portal-menu svg { padding: .33rem; }
+.ek-portal-menu svg { padding: .3rem; width: 17px; height: 17px; }
 .ek-portal-menu a:hover,.ek-portal-menu a[aria-current] { background: var(--soft); color: var(--primary-dark); }
 .ek-portal-menu a[aria-current] svg,.ek-panel-title > svg { background: var(--primary); color: white; }
 .ek-portal .ek-panel-title {

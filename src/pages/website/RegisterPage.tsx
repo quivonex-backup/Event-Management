@@ -74,7 +74,7 @@ const stepContent = {
 
 export default function RegisterPage() {
   const [searchParams] = useSearchParams();
-  const { user, loading, portalView, openWelcome, setAuthenticatedSession } = useAuth();
+  const { user, loading, portalView, dismissWelcome, openWelcome, setAuthenticatedSession } = useAuth();
   const { showToast } = usePackage();
 
   const pending = useRef(false);

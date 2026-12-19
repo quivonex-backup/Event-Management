@@ -1,0 +1,14 @@
+.location-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .85rem;
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+.location-fields .field { display: grid; gap: .35rem; min-width: 0; }
+.location-fields input, .location-fields select {
+  width: 100%; min-width: 0; box-sizing: border-box; padding: .65rem;
+  color: inherit; background: var(--surface, white); border: 1px solid var(--border, #ddd);
+  border-radius: .5rem; font: inherit;
+}
+.location-fields small { grid-column: 1 / -1; }

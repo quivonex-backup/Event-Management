@@ -1,14 +1,13 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import "./first-visit.css";
 
 // Change the version when revised terms need fresh acceptance.
 const acceptanceKey = "event-karya.terms.v1";
-const laterKey = acceptanceKey + ".later";
 
 function shouldPrompt() {
   try {
-    return !localStorage.getItem(acceptanceKey) && !sessionStorage.getItem(laterKey);
+    return !localStorage.getItem(acceptanceKey);
   } catch {
     return true;
   }
@@ -37,10 +36,9 @@ export default function FirstVisitTerms() {
     };
   }, [visible]);
 
-  function dismiss(accepted: boolean) {
+  function acceptTerms() {
     try {
-      if (accepted) localStorage.setItem(acceptanceKey, new Date().toISOString());
-      else sessionStorage.setItem(laterKey, "1");
+      localStorage.setItem(acceptanceKey, new Date().toISOString());
     } catch {
       // Keep the site usable when browser storage is disabled.
     }
@@ -55,7 +53,7 @@ export default function FirstVisitTerms() {
       className="first-visit"
       aria-labelledby="first-visit-title"
       aria-describedby="first-visit-description"
-      onCancel={() => dismiss(false)}
+      onCancel={(e) => e.preventDefault()}
     >
       <svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">
         <path d="M12 2 3 6v5c0 5 4 9 9 11 5-2 9-6 9-11V6Z" />
@@ -63,14 +61,15 @@ export default function FirstVisitTerms() {
       </svg>
       <h2 id="first-visit-title">Welcome to Event Karya</h2>
       <p id="first-visit-description">
-        By selecting <strong>Accept and continue</strong>, you agree to our{" "}
-        <Link to="/terms-and-conditions" target="_blank" rel="noopener noreferrer">Terms and Conditions</Link>.
-        Read our <Link to="/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy Policy</Link>{" "}
-        to learn how we use your information.
+        To continue into the website, please review and accept our{" "}
+        <Link to="/terms-and-conditions" target="_blank" rel="noopener noreferrer">Terms and Conditions</Link>{" "}
+        and{" "}
+        <Link to="/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy Policy</Link>.
       </p>
       <div className="first-visit-actions">
-        <button type="button" className="btn btn-primary" onClick={() => dismiss(true)}>Accept and continue</button>
-        <button type="button" className="btn btn-secondary" onClick={() => dismiss(false)}>Not now</button>
+        <button type="button" className="btn btn-primary" onClick={acceptTerms}>
+          Accept and continue
+        </button>
       </div>
     </dialog>
   );

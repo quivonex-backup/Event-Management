@@ -36,6 +36,10 @@ type SupplierDetails = {
   phone: string;
   business_name: string;
   owner_name: string;
+  bank_verified?: boolean;
+  bank_registered_name?: string;
+  bank_ifsc?: string;
+  bank_last4?: string;
   city: string;
   state: string;
   pincode: string;
@@ -385,6 +389,15 @@ export default function AdminSupplierDetailsPage({
                       <DetailRow label="Address" value={supplier.address} />
                     </View>
                   </View>
+
+                  {supplier.bank_verified !== undefined && (
+                    <View style={[styles.about, { borderTopColor: colors.border }]}>
+                      <DetailRow label="Bank verification" value={supplier.bank_verified ? "Verified" : "Not verified"} />
+                      {supplier.bank_last4 ? <DetailRow label="Account" value={"Ending in " + supplier.bank_last4.slice(-4)} /> : null}
+                      {supplier.bank_registered_name ? <DetailRow label="Registered name" value={supplier.bank_registered_name} /> : null}
+                      {supplier.bank_ifsc ? <DetailRow label="IFSC" value={supplier.bank_ifsc} /> : null}
+                    </View>
+                  )}
 
                   {supplier.about ? (
                     <View

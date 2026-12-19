@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import SearchableSelect from "../ui/SearchableSelect";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   fetchBrowseCategories,
@@ -370,7 +371,6 @@ export default function ComparePage() {
   );
   const { addItem, items, details } = usePackage();
   const [params, setParams] = useSearchParams();
-  const categories = new Map(listings.map((row) => [row.category.id, row.category.name]));
   const requested = Number(params.get("category"));
   const category = requested || listings[0]?.category.id || 0;
 
@@ -551,7 +551,7 @@ export default function ComparePage() {
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
           <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 600 }}>
             <span>Category:</span>
-            <select
+            <SearchableSelect
               value={browseCatId || ""}
               onChange={(e) => {
                 const nextId = Number(e.target.value);
@@ -565,7 +565,7 @@ export default function ComparePage() {
                   {c.name}
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
           </label>
           <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
             <span className="cmp-small">
@@ -623,7 +623,7 @@ export default function ComparePage() {
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.35rem" }}>
                     <strong style={{ fontSize: "0.9rem", color: "var(--text)" }}>{biz.business_name}</strong>
                     <span style={{ fontSize: "0.8rem", fontWeight: 700, color: isSelected ? "var(--primary)" : "var(--muted)" }}>
-                      {isSelected ? "✓" : "+"}
+                      {isSelected ? "✓ ✕" : "+"}
                     </span>
                   </div>
                   <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
@@ -691,7 +691,7 @@ export default function ComparePage() {
                               type="button"
                               className="btn btn-ghost btn-sm"
                               style={{ padding: "0.1rem 0.4rem", minHeight: "auto", fontSize: "0.75rem" }}
-                              onClick={() => remove(row.id)}
+                              onClick={() => toggle(row)}
                               aria-label={`Remove ${label(row)}`}
                               title="Remove from comparison"
                             >

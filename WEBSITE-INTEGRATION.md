@@ -1,6 +1,6 @@
 # Event Karya website integration
 
-The React website uses the Django API under `/api/v1`. The backend contract was checked against [EVENT at 8dfd4d8](https://github.com/thegauravdhaybar/EVENT/tree/8dfd4d8a890a76b74a39327540b23babff1ba189). The website and both portals share an account, with separate customer and supplier inboxes.
+The React website uses the Django API under `/api/v1`. The backend contract was checked against [EVENT at a8fd54d](https://github.com/thegauravdhaybar/EVENT/tree/a8fd54d339a1f614283e2673bd4281f7ab29d624). The website and both portals share an account, with separate customer and supplier inboxes.
 
 ## Run
 
@@ -17,7 +17,7 @@ Paths below are relative to the API base. The React request client sends request
 | Customer and supplier profiles | `customer/profile/`, `supplier/profile/`, `supplier/kyc-documents/`, `supplier/kyc-documents/{upload,delete}/` |
 | Catalog and location | `catalog/{categories,event-types,venue-types,states,cities}/`, `catalog/cities/search/`, `catalog/pincodes/lookup/` |
 | Public listing search and reviews | `browse/categories/`, `browse/listings/{search,detail}/`, `browse/reviews/search/` |
-| Customer requests and services | `customer/requests/{search,detail,create,update,delete,submit,cancel,confirm,timeline}/`, `customer/requests/items/{add,update,remove}/` |
+| Customer requests and services | `customer/requests/{search,detail,create,update,delete,submit,cancel,confirm,lead-decision,timeline}/`, `customer/requests/items/{add,update,remove}/` |
 | Supplier listings and media | `supplier/listings/{search,detail,create,update,delete,submit,pause,resume}/`, `supplier/listings/media/{upload,delete,set-cover,reorder}/` |
 | Supplier subscriptions and Razorpay | `subscriptions/plans/`, `supplier/subscription/`, `supplier/subscription/history/`, `supplier/payments/{create-order,verify,search,invoice}/` |
 | Supplier workspace | `supplier/dashboard/`, `supplier/leads/{search,detail,accept,decline,quote,mark-done}/` |
@@ -28,12 +28,16 @@ Paths below are relative to the API base. The React request client sends request
 
 - Public venues are ordinary listings categorized through the catalog. The website identifies venue categories by name and uses Django keyword search within the selected category. Django accepts one category per search. The venue-type master is available when preparing an event request. Listing capacity, room counts, structured amenities, availability, and dedicated venue meal prices are unavailable.
 - Public listing rating and review counts come from Django. Search supports newest and price sorting. Rating filtering and sorting are unavailable.
-- Event requests support drafts and preferred listings. Submission requires a future event date, venue pincode, and at least one service. Supplier contacts are displayed from the authorized connection payload after coordination. Customer confirmation is available after suppliers are contacted and at least one connection exists.
+- Event requests support drafts and preferred listings. Submission requires a future event date, venue pincode, and a preferred supplier for each service. Send ordered `preferred_listing_ids` on items and `acknowledge_sequential: true` on submission. Customers accept or reject pending replies through `lead-decision/`. Supplier contacts are displayed from the authorized connection payload after coordination. Customer confirmation is available after suppliers are contacted and at least one connection exists.
 - Supplier checkout uses the amount and identifiers from the Django Razorpay order. Renewal dates come from the subscription API. Customer checkout and supplier payouts are outside the backend flow.
 
 ## Notification behaviour
 
 The header polls unread counts every 30 seconds while the tab is visible. Approved suppliers see the combined customer and supplier total. The bell opens the current inbox unless only the other role has unread items. The website uses a count badge and retires known browser push registrations at sign-in. The customer and supplier inboxes link to each other. Billing opens separately at `/supplier/subscription`.
+
+## Supplier bank verification
+
+The supplier KYC screen sends account holder name, account number and IFSC to `supplier/kyc/verify-bank/` only on explicit submission. This can initiate a RazorpayX verification credit. The profile stores the verification flag, registered name, IFSC and final four digits for display. Supplier approval remains independent. Pending responses require a later profile check.
 
 ## Supplier document checks
 

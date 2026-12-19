@@ -1,6 +1,8 @@
+import LocationFields from "../../components/website/LocationFields";
 import ProfileSummary from "../../components/website/ProfileSummary";
 import AccountControls from "../../components/website/AccountControls";
 import { CompareToggle } from "../../components/website/ComparisonControls";
+import ThemeSwitcher from "../../components/ThemeSwitcher";
 import SupplierApplicationPanel from "../../components/website/SupplierApplicationPanel";
 import { hasBasicProfile } from "../../lib/profileCompletion";
 import {
@@ -31,10 +33,7 @@ import {
   formatINR,
   formatPriceUnit,
   getCustomerProfile,
-  lookupPincode,
-  searchCities,
   updateCustomerProfile,
-  type CityItem,
   type CustomerProfile,
   type PublicListingDetail,
   type StateItem,
@@ -102,7 +101,6 @@ export function AccountPage({
   const logoutPending = useRef(false);
 
   const photoInput = useRef<HTMLInputElement>(null);
-  const locationRevision = useRef(0);
   const userId = user?.id;
 
   const [fullName, setFullName] = useState("");
@@ -113,7 +111,6 @@ export function AccountPage({
   const [pincode, setPincode] = useState("");
 
   const [states, setStates] = useState<StateItem[]>([]);
-  const [cities, setCities] = useState<CityItem[]>([]);
 
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileReady, setProfileReady] = useState(false);
@@ -125,10 +122,7 @@ export function AccountPage({
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [locationError, setLocationError] = useState("");
-  const [citiesLoading, setCitiesLoading] = useState(false);
-  const [cityAttempt, setCityAttempt] = useState(0);
   const [pincodeLoading, setPincodeLoading] = useState(false);
-  const [pincodeMessage, setPincodeMessage] = useState("");
 
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState("");
@@ -226,7 +220,6 @@ export function AccountPage({
 
     return () => {
       active = false;
-      locationRevision.current += 1;
     };
   }, [userId, profileAttempt, settings]);
 
@@ -234,43 +227,6 @@ export function AccountPage({
     setPhotoBroken(false);
   }, [user?.photo_url]);
 
-  useEffect(() => {
-    let active = true;
-
-    if (!stateId) {
-      setCities([]);
-      setCitiesLoading(false);
-      return;
-    }
-
-    setCitiesLoading(true);
-    setLocationError("");
-
-    void searchCities({
-      state_id: Number(stateId),
-      page_size: 200,
-    })
-      .then((result) => {
-        if (active) setCities(result.results ?? []);
-      })
-      .catch((requestError: unknown) => {
-        if (!active) return;
-
-        setCities([]);
-        setLocationError(
-          requestError instanceof Error
-            ? requestError.message
-            : "Could not load cities. Please retry.",
-        );
-      })
-      .finally(() => {
-        if (active) setCitiesLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [stateId, cityAttempt]);
 
   useEffect(() => {
     if (tab !== "saved" || !userId) return;
@@ -402,41 +358,6 @@ export function AccountPage({
     }
   }
 
-  async function handlePincodeLookup() {
-    if (!/^\d{6}$/.test(pincode) || pincodeLoading) return;
-
-    const revision = ++locationRevision.current;
-    const requestedPincode = pincode;
-
-    setPincodeLoading(true);
-    setPincodeMessage("");
-
-    try {
-      const result = await lookupPincode(requestedPincode);
-
-      if (revision !== locationRevision.current) return;
-
-      if (result.found && result.results[0]) {
-        setStateId(result.results[0].state_id);
-        setCityId(result.results[0].city_id);
-        setPincodeMessage("Location filled from your pincode. Please check it.");
-      } else {
-        setPincodeMessage(
-          "No location found. Select your state and city manually.",
-        );
-      }
-    } catch {
-      if (revision === locationRevision.current) {
-        setPincodeMessage(
-          "Could not look up this pincode. Select your location manually.",
-        );
-      }
-    } finally {
-      if (revision === locationRevision.current) {
-        setPincodeLoading(false);
-      }
-    }
-  }
 
   async function handlePhoto(file: File) {
     if (photoPending.current) return;
@@ -1089,19 +1010,41 @@ export function AccountPage({
 
             <div className="account-content">
               {tab === "profile" && !editingPersonal && (supplierAccount || (profileReady && complete)) && !checkingSupplier && (
-                <div className="account-panel account-stack">
+                <div
+                  className="account-panel"
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "0.75rem",
+                    padding: "0.85rem 1.25rem",
+                    background: "linear-gradient(120deg, var(--soft), var(--soft-gold))",
+                  }}
+                >
                   {supplierAccount ? (
-                    <Link className="btn btn-secondary" to="/supplier/dashboard" onClick={() => setPortalView("supplier")}>
-                      Open supplier dashboard
-                    </Link>
+                    <>
+                      <span style={{ fontWeight: 600, fontSize: "0.92rem" }}>💼 Supplier workspace</span>
+                      <Link
+                        className="btn btn-primary btn-sm"
+                        style={{ borderRadius: "999px" }}
+                        to="/supplier/dashboard"
+                        onClick={() => setPortalView("supplier")}
+                      >
+                        Open supplier dashboard →
+                      </Link>
+                    </>
                   ) : showApplication ? (
-                    <button type="button" className="btn btn-secondary" onClick={() => setSearchParams({ tab: "profile" })}>
-                      Back to personal profile
-                    </button>
+                    <>
+                      <span style={{ fontWeight: 600, fontSize: "0.92rem" }}>Supplier application</span>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSearchParams({ tab: "profile" })}>
+                        Back to personal profile
+                      </button>
+                    </>
                   ) : (
                     <>
-                      <strong>{hasApplication ? "Supplier application" : "Offer your services on Event Karya"}</strong>
-                      <button type="button" className="btn btn-primary" onClick={startApplication}>
+                      <strong style={{ fontSize: "0.95rem" }}>{hasApplication ? "Supplier application" : "Offer your services on Event Karya"}</strong>
+                      <button type="button" className="btn btn-primary btn-sm" style={{ borderRadius: "999px" }} onClick={startApplication}>
                         {hasApplication ? "View supplier application" : "Become a supplier"}
                       </button>
                     </>
@@ -1147,7 +1090,7 @@ export function AccountPage({
                         Retry loading profile
                       </button>
                     </div>
-                  ) : complete && savedPersonal && !editingPersonal ? (
+                  ) : savedPersonal && !editingPersonal ? (
                     <>
                       {profileSuccess && <p className="alert alert-success" role="status">{profileSuccess}</p>}
                       <ProfileSummary
@@ -1161,7 +1104,7 @@ export function AccountPage({
                           ["Email", user.email],
                           ["Mobile number", savedPersonal.phone],
                           ["State", savedPersonal.state || states.find(s => s.id === stateId)?.name],
-                          ["City", savedPersonal.city || cities.find(c => c.id === cityId)?.name],
+                          ["City", savedPersonal.city],
                           ["Pincode", savedPersonal.pincode],
                           ["Address", savedPersonal.address],
                         ]}
@@ -1292,61 +1235,15 @@ export function AccountPage({
                             </span>
                           </div>
 
-                          <div className="account-grid">
-                            <div className="account-field">
-                              <label htmlFor="account-state">State</label>
-                              <select
-                                id="account-state"
-                                value={stateId}
-                                onChange={(event) => {
-                                  locationRevision.current++;
-                                  setPincodeLoading(false);
-                                  setStateId(
-                                    event.target.value
-                                      ? Number(event.target.value)
-                                      : "",
-                                  );
-                                  setCityId("");
-                                  setPincodeMessage("");
-                                }}
-                              >
-                                <option value="">Select state</option>
-                                {states.map((state) => (
-                                  <option key={state.id} value={state.id}>
-                                    {state.name}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-
-                            <div className="account-field">
-                              <label htmlFor="account-city">City</label>
-                              <select
-                                id="account-city"
-                                value={cityId}
-                                disabled={!stateId || citiesLoading}
-                                onChange={(event) => {
-                                  locationRevision.current++;
-                                  setPincodeLoading(false);
-                                  setCityId(
-                                    event.target.value
-                                      ? Number(event.target.value)
-                                      : "",
-                                  );
-                                }}
-                              >
-                                <option value="">
-                                  {citiesLoading ? "Loading cities…" : "Select city"}
-                                </option>
-                                {cities.map((city) => (
-                                  <option key={city.id} value={city.id}>
-                                    {city.name}
-                                  </option>
-                                ))}
-                              </select>
-                              {profileFieldError("city_id")}
-                            </div>
-                          </div>
+                          <LocationFields states={states} stateId={stateId} cityId={cityId}
+                            cityName={savedPersonal?.city} pincode={pincode} onChecking={setPincodeLoading}
+                            onChange={value => {
+                              setPincode(value.pincode);
+                              setStateId(value.stateId);
+                              setCityId(value.cityId);
+                            }} />
+                          {profileFieldError("pincode")}
+                          {profileFieldError("city_id")}
 
                           {locationError && (
                             <div className="account-stack">
@@ -1357,11 +1254,7 @@ export function AccountPage({
                                 type="button"
                                 className="btn btn-secondary"
                                 onClick={() => {
-                                  if (states.length === 0) {
-                                    setProfileAttempt((value) => value + 1);
-                                  } else {
-                                    setCityAttempt((value) => value + 1);
-                                  }
+                                  setProfileAttempt(value => value + 1);
                                 }}
                               >
                                 Retry location options
@@ -1369,32 +1262,6 @@ export function AccountPage({
                             </div>
                           )}
 
-                          <div className="account-field">
-                            <label htmlFor="account-pincode">Pincode</label>
-                            <input
-                              id="account-pincode"
-                              inputMode="numeric"
-                              autoComplete="postal-code"
-                              maxLength={6}
-                              pattern="[0-9]{6}"
-                              value={pincode}
-                              onChange={(event) => {
-                                locationRevision.current++;
-                                setPincodeLoading(false);
-                                setPincodeMessage("");
-                                setPincode(event.target.value.replace(/\D/g, ""));
-                              }}
-                              onBlur={() => void handlePincodeLookup()}
-                            />
-                            {profileFieldError("pincode")}
-                            {(pincodeLoading || pincodeMessage) && (
-                              <span className="account-hint" role="status">
-                                {pincodeLoading
-                                  ? "Checking pincode…"
-                                  : pincodeMessage}
-                              </span>
-                            )}
-                          </div>
 
                           <div className="account-field">
                             <label htmlFor="account-address">Address</label>
@@ -1486,7 +1353,19 @@ export function AccountPage({
                             <article
                               key={listing.id}
                               className="account-saved-card"
+                              style={{ padding: 0, overflow: "hidden", borderRadius: "14px", display: "grid", gridTemplateRows: "auto 1fr" }}
                             >
+                              {listing.cover?.file_url && (
+                                <div style={{ aspectRatio: "16 / 10", overflow: "hidden", background: "var(--soft)" }}>
+                                  <img
+                                    src={listing.cover.file_url}
+                                    alt={listing.title}
+                                    loading="lazy"
+                                    style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                                  />
+                                </div>
+                              )}
+                              <div style={{ padding: "1rem", display: "grid", gap: "0.55rem", alignContent: "space-between" }}>
                               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
                                 <strong>{listing.title}</strong>
                                 {listing.category?.name && (
@@ -1503,12 +1382,12 @@ export function AccountPage({
                                   "Location not specified"}
                               </span>
 
-                              <strong style={{ color: "var(--primary)" }}>
+                              <strong style={{ color: "var(--primary)", fontSize: "1.08rem" }}>
                                 {formatINR(listing.price)}{" "}
                                 {formatPriceUnit(listing.price_unit)}
                               </strong>
 
-                              <div className="account-saved-actions" style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", alignItems: "center" }}>
+                              <div className="account-saved-actions" style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", alignItems: "center", paddingTop: "0.4rem", borderTop: "1px solid var(--border)" }}>
                                 <CompareToggle listing={listing} />
                                 <Link
                                   className="btn btn-primary btn-sm"
@@ -1530,6 +1409,7 @@ export function AccountPage({
                                 >
                                   Remove
                                 </button>
+                              </div>
                               </div>
                             </article>
                           ))}
@@ -1558,6 +1438,19 @@ export function AccountPage({
                         <Link className="btn btn-ghost btn-sm" to="/contact">Support</Link>
                       </div>
                     </div>
+                  </div>
+
+                  <div className="account-security" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", marginBottom: "0.25rem" }}>
+                        <span className="badge" style={{ background: "var(--soft)", color: "var(--primary)" }}>🎨 Appearance</span>
+                        <h2 style={{ margin: 0 }}>Website color theme</h2>
+                      </div>
+                      <p className="account-description" style={{ margin: 0 }}>
+                        Choose a color palette for the website.
+                      </p>
+                    </div>
+                    <ThemeSwitcher />
                   </div>
 
                   <div className="account-security">

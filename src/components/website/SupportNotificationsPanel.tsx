@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import SearchableSelect from "../ui/SearchableSelect";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import {
@@ -455,10 +456,10 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
                   <input id={`${id}-subject`} required maxLength={150} value={subject} disabled={ticketDisabled}
                     onChange={(event) => setSubject(event.target.value)} placeholder="Briefly describe your issue" /></div>
                 <div className="sn-field"><label htmlFor={`${id}-category`}>Category</label>
-                  <select id={`${id}-category`} value={category} disabled={ticketDisabled}
+                  <SearchableSelect id={`${id}-category`} value={category} disabled={ticketDisabled}
                     onChange={(event) => setCategory(event.target.value as TicketCategory)}>
                     {CATEGORIES.map((value) => <option key={value} value={value}>{value.charAt(0) + value.slice(1).toLowerCase()}</option>)}
-                  </select></div>
+                  </SearchableSelect></div>
                 <div className="sn-field"><label htmlFor={`${id}-message`}>Message *</label>
                   <textarea id={`${id}-message`} rows={4} required maxLength={5000} value={message} disabled={ticketDisabled}
                     onChange={(event) => setMessage(event.target.value)} placeholder="Include the details our team needs to help." /></div>
@@ -477,10 +478,10 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
                 <button type="button" className="btn btn-secondary" disabled={ticketLoading}
                   onClick={() => setTicketAttempt((value) => value + 1)}>Refresh</button></div>
               <div className="sn-filter"><label htmlFor={`${id}-status`}>Ticket status</label>
-                <select id={`${id}-status`} value={status} onChange={(event) => { setStatus(event.target.value); setTicketPage(1); }}>
+                <SearchableSelect id={`${id}-status`} value={status} onChange={(event) => { setStatus(event.target.value); setTicketPage(1); }}>
                   <option value="">All statuses</option><option value="OPEN">Open</option>
                   <option value="RESOLVED">Resolved</option><option value="CLOSED">Closed</option>
-                </select></div>
+                </SearchableSelect></div>
               {ticketListError && <p className="sn-error" role="alert">{ticketListError}</p>}
               {ticketLoading ? <p className="sn-empty" role="status">Loading tickets…</p>
                 : ticketListError ? <button type="button" className="btn btn-secondary"

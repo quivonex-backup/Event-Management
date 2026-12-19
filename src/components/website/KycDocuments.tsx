@@ -1,3 +1,5 @@
+import BankVerification from "./BankVerification";
+import SearchableSelect from "../ui/SearchableSelect";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { deleteSupplierKycDocument, uploadSupplierKycDocument, type KycDocument, type KycDocumentType, type SupplierProfile } from "../../api/platform";
 import { Link } from "react-router-dom";
@@ -5,47 +7,13 @@ import { useAuth } from "../../context/AuthContext";
 import { checkKycFile } from "../../lib/kycFile";
 import "./kyc-documents.css";
 
-const proofs = {
-  BUSINESS_PROOF: {
-    label: "Business registration & tax",
-    types: ["Certificate of incorporation", "Udyam or MSME certificate", "GST certificate", "Shop registration", "Partnership deed", "FSSAI licence", "Trade licence"],
-    examples: "Incorporation certificate with CIN, Udyam/MSME certificate, shop registration, partnership deed or trade licence. Include GST registration if applicable and an FSSAI licence for food businesses where required.",
-  },
-  ID_PROOF: {
-    label: "Identity & PAN",
-    types: ["Business PAN", "Proprietor PAN", "Masked Aadhaar", "Passport", "Driving licence", "Voter ID", "Other identity proof"],
-    examples: "Business or proprietor PAN, or an ID for the owner, director or authorised signatory. Use the name on your business application.",
-  },
-  ADDRESS_PROOF: {
-    label: "Business address",
-    types: ["Utility bill", "Lease agreement", "No-objection certificate", "Other address proof"],
-    examples: "A recent utility bill or lease showing the business address. Include the owner's no-objection certificate if requested.",
-  },
-  OTHER: {
-    label: "Supporting documents",
-    types: ["Cancelled cheque", "Business bank statement", "Authorisation letter", "Board resolution", "Other supporting document"],
-    examples: "Only if requested, provide a cancelled cheque, business bank statement, authorisation letter or board resolution. Never upload passwords, PINs or one-time codes.",
-  },
-} satisfies Record<KycDocumentType, { label: string; types: string[]; examples: string }>;
+const BANK_DOC_TYPES = ["Cancelled cheque", "Business bank statement"] as const;
 
-const referenceLabels: Record<string, string> = {
-  "Certificate of incorporation": "Corporate identity number (CIN)",
-  "Udyam or MSME certificate": "Registration number",
-  "GST certificate": "GSTIN",
-  "Shop registration": "Shop registration number",
-  "Partnership deed": "Partnership name",
-  "FSSAI licence": "FSSAI licence number",
-  "Trade licence": "Trade licence number",
-  "Passport": "Passport number",
-  "Driving licence": "Driving licence number",
-  "Voter ID": "Voter ID number",
-  "Utility bill": "Utility provider",
-  "Lease agreement": "Leased property address",
-  "No-objection certificate": "Property address",
-  "Cancelled cheque": "Bank name",
-  "Business bank statement": "Bank name",
-  "Authorisation letter": "Authorised representative",
-  "Board resolution": "Authorised representative",
+const docTypeLabels: Record<KycDocumentType, string> = {
+  BUSINESS_PROOF: "Business registration & tax",
+  ID_PROOF: "Identity & PAN",
+  ADDRESS_PROOF: "Business address",
+  OTHER: "Bank supporting document",
 };
 
 type Attachment = { file: File; hash: string };
@@ -65,40 +33,28 @@ function FilePreview({ file }: { file: File }) {
   </a>;
 }
 
-function todayLocal() {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-}
-
-export default function KycDocuments({ profile, docs, update, approved = false }: {
+export default function KycDocuments({ profile, docs, update, setProfile, approved = false }: {
   profile: SupplierProfile;
   docs: KycDocument[];
   update: Dispatch<SetStateAction<KycDocument[]>>;
+  setProfile: Dispatch<SetStateAction<SupplierProfile | null>>;
   approved?: boolean;
 }) {
   const { user } = useAuth();
-  const [kind, setKind] = useState<KycDocumentType>("BUSINESS_PROOF");
+  const kind: KycDocumentType = "OTHER";
   const [documentName, setDocumentName] = useState("");
-  const [holder, setHolder] = useState(profile.business_name || "");
-  const [reference, setReference] = useState("");
-  const pan = documentName.endsWith(" PAN");
-  const aadhaar = documentName === "Masked Aadhaar";
-  const businessPan = documentName === "Business PAN";
-  const personal = kind === "ID_PROOF" && !businessPan;
-  const dateLabel = businessPan ? "Date of incorporation or formation" :
-    personal ? "Date of birth" : documentName === "Utility bill" ? "Bill date" :
-    documentName === "Lease agreement" ? "Lease start date" : "Issue date (if shown)";
-  const hasExpiry = ["Driving licence", "Passport", "FSSAI licence", "Trade licence", "Lease agreement"].includes(documentName);
+  const [holder, setHolder] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [ifsc, setIfsc] = useState("");
+  const [last4, setLast4] = useState("");
   function resetProof() {
-    setReference(""); setIssued(""); setExpires(""); setAttachments([]);
-    setConfirmed(false); setError(""); setMessage("");
+    setHolder(""); setBankName(""); setIfsc(""); setLast4(""); setAttachments([]);
+    setFieldErrors({}); setConfirmed(false); setError(""); setMessage("");
   }
-  const [issued, setIssued] = useState("");
-  const [expires, setExpires] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [attaching, setAttaching] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [confirmed, setConfirmed] = useState(false);
-  const today = todayLocal();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -148,10 +104,10 @@ export default function KycDocuments({ profile, docs, update, approved = false }
       setConfirmed(false);
       setAttaching(false);
       setDocumentName("");
-      setReference("");
-      setHolder(kind === "ID_PROOF" ? profile.owner_name || "" : profile.business_name || "");
-      setIssued("");
-      setExpires("");
+      setHolder("");
+      setBankName("");
+      setIfsc("");
+      setLast4("");
     } catch (err) {
       setMessage("");
       setError(err instanceof Error ? err.message : "Could not process this file.");
@@ -170,67 +126,147 @@ export default function KycDocuments({ profile, docs, update, approved = false }
     finally { setBusy(false); }
   }
 
+  function validateFields(): Record<string, string> {
+    const errs: Record<string, string> = {};
+    const trimmedHolder = holder.trim();
+    const trimmedBank = bankName.trim();
+    const trimmedIfsc = ifsc.trim().toUpperCase();
+    const trimmedLast4 = last4.trim();
+
+    if (!trimmedHolder) {
+      errs.holder = "Enter the account holder name.";
+    } else if (trimmedHolder.length < 2 || !/[a-zA-Z]/.test(trimmedHolder)) {
+      errs.holder = "Enter a valid account holder name (at least 2 letters).";
+    }
+
+    if (!trimmedBank) {
+      errs.bankName = "Enter the bank name.";
+    } else if (trimmedBank.length < 2 || !/[a-zA-Z]/.test(trimmedBank)) {
+      errs.bankName = "Enter a valid bank name.";
+    }
+
+    if (!trimmedIfsc) {
+      errs.ifsc = "Enter the 11-character IFSC code.";
+    } else if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(trimmedIfsc)) {
+      errs.ifsc = "Enter a valid 11-character IFSC code (e.g. HDFC0001234).";
+    }
+
+    if (!trimmedLast4) {
+      errs.last4 = "Enter the last 4 digits of your account number.";
+    } else if (!/^[0-9]{4}$/.test(trimmedLast4)) {
+      errs.last4 = "Enter exactly 4 digits.";
+    }
+
+    return errs;
+  }
+
   return <section className="kyc-docs card" aria-busy={busy}>
     <div className="kyc-contact">
       <div><strong>{profile.business_name}</strong><small>{user?.email}</small></div>
       {user?.is_verified ? <span>Email verified</span> : <Link className="btn btn-secondary btn-sm" to="/verify-email">Verify email with OTP</Link>}
     </div>
+    <BankVerification profile={profile} onResult={bank => {
+      setProfile(previous => previous?.id === profile.id ? { ...previous, ...bank } : previous);
+    }} />
+    <h3>Supporting bank proof (optional)</h3>
     <ol className="kyc-steps" aria-label="Verification steps">
-      <li aria-current={!attaching ? "step" : undefined}><b>{attaching ? "✓" : "1"}</b> Document details</li>
+      <li aria-current={!attaching ? "step" : undefined}><b>{attaching ? "✓" : "1"}</b> Bank document details</li>
       <li aria-current={attaching ? "step" : undefined}><b>2</b> Upload &amp; review</li>
     </ol>
     {!attaching ? (
-      <form className="kyc-form" onSubmit={event => {
+      <form className="kyc-form" noValidate onSubmit={event => {
         event.preventDefault();
-        if (!holder.trim()) { setError("Enter the name printed on the document."); return; }
+        if (!documentName) { setError("Select a bank document type first."); return; }
+        const errs = validateFields();
+        setFieldErrors(errs);
+        if (Object.keys(errs).length > 0) {
+          setError("Please fix the highlighted fields before uploading.");
+          return;
+        }
         setError(""); setMessage(""); setAttaching(true); setConfirmed(false);
       }}>
         <div className="kyc-fields">
-          <label>Proof category
-            <select value={kind} disabled={busy} required onChange={e => {
-              const next = e.target.value as KycDocumentType;
-              setKind(next); setDocumentName(""); resetProof();
-              setHolder(next === "ID_PROOF" ? profile.owner_name || "" : profile.business_name || "");
-            }}>
-              {(Object.keys(proofs) as KycDocumentType[]).map(key =>
-                <option key={key} value={key}>{proofs[key].label}</option>)}
-            </select>
-          </label>
-          <label>Document type
-            <select required value={documentName} onChange={e => { const name = e.target.value;
-              resetProof(); setDocumentName(name);
-              setHolder(kind === "ID_PROOF" && name !== "Business PAN" ? profile.owner_name || "" : profile.business_name || ""); }}>
+          <label>Bank document type
+            <SearchableSelect required value={documentName} onChange={e => { const name = e.target.value;
+              resetProof(); setDocumentName(name); }}>
               <option value="">Choose a document</option>
-              {proofs[kind].types.map(type => <option key={type}>{type}</option>)}
-            </select>
+              {BANK_DOC_TYPES.map(type => <option key={type}>{type}</option>)}
+            </SearchableSelect>
           </label>
         </div>
-        <p className="kyc-guide">{proofs[kind].examples}</p>
+        <p className="kyc-guide">Upload a cancelled cheque or recent business bank statement if requested.</p>
         {documentName && <>
-          {aadhaar && <p className="kyc-guide">Use a masked Aadhaar copy with the first eight digits hidden. Never enter the full number.</p>}
-          <label>{businessPan ? "Business name on PAN" : personal ? "Full name on the document" : "Name on the document"} *
-            <input required maxLength={160} autoComplete="off" value={holder}
-              onChange={event => { setHolder(event.target.value); setError(""); }} />
-          </label>
           <div className="kyc-fields">
-            <label>{pan ? "PAN number" : aadhaar ? "Last four digits of Aadhaar" : referenceLabels[documentName] ?? "Document name"} *
-              <input required autoComplete="off" spellCheck={false} value={reference}
-                pattern={pan ? "[A-Z]{5}[0-9]{4}[A-Z]" : aadhaar ? "[0-9]{4}" : ".*\\S.*"}
-                maxLength={pan ? 10 : aadhaar ? 4 : 160} inputMode={aadhaar ? "numeric" : "text"}
-                placeholder={pan ? "ABCDE1234F" : aadhaar ? "1234" : undefined}
-                title={pan ? "Enter five letters, four digits and one letter" : aadhaar ? "Enter four digits" : undefined}
-                onChange={e => setReference(pan ? e.target.value.toUpperCase() : e.target.value)} />
+            <label>Account holder name *
+              <input
+                required
+                maxLength={120}
+                autoComplete="off"
+                aria-invalid={Boolean(fieldErrors.holder)}
+                placeholder={profile.business_name || "Enter account holder name"}
+                value={holder}
+                onChange={event => {
+                  setHolder(event.target.value);
+                  setFieldErrors(prev => ({ ...prev, holder: "" }));
+                  setError("");
+                }}
+              />
+              {fieldErrors.holder && <span className="field-error" role="alert">{fieldErrors.holder}</span>}
             </label>
-            <label>{dateLabel}{(personal || businessPan) && " *"}
-              <input type="date" required={personal || businessPan} max={today} value={issued} onChange={e => setIssued(e.target.value)} />
+            <label>Bank name *
+              <input
+                required
+                maxLength={100}
+                autoComplete="off"
+                aria-invalid={Boolean(fieldErrors.bankName)}
+                placeholder="e.g. HDFC Bank, SBI"
+                value={bankName}
+                onChange={event => {
+                  setBankName(event.target.value);
+                  setFieldErrors(prev => ({ ...prev, bankName: "" }));
+                  setError("");
+                }}
+              />
+              {fieldErrors.bankName && <span className="field-error" role="alert">{fieldErrors.bankName}</span>}
             </label>
-            {hasExpiry && <label>Expiry date (if shown)
-              <input type="date" min={today} value={expires} onChange={e => setExpires(e.target.value)} />
-            </label>}
+            <label>IFSC code *
+              <input
+                required
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={11}
+                aria-invalid={Boolean(fieldErrors.ifsc)}
+                placeholder="e.g. HDFC0001234"
+                value={ifsc}
+                onChange={e => {
+                  setIfsc(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+                  setFieldErrors(prev => ({ ...prev, ifsc: "" }));
+                  setError("");
+                }}
+              />
+              {fieldErrors.ifsc && <span className="field-error" role="alert">{fieldErrors.ifsc}</span>}
+            </label>
+            <label>Account number (last 4 digits) *
+              <input
+                required
+                autoComplete="off"
+                inputMode="numeric"
+                maxLength={4}
+                aria-invalid={Boolean(fieldErrors.last4)}
+                placeholder="e.g. 4321"
+                value={last4}
+                onChange={e => {
+                  setLast4(e.target.value.replace(/\D/g, ""));
+                  setFieldErrors(prev => ({ ...prev, last4: "" }));
+                  setError("");
+                }}
+              />
+              {fieldErrors.last4 && <span className="field-error" role="alert">{fieldErrors.last4}</span>}
+            </label>
           </div>
         </>}
         <div className="kyc-actions">
-          <small>These details are checked in this tab only. Only your file and proof category go to the reviewer.</small>
+          <small>Fill in the bank document details above to unlock file upload.</small>
           <button className="btn btn-primary" type="submit" disabled={busy || !documentName}>Continue to upload →</button>
         </div>
       </form>
@@ -238,15 +274,14 @@ export default function KycDocuments({ profile, docs, update, approved = false }
       <div className="kyc-form">
         <div className="kyc-summary">
           <div>
-            <small>{proofs[kind].label}</small>
+            <small>{docTypeLabels[kind]}</small>
             <h3>{documentName}</h3>
-            <p>{holder.trim()}{(pan || aadhaar) && " · Ending in " + reference.slice(-4)}{issued && " · " + dateLabel + " " + issued}{expires && " · Expires " + expires}</p>
+            <p>{holder.trim()} · {bankName.trim()} · {ifsc.trim()} · Ending in {last4.trim()}</p>
           </div>
           <button disabled={busy} type="button" className="btn btn-secondary btn-sm" onClick={() => {
             setAttaching(false); setError(""); setMessage("");
           }}>Edit details</button>
         </div>
-        {aadhaar && <strong>Upload a masked copy only. Check the preview before submitting.</strong>}
         <label className="kyc-drop" data-active={drag}
           onDragOver={event => { event.preventDefault(); if (!busy) setDrag(true); }}
           onDragLeave={() => setDrag(false)}
@@ -279,7 +314,7 @@ export default function KycDocuments({ profile, docs, update, approved = false }
     {error && <p className="alert alert-error" role="alert">{error}</p>}
     <h3>Uploaded documents ({docs.length})</h3>
     {docs.map(doc => <div className="kyc-file" key={doc.id}>
-      <div><strong>{proofs[doc.document_type]?.label ?? doc.document_type}</strong><small>{doc.original_name} · {Math.ceil(doc.size_bytes / 1024)} KB</small></div>
+      <div><strong>{docTypeLabels[doc.document_type] ?? doc.document_type}</strong><small>{doc.original_name} · {Math.ceil(doc.size_bytes / 1024)} KB</small></div>
       {approved && doc.file_url && <a href={doc.file_url} target="_blank" rel="noreferrer">View</a>}
       {!approved && <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void remove(doc.id)}>Remove</button>}
     </div>)}

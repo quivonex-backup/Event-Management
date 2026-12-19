@@ -44,3 +44,4 @@
   .kyc-file div { flex-basis:8rem; }
   .kyc-drop { padding:1rem .65rem; }
 }
+.kyc-bank { display:grid; gap:1rem; min-width:0; border-bottom:1px solid var(--border); padding-bottom:1rem; }

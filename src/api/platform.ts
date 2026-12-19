@@ -78,6 +78,7 @@ export type PublicListingCard = {
 };
 
 export type PublicListingDetail = PublicListingCard & {
+  serves_all_cities?: boolean;
   description?: string;
   event_types?: EventTypeItem[];
   cities?: CityItem[];
@@ -314,6 +315,18 @@ export type CustomerRequestStatus =
 export type CustomerRequestItem = {
   id: number;
   category: { id: number; name: string };
+  selection_status?: string;
+  supplier_preferences?: Array<{ priority: number; status: string; business_name: string; listing: NonNullable<CustomerRequestItem["preferred_listing"]> }>;
+  leads?: Array<{
+    id: number;
+    business_name: string;
+    status: string;
+    quoted_price: string | null;
+    supplier_message: string;
+    customer_decision_status: string;
+    customer_decision_deadline: string | null;
+    customer_rejection_reason: string;
+  }>;
   preferred_listing: {
     id: number;
     title: string;
@@ -464,6 +477,7 @@ export function deleteCustomerRequest(id: number): Promise<{ message: string }> 
 export function addCustomerRequestItem(payload: {
   request_id: number;
   category_id: number;
+  preferred_listing_ids?: number[];
   preferred_listing_id?: number;
   quantity?: number;
   notes?: string;
@@ -479,6 +493,7 @@ export function updateCustomerRequestItem(payload: {
   id: number;
   quantity?: number;
   notes?: string;
+  preferred_listing_ids?: number[];
   preferred_listing_id?: number | null;
 }): Promise<CustomerRequestDetail> {
   return apiRequest<CustomerRequestDetail>("customer/requests/items/update/", {
@@ -498,13 +513,21 @@ export function removeCustomerRequestItem(
   });
 }
 
+export function decideCustomerLead(lead_id: number, decision: "ACCEPT" | "REJECT", reason = "") {
+  return apiRequest<CustomerRequestDetail>("customer/requests/lead-decision/", {
+    method: "POST",
+    session: "user",
+    body: { lead_id, decision, reason },
+  });
+}
+
 export function submitCustomerRequest(
   id: number,
 ): Promise<CustomerRequestDetail> {
   return apiRequest<CustomerRequestDetail>("customer/requests/submit/", {
     method: "POST",
     session: "user",
-    body: { id },
+    body: { id, acknowledge_sequential: true },
   });
 }
 
@@ -807,7 +830,30 @@ export function deleteNotifications(
 
 // ---------------- Supplier APIs (#S) ----------------
 
-export type SupplierProfile = {
+export type SupplierBank = {
+  bank_verified: boolean;
+  bank_registered_name: string;
+  bank_ifsc: string;
+  bank_last4: string;
+};
+
+export type BankVerificationResult = SupplierBank & {
+  status: string | null;
+  account_status: string | null;
+  razorpay_validation_id: string;
+};
+
+export function verifySupplierBank(body: {
+  account_number: string;
+  account_holder_name: string;
+  ifsc: string;
+}) {
+  return apiRequest<BankVerificationResult>("supplier/kyc/verify-bank/", {
+    method: "POST", session: "user", body,
+  });
+}
+
+export type SupplierProfile = Partial<SupplierBank> & {
   id: number;
   email: string;
   phone: string;
@@ -994,6 +1040,7 @@ export type SupplierListingCard = {
 };
 
 export type SupplierListingDetail = SupplierListingCard & {
+  serves_all_cities?: boolean;
   description?: string;
   event_types: EventTypeItem[];
   cities: CityItem[];
@@ -1029,6 +1076,7 @@ export async function createSupplierListing(payload: {
   price_unit?: string;
   description?: string;
   event_type_ids?: number[];
+  serves_all_cities?: boolean;
   city_ids?: number[];
 }): Promise<SupplierListingDetail> {
   await requireListingAccess();
@@ -1057,6 +1105,7 @@ export async function updateSupplierListing(payload: {
   price_unit?: string;
   description?: string;
   event_type_ids?: number[];
+  serves_all_cities?: boolean;
   city_ids?: number[];
 }): Promise<SupplierListingDetail> {
   await requireListingAccess();
@@ -1178,6 +1227,8 @@ export type SupplierLeadCard = {
 };
 
 export type SupplierLeadDetail = SupplierLeadCard & {
+  customer_decision_status?: string;
+  customer_decision_deadline?: string | null;
   request_id: number;
   venue_type: string | null;
   venue?: string;
@@ -1427,4 +1478,65 @@ export function replySupplierReview(
     session: "user",
     body: { id, reply },
   });
+}
+
+export type CatalogPlace = {
+  id: number;
+  name: string;
+  pincode: string;
+  state: { id: number; name: string };
+  district?: { id: number; name: string } | null;
+  taluka?: { id: number; name: string } | null;
+  is_active?: boolean;
+};
+
+export type CatalogDistrict = { id: number; name: string; state_id: number; is_active?: boolean };
+
+export type CatalogTaluka = {
+  district_id?: number;
+  id: number;
+  name: string;
+  state_id: number;
+  district_name?: string;
+  is_active?: boolean;
+};
+
+function parentOptions<T>(path: string, field: string) {
+  const cache = new Map<number, Promise<T[]>>();
+  return (id: number) => {
+    const saved = cache.get(id);
+    if (saved) return saved;
+    const request = apiRequest<T[]>(path, { method: "POST", body: { [field]: id } })
+      .catch(error => {
+        cache.delete(id);
+        throw error;
+      });
+    cache.set(id, request);
+    return request;
+  };
+}
+
+export const fetchDistricts = parentOptions<CatalogDistrict>("catalog/districts/", "state_id");
+export const fetchTalukaCatalog = parentOptions<CatalogTaluka>("catalog/talukas/", "district_id");
+
+export function fetchParentPlaces(parent: { taluka_id: number } | { district_id: number }) {
+  return apiRequest<CatalogPlace[]>("catalog/cities/by-parent/", {
+    method: "POST", body: parent,
+  });
+}
+
+export async function fetchPincodePlaces(pincode: string) {
+  const places: CatalogPlace[] = [];
+  for (let page = 1; ; page++) {
+    const data = await apiRequest<Paginated<CatalogPlace>>("catalog/locations/search/", {
+      method: "POST", body: { pincode, page, page_size: 100 },
+    });
+    places.push(...data.results);
+    if (!data.results.length || page >= data.total_pages) break;
+  }
+  if (places.length) return places;
+  const legacy = await lookupPincode(pincode);
+  return legacy.results.map(row => ({
+    id: row.city_id, name: row.city, pincode, state: { id: row.state_id, name: row.state },
+  } as CatalogPlace));
 }

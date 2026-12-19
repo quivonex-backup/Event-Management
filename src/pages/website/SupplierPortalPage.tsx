@@ -1,3 +1,6 @@
+import LocationFields from "../../components/website/LocationFields";
+import SearchableSelect from "../../components/ui/SearchableSelect";
+import type { LocationSelection } from "../../components/website/LocationFields";
 import { describeLocations, readLocations, type LocationRate } from "../../lib/locationRates";
 import ListingMenus from "../../components/website/ListingMenus";
 import { describeMenus, readMenus, type ListingMenu } from "../../lib/listingMenus";
@@ -42,7 +45,6 @@ import {
   reorderListingMedia,
   replySupplierReview,
   resumeSupplierListing,
-  searchCities,
   searchSupplierLeads,
   searchSupplierListings,
   searchSupplierPayments,
@@ -54,7 +56,6 @@ import {
   uploadListingMedia,
   verifyPaymentOrder,
   type CategoryItem,
-  type CityItem,
   type EventTypeItem,
   type KycDocument,
   type PublicReviewSummary,
@@ -149,8 +150,6 @@ export function SupplierPortalPage({ section }: { section: Section }) {
 
   // Pickers
   const [states, setStates] = useState<StateItem[]>([]);
-  const [profileCities, setProfileCities] = useState<CityItem[]>([]);
-  const [allCities, setAllCities] = useState<CityItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [eventTypes, setEventTypes] = useState<EventTypeItem[]>([]);
 
@@ -205,11 +204,10 @@ export function SupplierPortalPage({ section }: { section: Section }) {
   const needsPriceUnit = lPriceUnit === "PER_PLATE" && !allowPerPlate;
   const [lDesc, setLDesc] = useState("");
   const [listingEvents, setListingEvents] = useState<ListingChoice[]>([]);
+  const [allCitiesSelected, setAllCitiesSelected] = useState(false);
+  const [listingPlace, setListingPlace] = useState<LocationSelection>({ pincode: "", stateId: "", cityId: "", cityName: "" });
+  const nationwide = !venueListing && allCitiesSelected;
   const [listingCities, setListingCities] = useState<ListingChoice[]>([]);
-  const [cityState, setCityState] = useState<ListingChoice>();
-  const [cityQuery, setCityQuery] = useState("");
-  const [citiesLoading, setCitiesLoading] = useState(false);
-  const [citiesFailed, setCitiesFailed] = useState(false);
   const lEventTypeIds = choiceIds(listingEvents);
   const lCityIds = choiceIds(listingCities);
   const [mediaProgress, setMediaProgress] = useState("");
@@ -266,39 +264,6 @@ export function SupplierPortalPage({ section }: { section: Section }) {
     });
   }, [inboxPage]);
 
-  useEffect(() => {
-    if (!profileStateId) {
-      setProfileCities([]);
-      return;
-    }
-    searchCities({ state_id: Number(profileStateId), page_size: 200 })
-      .then((res) => setProfileCities(res.results ?? []))
-      .catch(() => undefined);
-  }, [profileStateId]);
-
-  useEffect(() => {
-    if (!cityState?.id) return;
-    let active = true;
-    const timer = window.setTimeout(async () => {
-      try {
-        const result = await searchCities({ state_id: cityState.id, search: cityQuery.trim() || undefined, page_size: 200 });
-        if (active) setAllCities(result.results ?? []);
-      } catch {
-        if (active) setCitiesFailed(true);
-      } finally {
-        if (active) setCitiesLoading(false);
-      }
-    }, cityQuery ? 200 : 0);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [cityState, cityQuery]);
-
-  function changeCityState(state?: ListingChoice) {
-    setCityState(state);
-    setCityQuery("");
-    setAllCities([]);
-    setCitiesFailed(false);
-    setCitiesLoading(Boolean(state?.id));
-  }
 
   const [editingBusiness, setEditingBusiness] = useState(false);
   function fillBusinessProfile(prof: SupplierProfile) {
@@ -436,10 +401,8 @@ export function SupplierPortalPage({ section }: { section: Section }) {
         setLocations(savedLocations.rates);
         const manual = readChoices(savedLocations.description);
         setLDesc(manual.description);
-        const firstCity = det.cities[0];
-        const manualState = manual.cities[0]?.name.split(", ").at(-1);
-        changeCityState(firstCity ? { id: firstCity.state_id, name: firstCity.state || firstCity.state_code }
-          : manualState ? { name: manualState } : undefined);
+        setAllCitiesSelected(det.serves_all_cities === true);
+        setListingPlace({ pincode: "", stateId: "", cityId: "", cityName: "" });
         setVenue(details.venue);
         setListingEvents([...det.event_types, ...manual.events]);
         setListingCities([...det.cities.map(city => ({ id: city.id, name: [city.name, city.state || city.state_code].filter(Boolean).join(", ") })), ...manual.cities]);
@@ -481,12 +444,17 @@ export function SupplierPortalPage({ section }: { section: Section }) {
     setLocations([]);
     setListingEvents([]);
     setListingCities([]);
-    changeCityState();
+    setAllCitiesSelected(false);
+    setListingPlace({ pincode: "", stateId: "", cityId: "", cityName: "" });
   }
 
   async function handleUpdateSupplier(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setProfileError("");
+    if (!profileCityId) {
+      setProfileError("Select a city or village.");
+      return;
+    }
     setBusy(true);
     try {
       const updated = await updateSupplierProfile({
@@ -541,7 +509,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
       setListingFormError("Enter a venue name and at least one positive inside or outside rate, or remove the venue.");
       return;
     }
-    const text = describeLocations(describeChoices(lDesc, listingEvents, listingCities), rates);
+    const text = describeLocations(describeChoices(lDesc, listingEvents, nationwide ? [] : listingCities), rates);
     const description = describeMenus(text, allowPerPlate ? menus : []);
     const listingDescription = venueListing ? describeVenue(description, {
       ...venue, rental: lPriceUnit === "PER_EVENT" ? undefined : venue.rental,
@@ -550,7 +518,12 @@ export function SupplierPortalPage({ section }: { section: Section }) {
       setListingFormError("Choose one state and one city for this venue.");
       return;
     }
-    const citiesToSave = lCityIds;
+    if (submitForApproval && !nationwide && !lCityIds.length) {
+      setListingFormError(venueListing ? "Select a venue city from the search results." :
+        "Choose All cities or select at least one service city from the search results.");
+      return;
+    }
+    const coverage = { serves_all_cities: nationwide, city_ids: nationwide ? [] : lCityIds };
     if (needsPriceUnit) {
       setListingFormError("Choose a price unit for this category and check the price before saving.");
       return;
@@ -567,7 +540,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
           price_unit: lPriceUnit,
           description: listingDescription,
           event_type_ids: lEventTypeIds,
-          city_ids: citiesToSave,
+          ...coverage,
         });
       } else {
         current = await createSupplierListing({
@@ -577,12 +550,16 @@ export function SupplierPortalPage({ section }: { section: Section }) {
           price_unit: lPriceUnit,
           description: listingDescription,
           ...(lEventTypeIds.length ? { event_type_ids: lEventTypeIds } : {}),
-          ...(citiesToSave.length ? { city_ids: citiesToSave } : {}),
+          ...coverage,
         });
       }
 
       // Keep the draft ID and remove each successful upload so retrying cannot duplicate them.
       setEditingListing(current);
+      if ((current.serves_all_cities ?? false) !== nationwide) {
+        setListingFormError("The server did not confirm your selected service coverage. Check the listing before submitting it for approval.");
+        return;
+      }
       for (const [index, file] of listingMediaFiles.entries()) {
         setMediaProgress("Uploading " + (index + 1) + " of " + listingMediaFiles.length + " · " + file.name);
         try {
@@ -894,7 +871,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                 {item.status_reason && <p>{item.status_reason}</p>}
                 <p style={{ whiteSpace: "pre-line" }}>{item.description || "No description yet."}</p>
                 <div>Events: {item.event_types.map(event => event.name).join(", ") || "None selected"}</div>
-                <div>Locations: {item.cities.map(city => city.name).join(", ") || "None selected"}</div>
+                <div>Locations: {item.serves_all_cities ? "All cities (Pan India)" : item.cities.map(city => city.name).join(", ") || "None selected"}</div>
               </>
             )}
           </section>
@@ -906,7 +883,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
   const headings = {
     dashboard: { title: profile?.business_name || "Supplier overview", description: "See new leads, connected jobs, and your current listing allowance." },
     profile: { title: "Business profile", description: "Manage the business details customers see." },
-    kyc: { title: "Verification documents", description: "Manage the documents attached to your business profile." },
+    kyc: { title: "Verification documents", description: "Verify your bank account and manage business documents." },
     listings: { title: "Service listings", description: "Manage your published services and check which drafts need attention." },
     "create-listing": { title: listingId ? "Edit listing" : "New listing", description: "Describe your service, set its price, and add portfolio photos." },
     subscription: { title: "Subscription plans", description: "Compare limits and see when your current or upcoming plan runs." },
@@ -937,11 +914,100 @@ export function SupplierPortalPage({ section }: { section: Section }) {
               ) : (
                 section === "profile" ? (
 
-                  <section className="card" style={{ display: "grid", gap: "1rem" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
-                      <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Business Profile</h2>
-                      <StatusBadge status={profile.approval_status} />
-                    </div>
+                  <div style={{ display: "grid", gap: "1rem" }}>
+                    <section
+                      className="card"
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: "0.85rem",
+                        background: "linear-gradient(120deg, var(--soft), var(--soft-gold))",
+                        borderColor: "var(--line)",
+                        borderRadius: "16px",
+                        padding: "1.1rem 1.35rem",
+                        boxShadow: "var(--shadow)",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", flexWrap: "wrap" }}>
+                        <div
+                          style={{
+                            width: "44px",
+                            height: "44px",
+                            borderRadius: "12px",
+                            background: "linear-gradient(135deg, var(--primary), var(--primary-dark))",
+                            color: "#fff",
+                            display: "grid",
+                            placeItems: "center",
+                            fontSize: "1.2rem",
+                            fontWeight: 700,
+                            flexShrink: 0,
+                          }}
+                        >
+                          💼
+                        </div>
+                        <div style={{ display: "grid", gap: "0.2rem" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
+                            <strong style={{ color: "var(--primary-dark)", fontSize: "1.05rem" }}>
+                              {profile.business_name || "Business Profile"}
+                            </strong>
+                            <StatusBadge status={profile.approval_status} />
+                          </div>
+                          <span className="muted" style={{ fontSize: "0.86rem" }}>
+                            {[profile.city, profile.state, profile.pincode].filter(Boolean).join(", ") || "Complete your business details and KYC to start receiving leads."}
+                          </span>
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                        <Link to="/supplier/kyc" className="btn btn-sm btn-secondary">
+                          🛡 KYC verification
+                        </Link>
+                        <Link to="/supplier/listings" className="btn btn-sm btn-primary">
+                          📋 Manage listings
+                        </Link>
+                      </div>
+                    </section>
+
+                    <section
+                      className="card"
+                      style={{
+                        display: "grid",
+                        gap: "1.1rem",
+                        borderRadius: "16px",
+                        padding: "1.4rem",
+                        boxShadow: "var(--shadow)",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          gap: "0.5rem",
+                          paddingBottom: "0.75rem",
+                          borderBottom: "1px solid var(--line)",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.55rem" }}>
+                          <span
+                            style={{
+                              padding: "0.25rem 0.6rem",
+                              borderRadius: "999px",
+                              background: "var(--soft)",
+                              color: "var(--primary-dark)",
+                              fontSize: "0.8rem",
+                              fontWeight: 700,
+                            }}
+                          >
+                            🏢 Business details
+                          </span>
+                        </div>
+                        <span className="muted" style={{ fontSize: "0.82rem" }}>
+                          Visible on your public vendor profile
+                        </span>
+                      </div>
                     {profileError && (
                       <p className="alert alert-error" role="alert" style={{ margin: 0 }}>{profileError}</p>
                     )}
@@ -953,7 +1019,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                           ["Email", profile.email || user.email],
                           ["Mobile number", profile.phone || user.phone],
                           ["State", profile.state || states.find(s => s.id === profileStateId)?.name],
-                          ["City", profile.city || profileCities.find(c => c.id === profileCityId)?.name],
+                          ["City", profile.city],
                           ["Pincode", profile.pincode],
                           ["Address", profile.address],
                           ["About the business", profile.about],
@@ -966,27 +1032,14 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                         <label className="field"><span>Business Name *</span><input required value={businessName} onChange={(e) => setBusinessName(e.target.value)} /></label>
                         <label className="field"><span>Owner Name</span><input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} /></label>
                       </div>
-                      <div className="ek-grid-2">
-                        <label className="field">
-                          <span>State *</span>
-                          <select required value={profileStateId} onChange={(e) => { setProfileStateId(e.target.value ? Number(e.target.value) : ""); setProfileCityId(""); }}>
-                            <option value="">Select state</option>
-                            <option value="ALL">All India (All States)</option>
-                            {states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                          </select>
-                        </label>
-                        <label className="field">
-                          <span>City *</span>
-                          <select required value={profileCityId} onChange={(e) => setProfileCityId(e.target.value ? Number(e.target.value) : "")}>
-                            <option value="">Select city</option>
-                            {profileCities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                          </select>
-                        </label>
-                      </div>
-                      <div className="ek-grid-2">
-                        <label className="field"><span>Pincode *</span><input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={profilePincode} onChange={(e) => setProfilePincode(e.target.value.replace(/\D/g, ""))} /></label>
-                        <label className="field"><span>Address</span><input value={profileAddress} onChange={(e) => setProfileAddress(e.target.value)} /></label>
-                      </div>
+                      <LocationFields required states={states} stateId={profileStateId} cityId={profileCityId}
+                        cityName={profile.city} pincode={profilePincode} disabled={busy}
+                        onChange={value => {
+                          setProfilePincode(value.pincode);
+                          setProfileStateId(value.stateId);
+                          setProfileCityId(value.cityId);
+                        }} />
+                      <label className="field"><span>Address</span><input value={profileAddress} onChange={e => setProfileAddress(e.target.value)} /></label>
                       <label className="field"><span>About Business</span><textarea rows={3} value={profileAbout} onChange={(e) => setProfileAbout(e.target.value)} /></label>
                       <div className="profile-form-actions">
                         <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Save changes"}</button>
@@ -996,8 +1049,9 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     </form>
                     )}
                   </section>
+                  </div>
                 ) : (
-                  <KycDocuments key={profile.id} profile={profile} docs={kycDocs} update={setKycDocs} approved />
+                  <KycDocuments key={profile.id} profile={profile} docs={kycDocs} update={setKycDocs} setProfile={setProfile} approved />
                 )
               )}
             </div>
@@ -1111,12 +1165,12 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       onChange={event => updateFilters(event.target.value, filter)} />
                   </label>
                   <label>{showingPlans ? "Duration" : "Status"}
-                    <select value={filter} onChange={event => updateFilters(query, event.target.value)}>
+                    <SearchableSelect value={filter} onChange={event => updateFilters(query, event.target.value)}>
                       <option value="">{showingPlans ? "All durations" : "All statuses"}</option>
                       {showingPlans ? durations.map(months => (
                         <option key={months} value={months}>{months} {months === 1 ? "month" : "months"}</option>
                       )) : statuses.map(status => <option key={status}>{status}</option>)}
-                    </select>
+                    </SearchableSelect>
                   </label>
                   <button type="button" className="btn btn-secondary" disabled={!query && !filter} onClick={() => updateFilters("", "")}>Clear filters</button>
                 </div>
@@ -1265,20 +1319,20 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       <input type="search" value={listingSearch} onChange={(event) => setListingSearch(event.target.value)} placeholder="Listing title or category" />
                     </label>
                     <label>Status
-                      <select value={listingStatusTab} onChange={(event) => setListingStatusTab(event.target.value)}>
+                      <SearchableSelect value={listingStatusTab} onChange={(event) => setListingStatusTab(event.target.value)}>
                         <option value="ALL">All statuses</option>
                         <option value="APPROVED">Approved</option>
                         <option value="PENDING_APPROVAL">Pending approval</option>
                         <option value="REJECTED">Rejected</option>
                         <option value="DRAFT">Draft</option>
                         <option value="PAUSED">Paused</option>
-                      </select>
+                      </SearchableSelect>
                     </label>
                     <label>Layout
-                      <select value={listingView} onChange={(event) => setListingView(event.target.value === "table" ? "table" : "grid")}>
+                      <SearchableSelect value={listingView} onChange={(event) => setListingView(event.target.value === "table" ? "table" : "grid")}>
                         <option value="grid">Cards</option>
                         <option value="table">Table</option>
-                      </select>
+                      </SearchableSelect>
                     </label>
                   </div>
 
@@ -1335,9 +1389,9 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                   <div className="ek-grid-2">
                     <label className="field">
                       <span>Category *</span>
-                      <select value={lCatId} onChange={e => { setLCatId(Number(e.target.value)); setListingFormError(""); }}>
+                      <SearchableSelect value={lCatId} onChange={e => { setLCatId(Number(e.target.value)); setListingFormError(""); }}>
                         {categories.filter(c => !isVenueCategory(c.name) || c.id === editingListing?.category.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
+                      </SearchableSelect>
                     </label>
                     <label className="field">
                       <span>{venueListing ? "Venue name" : "Listing title"} *</span>
@@ -1349,22 +1403,43 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                   {venueListing && <datalist id="venue-names">
                     {listings.filter(item => isVenueCategory(item.category.name)).map(item => <option key={item.id} value={item.title} />)}
                   </datalist>}
-                    <div className="ek-grid-2 listing-locations">
-                      <ListingPicker single label="State or union territory" placeholder="Search or add a state"
-                        options={states} selected={cityState ? [cityState] : []} onChange={values => { changeCityState(values[0]); if (venueListing) setListingCities([]); }} />
-                      <ListingPicker key={cityState?.name ?? ""} single={venueListing} label={venueListing ? "Venue city *" : "Service cities"}
-                        placeholder={cityState ? "Search or add a city" : "Choose a state first"}
-                        disabled={!cityState} suffix={cityState ? ", " + cityState.name : ""}
-                        options={allCities} loading={citiesLoading} error={citiesFailed}
-                        selected={listingCities} onChange={setListingCities}
-                        onSearch={value => {
-                          if (value === cityQuery) return;
-                          setCityQuery(value);
-                          setAllCities([]);
-                          setCitiesFailed(false);
-                          setCitiesLoading(Boolean(cityState?.id));
+                  {!venueListing && (
+                    <label>
+                      <span>Service coverage</span>
+                      <SearchableSelect value={nationwide ? "all" : "selected"}
+                        onChange={event => setAllCitiesSelected(event.target.value === "all")}>
+                        <option value="selected">Selected cities</option>
+                        <option value="all">All cities (Pan India)</option>
+                      </SearchableSelect>
+                    </label>
+                  )}
+                  {nationwide ? (
+                    <small role="status">Customers in any city in India can request this service.</small>
+                  ) : (
+                    <>
+                      <LocationFields states={states} {...listingPlace} disabled={busy}
+                        onChange={value => {
+                          setListingPlace(value);
+                          if (!value.cityId) {
+                            if (venueListing) setListingCities([]);
+                            return;
+                          }
+                          const state = states.find(s => s.id === value.stateId);
+                          const choice = { id: value.cityId, name: [value.cityName, state?.name].filter(Boolean).join(", ") };
+                          setListingCities(previous => venueListing ? [choice] :
+                            previous.some(c => c.id === choice.id) ? previous : [...previous, choice]);
                         }} />
-                    </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: ".4rem" }}>
+                        {listingCities.map((city, index) => (
+                          <button key={city.id ?? city.name} type="button" className="btn btn-secondary btn-sm"
+                            aria-label={"Remove " + city.name} onClick={() => {
+                              setListingCities(previous => previous.filter((_, i) => i !== index));
+                              if (city.id === listingPlace.cityId) setListingPlace({ pincode: "", stateId: "", cityId: "", cityName: "" });
+                            }}>{city.name} &times;</button>
+                        ))}
+                      </div>
+                    </>
+                  )}
 
                   {venueListing && (
                     <fieldset className="venue-fields">
@@ -1376,10 +1451,10 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                           <datalist id="venue-types">{venueTypes.map(type => <option key={type} value={type} />)}</datalist>
                         </label>
                         <label className="field">Setting *
-                          <select required value={venue.setting} onChange={e => setVenue({ ...venue, setting: e.target.value })}>
+                          <SearchableSelect required value={venue.setting} onChange={e => setVenue({ ...venue, setting: e.target.value })}>
                             <option value="">Select setting</option>
                             <option>Indoor</option><option>Outdoor</option><option>Indoor and outdoor</option>
-                          </select>
+                          </SearchableSelect>
                         </label>
                         <label className="field">Maximum guests *
                           <input required type="number" min="1" step="1" placeholder="300" value={venue.capacity}
@@ -1398,9 +1473,9 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       <legend>Venue pricing</legend>
                       <div className="ek-grid-2">
                         <label className="field">Pricing model *
-                          <select value={lPriceUnit} onChange={e => setLPriceUnit(e.target.value)}>
+                          <SearchableSelect value={lPriceUnit} onChange={e => setLPriceUnit(e.target.value)}>
                             {Object.entries(venueUnits).map(([unit, label]) => <option key={unit} value={unit}>{label}</option>)}
-                          </select>
+                          </SearchableSelect>
                         </label>
                         <label className="field">Base rate (₹) *
                           <input required type="number" min="0.01" step="0.01" value={lPrice}
@@ -1427,14 +1502,14 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     </label>
                     <label className="field">
                       <span>Price Unit</span>
-                      <select value={needsPriceUnit ? "" : lPriceUnit} onChange={(e) => setLPriceUnit(e.target.value)}>
+                      <SearchableSelect value={needsPriceUnit ? "" : lPriceUnit} onChange={(e) => setLPriceUnit(e.target.value)}>
                         {needsPriceUnit && <option value="" disabled>Choose a price unit</option>}
                         <option value="PER_EVENT">Per Event</option>
                         <option value="PER_DAY">Per Day</option>
                         <option value="PER_HOUR">Per Hour</option>
                         {allowPerPlate && <option value="PER_PLATE">Per Plate</option>}
                         <option value="PER_PACKAGE">Per Package</option>
-                      </select>
+                      </SearchableSelect>
                     </label>
                   </div>}
 
@@ -1586,6 +1661,12 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                         {selectedLead.guest_count && <div><strong>Guests:</strong> {selectedLead.guest_count}</div>}
                         {selectedLead.item_notes && <div><strong>Notes:</strong> {selectedLead.item_notes}</div>}
                         {selectedLead.admin_message && <div><strong>Coordinator Note:</strong> {selectedLead.admin_message}</div>}
+                        {selectedLead.customer_decision_status && selectedLead.customer_decision_status !== "NONE" && (
+                          <div>Customer decision &middot; {selectedLead.customer_decision_status}
+                            {selectedLead.customer_decision_status === "PENDING" && selectedLead.customer_decision_deadline &&
+                              " by " + new Date(selectedLead.customer_decision_deadline).toLocaleString()}
+                          </div>
+                        )}
                         {selectedLead.quoted_price && <div><strong>Your Quote:</strong> {formatINR(selectedLead.quoted_price)}</div>}
                       </div>
 
@@ -1596,11 +1677,15 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                           {selectedLead.connection.venue_address && (
                             <div className="ek-caption">{selectedLead.connection.venue_address} {selectedLead.connection.landmark ? `(${selectedLead.connection.landmark})` : ""}</div>
                           )}
-                          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                            {selectedLead.connection.customer.phone && (
+                          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+                            {selectedLead.connection.customer.phone ? (
                               <a className="btn btn-primary btn-sm" href={`tel:${selectedLead.connection.customer.phone}`}>
                                 📞 {selectedLead.connection.customer.phone}
                               </a>
+                            ) : (
+                              <span className="ek-small text-muted" style={{ padding: "0.25rem 0.5rem", borderRadius: "8px", border: "1px dashed var(--border)" }}>
+                                📞 Phone not provided by customer
+                              </span>
                             )}
                             {selectedLead.connection.customer.email && (
                               <a className="btn btn-secondary btn-sm" href={`mailto:${selectedLead.connection.customer.email}`}>
@@ -1699,13 +1784,13 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     <input type="search" value={leadSearch} onChange={(event) => setLeadSearch(event.target.value)} placeholder="City, event, or category" />
                   </label>
                   <label>Status
-                    <select value={leadTab} onChange={(event) => setLeadTab(event.target.value)}>
+                    <SearchableSelect value={leadTab} onChange={(event) => setLeadTab(event.target.value)}>
                       <option value="ALL">All leads</option>
                       <option value="NEW">New or viewed</option>
                       <option value="QUOTED">Quoted</option>
                       <option value="ACCEPTED">Accepted</option>
                       <option value="CLOSED">Declined or expired</option>
-                    </select>
+                    </SearchableSelect>
                   </label>
                 </div>
                 {loadingDash && !leads.length ? (
@@ -1737,7 +1822,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                 <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>
                   Customer Reviews ({supReviewSummary?.count ?? supReviews.length})
                 </h2>
-                <select
+                <SearchableSelect
                   value={ratingFilter}
                   onChange={(e) => setRatingFilter(e.target.value ? Number(e.target.value) : "")}
                   style={{ width: "auto" }}
@@ -1746,7 +1831,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                   {[5, 4, 3, 2, 1].map((r) => (
                     <option key={r} value={r}>{r} ★</option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
 
               {supReviews.length === 0 ? (

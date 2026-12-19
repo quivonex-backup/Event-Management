@@ -28,6 +28,7 @@ type Supplier = {
   phone: string;
   city: string;
   state: string;
+  bank_verified?: boolean;
   approval_status: string;
   is_user_active: boolean;
 };
@@ -175,6 +176,9 @@ export default function AdminSuppliersPage({
       <View style={styles.statusContent}>
         <StatusBadge value={supplier.approval_status} />
 
+        {supplier.bank_verified !== undefined && (
+          <Text style={styles.smallText}>{supplier.bank_verified ? "Bank verified" : "Bank not verified"}</Text>
+        )}
         {!supplier.is_user_active ? (
           <Text style={[styles.smallText, { color: colors.error }]}>
             Account inactive

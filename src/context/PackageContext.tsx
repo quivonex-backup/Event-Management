@@ -11,6 +11,7 @@ import { emptyTiming, type EventTiming } from "../lib/eventTiming";
 export type PackageItemDraft = {
   id: string;
   listingId?: number;
+  backups?: { id: number; title: string }[];
   rating_average?: number | null;
   rating_count?: number;
   categoryId: number;
@@ -102,6 +103,7 @@ type PackageContextValue = {
   estimatedTotal: number;
   toasts: ToastMessage[];
   addItem: (item: Omit<PackageItemDraft, "id" | "quantity"> & { quantity?: number }) => void;
+  replaceItems: (items: PackageItemDraft[]) => void;
   updateItemQuantity: (id: string, delta: number) => void;
   removeItem: (id: string) => void;
   toggleShortlist: (listingId: number, title?: string) => void;
@@ -203,6 +205,10 @@ export function PackageProvider({ children }: { children: ReactNode }) {
     [showToast],
   );
 
+  const replaceItems = useCallback((items: PackageItemDraft[]) => {
+    setDraft(prev => ({ ...prev, items }));
+  }, []);
+
   const updateItemQuantity = useCallback((id: string, delta: number) => {
     setDraft((prev) => ({
       ...prev,
@@ -268,6 +274,7 @@ export function PackageProvider({ children }: { children: ReactNode }) {
         estimatedTotal,
         toasts,
         addItem,
+        replaceItems,
         updateItemQuantity,
         removeItem,
         toggleShortlist,

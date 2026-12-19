@@ -1,4 +1,5 @@
 import { fetchEventTypes } from "../../api/platform";
+import SearchableSelect from "../../components/ui/SearchableSelect";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
@@ -61,10 +62,58 @@ export default function InvitationPage() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const [events, setEvents] = useState(fallbackEvents);
-  const [names, setNames] = useState("");
-  const [date, setDate] = useState("");
-  const [venue, setVenue] = useState("");
-  const [ink, setInk] = useState("");
+  const [names, setNames] = useState(() => params.get("names") ?? "");
+  const [date, setDate] = useState(() => params.get("date") ?? "");
+  const [venue, setVenue] = useState(() => params.get("venue") ?? "");
+  const [ink, setInk] = useState(() => params.get("ink") ?? "");
+  const [rsvpCopied, setRsvpCopied] = useState(false);
+  const [rsvpGuestName, setRsvpGuestName] = useState("");
+  const [rsvpStatus, setRsvpStatus] = useState<"YES" | "NO">("YES");
+  const [rsvpCount, setRsvpCount] = useState(2);
+  type RsvpEntry = { id: string; name: string; status: "YES" | "NO"; count: number; createdAt: string };
+  const rsvpStorageKey = `ek_rsvp_${(params.get("design") || "card").toLowerCase()}_${names.trim().toLowerCase()}_${date}`;
+  const [rsvps, setRsvps] = useState<RsvpEntry[]>([]);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(rsvpStorageKey);
+      setRsvps(raw ? (JSON.parse(raw) as RsvpEntry[]) : []);
+    } catch {
+      setRsvps([]);
+    }
+  }, [rsvpStorageKey]);
+  function submitRsvp(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = rsvpGuestName.trim();
+    if (!clean) return;
+    const entry: RsvpEntry = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: clean,
+      status: rsvpStatus,
+      count: rsvpStatus === "YES" ? Math.max(1, rsvpCount) : 0,
+      createdAt: new Date().toLocaleDateString("en-IN"),
+    };
+    const next = [entry, ...rsvps];
+    setRsvps(next);
+    try { localStorage.setItem(rsvpStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+    setRsvpGuestName("");
+  }
+  async function copyShareLink() {
+    if (!design) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("design", design);
+    if (names.trim()) url.searchParams.set("names", names.trim());
+    if (date) url.searchParams.set("date", date);
+    if (venue.trim()) url.searchParams.set("venue", venue.trim());
+    if (ink) url.searchParams.set("ink", ink);
+    url.searchParams.set("rsvp", "1");
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      setRsvpCopied(true);
+      setTimeout(() => setRsvpCopied(false), 3000);
+    } catch {
+      window.prompt("Copy your shareable RSVP invite link:", url.toString());
+    }
+  }
   const [authPrompt, setAuthPrompt] = useState(false);
   const [downloadError, setDownloadError] = useState(false);
   const card = useRef<SVGSVGElement>(null);
@@ -283,12 +332,12 @@ export default function InvitationPage() {
               </label>
               <label className="field">Event date<input required type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
               <label className="field">Venue or city<input required maxLength={50} value={venue} placeholder="Udaipur, Rajasthan" onChange={e => setVenue(e.target.value)} /></label>
-              <label className="field">Text colour<select value={ink} onChange={e => setInk(e.target.value)}>
+              <label className="field">Text colour<SearchableSelect value={ink} onChange={e => setInk(e.target.value)}>
                 <option value="">Designer&rsquo;s choice</option>
                 <option value="#185783">Blue</option>
                 <option value="#12634d">Green</option>
                 <option value="#78375c">Rose</option>
-              </select></label>
+              </SearchableSelect></label>
               {!user && authPrompt && (
                 <div className="alert alert-error" role="alert" style={{ display: "grid", gap: "0.55rem" }}>
                   <span>Please log in or register first to download your invitation card.</span>
@@ -303,10 +352,101 @@ export default function InvitationPage() {
                 </div>
               )}
               {downloadError && <p role="alert">Could not load the artwork. Please try again.</p>}
-              <button className="btn btn-primary" disabled={!names.trim() || !venue.trim() || !date}>Download card (SVG)</button>
-              <small>Your details stay in this tab. Download the card before leaving.</small>
+              <div style={{ display: "flex", gap: "0.55rem", flexWrap: "wrap" }}>
+                <button className="btn btn-primary" disabled={!names.trim() || !venue.trim() || !date}>Download card (SVG)</button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={!names.trim() || !venue.trim() || !date}
+                  onClick={() => void copyShareLink()}
+                >
+                  {rsvpCopied ? "✓ RSVP link copied!" : "🔗 Copy shareable RSVP link"}
+                </button>
+              </div>
+              <small>Your details stay in this tab. Download the card or share the RSVP link with guests.</small>
             </form>
           </div>
+
+          <section className="card" style={{ marginTop: "1.25rem", padding: "1.25rem", display: "grid", gap: "1rem" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.6rem" }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: "1.15rem", color: "var(--primary-dark)" }}>
+                  Guest RSVP Tracker
+                </h2>
+                <small className="text-muted">Guests opening your shared link can confirm attendance here.</small>
+              </div>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <span className="badge badge-gold">
+                  Confirmed guests: {rsvps.filter((r) => r.status === "YES").reduce((s, r) => s + r.count, 0)}
+                </span>
+                <span className="badge">
+                  Attending: {rsvps.filter((r) => r.status === "YES").length} · Declined: {rsvps.filter((r) => r.status === "NO").length}
+                </span>
+              </div>
+            </div>
+
+            <form
+              onSubmit={submitRsvp}
+              style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "0.65rem", alignItems: "end" }}
+            >
+              <label className="field">
+                <span>Guest / Family name *</span>
+                <input
+                  required
+                  value={rsvpGuestName}
+                  placeholder="e.g. Deshmukh Family"
+                  onChange={(e) => setRsvpGuestName(e.target.value)}
+                />
+              </label>
+              <label className="field">
+                <span>Response</span>
+                <SearchableSelect value={rsvpStatus} onChange={(e) => setRsvpStatus(e.target.value === "NO" ? "NO" : "YES")}>
+                  <option value="YES">Yes, Attending</option>
+                  <option value="NO">Sorry, Can&apos;t make it</option>
+                </SearchableSelect>
+              </label>
+              {rsvpStatus === "YES" && (
+                <label className="field">
+                  <span>Guests count</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={25}
+                    value={rsvpCount}
+                    onChange={(e) => setRsvpCount(Math.max(1, Number(e.target.value) || 1))}
+                  />
+                </label>
+              )}
+              <button type="submit" className="btn btn-primary">
+                Confirm RSVP
+              </button>
+            </form>
+
+            {rsvps.length > 0 && (
+              <div style={{ display: "grid", gap: "0.45rem" }}>
+                {rsvps.map((r) => (
+                  <div
+                    key={r.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "0.55rem 0.8rem",
+                      borderRadius: "10px",
+                      background: "var(--soft)",
+                      border: "1px solid var(--border)",
+                      fontSize: "0.88rem",
+                    }}
+                  >
+                    <strong>{r.name}</strong>
+                    <span className="text-muted">
+                      {r.status === "YES" ? `✓ Attending (${r.count} guests)` : "✕ Declined"} · {r.createdAt}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </>
       )}
     </section>

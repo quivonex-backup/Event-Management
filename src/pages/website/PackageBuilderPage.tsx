@@ -1,12 +1,16 @@
+import LocationFields from "../../components/website/LocationFields";
+import SearchableSelect from "../../components/ui/SearchableSelect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { firstUnavailable, listingFields, matchDraftItems, rankedListings } from "../../lib/requestItems";
 
-import { extractFieldErrors } from "../../api/client";
+import { ApiError, extractFieldErrors } from "../../api/client";
 import { describeTiming, periodAt, periods, readRequestNotes, requestNotes } from "../../lib/eventTiming";
 import {
   addCustomerRequestItem,
   createCustomerRequest,
   fetchBrowseCategories,
+  fetchBrowseListingDetail,
   fetchCatalogCategories,
   fetchEventTypes,
   fetchVenueTypes,
@@ -14,20 +18,17 @@ import {
   formatINR,
   formatPriceUnit,
   getCustomerRequestDetail,
-  lookupPincode,
   removeCustomerRequestItem,
   searchBrowseListings,
-  searchCities,
   submitCustomerRequest,
   updateCustomerRequest,
   updateCustomerRequestItem,
   type CategoryItem,
-  type CityItem,
   type CustomerRequestDetail,
   type EventTypeItem,
   type VenueTypeItem,
-  type PincodeLookupResult,
   type PublicListingCard,
+  type PublicListingDetail,
   type StateItem,
 } from "../../api/platform";
 import {
@@ -42,7 +43,7 @@ import { usePackage } from "../../context/PackageContext";
 /**
  * Package builder in 3 short steps:
  *   1. Event   - only what a supplier needs: type, date, guests, pincode, city (+ optional budget)
- *   2. Services - pick vendors by category (or ask for quotes)
+ *   2. Services - pick vendors by category
  *   3. Review  - check and send
  *
  * Optional extras (venue name, venue type, street address, landmark, notes) are no longer asked.
@@ -56,6 +57,63 @@ const MAX_BUDGET = 9999999999;
 // Item quantity is limited to 1 - 1000 by the backend.
 const MAX_ITEM_QTY = 1000;
 const LISTING_PAGE_SIZE = 20;
+
+const STARTER_TEMPLATES = [
+  {
+    id: "wedding",
+    icon: "💒",
+    title: "Mangal Karyalay Wedding",
+    eventKeyword: "marriage",
+    guests: "250",
+    budget: "350000",
+    period: "Full day",
+    subtitle: "250 guests · ₹3,50,000 budget",
+  },
+  {
+    id: "haldi",
+    icon: "🌼",
+    title: "Intimate Haldi & Mehendi",
+    eventKeyword: "engagement",
+    guests: "80",
+    budget: "75000",
+    period: "Morning",
+    subtitle: "80 guests · ₹75,000 budget",
+  },
+  {
+    id: "birthday",
+    icon: "🎂",
+    title: "Birthday / Naming Ceremony",
+    eventKeyword: "birthday",
+    guests: "100",
+    budget: "50000",
+    period: "Evening",
+    subtitle: "100 guests · ₹50,000 budget",
+  },
+  {
+    id: "corporate",
+    icon: "✨",
+    title: "Reception / Corporate Gala",
+    eventKeyword: "corporate",
+    guests: "150",
+    budget: "200000",
+    period: "Night",
+    subtitle: "150 guests · ₹2,00,000 budget",
+  },
+] as const;
+
+const MUHURAT_DATES = [
+  { date: "2026-12-20", label: "20 Dec" },
+  { date: "2026-12-24", label: "24 Dec" },
+  { date: "2026-12-27", label: "27 Dec" },
+  { date: "2027-01-18", label: "18 Jan" },
+  { date: "2027-01-22", label: "22 Jan" },
+  { date: "2027-02-05", label: "5 Feb" },
+  { date: "2027-02-14", label: "14 Feb" },
+  { date: "2027-02-19", label: "19 Feb" },
+  { date: "2027-03-04", label: "4 Mar" },
+];
+
+const BUDGET_PALETTE = ["#a61b58", "#d4a853", "#2b6cb0", "#16a34a", "#7c3aed", "#ea580c"];
 
 type ListingSort = "best_fit" | "price_low" | "price_high";
 
@@ -176,6 +234,7 @@ export function PackageBuilderPage() {
     details,
     estimatedTotal,
     addItem,
+    replaceItems,
     updateItemQuantity,
     removeItem,
     updateDetails,
@@ -196,19 +255,47 @@ export function PackageBuilderPage() {
   const summaryDialog = useRef<HTMLDialogElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
+  const [isOtherEventType, setIsOtherEventType] = useState(false);
+  const [customEventType, setCustomEventType] = useState("");
+  const [detailCard, setDetailCard] = useState<{
+    srv: PublicListingCard;
+    est: { amount: number | null; basis: string };
+    left: number | null;
+  } | null>(null);
+  const [detailData, setDetailData] = useState<PublicListingDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  async function openListingDetail(
+    srv: PublicListingCard,
+    est: { amount: number | null; basis: string },
+    left: number | null,
+  ) {
+    setDetailCard({ srv, est, left });
+    setDetailData(null);
+    setDetailLoading(true);
+    try {
+      const full = await fetchBrowseListingDetail({
+        id: srv.id,
+        state_id: details.stateId ? Number(details.stateId) : undefined,
+        city_id: details.cityId ? Number(details.cityId) : undefined,
+      });
+      setDetailData(full);
+    } catch {
+      // Keep card summary visible if detail fetch fails
+    } finally {
+      setDetailLoading(false);
+    }
+  }
   const [attemptedStep0, setAttemptedStep0] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState("");
   const [catalogAttempt, setCatalogAttempt] = useState(0);
-  const [citiesLoading, setCitiesLoading] = useState(false);
-  const [citiesError, setCitiesError] = useState("");
-  const [cityAttempt, setCityAttempt] = useState(0);
   const [eventTypes, setEventTypes] = useState<EventTypeItem[]>([]);
   const [venueTypes, setVenueTypes] = useState<VenueTypeItem[]>([]);
   const [states, setStates] = useState<StateItem[]>([]);
-  const [cities, setCities] = useState<CityItem[]>([]);
   const [allCategories, setAllCategories] = useState<CategoryItem[]>([]);
   const [placeCategories, setPlaceCategories] = useState<CategoryItem[]>([]);
   const [catalogListings, setCatalogListings] = useState<PublicListingCard[]>([]);
@@ -219,13 +306,10 @@ export function PackageBuilderPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [listingPage, setListingPage] = useState(1);
   const [hasMoreListings, setHasMoreListings] = useState(false);
-  const [pincodeResult, setPincodeResult] = useState<{
-    code: string;
-    places: PincodeLookupResult[];
-    unavailable?: boolean;
-  }>();
+  const [pincodeChecking, setPincodeChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const savingRequest = useRef(false);
+  const [rejectedItem, setRejectedItem] = useState<{ id: string; backupId?: number } | null>(null);
   const [formError, setFormError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submittedRequest, setSubmittedRequest] = useState<CustomerRequestDetail | null>(null);
@@ -249,21 +333,8 @@ export function PackageBuilderPage() {
   const minDate = minEventDate();
   const guestsNum = parseInt(details.guestCount, 10) || 0;
   const budgetTarget = Number(details.budget) || 0;
-  const venuePincode = details.venuePincode.trim();
-  const currentPincodeResult = pincodeResult?.code === venuePincode ? pincodeResult : undefined;
-  const pincodeChecking = /^[1-9]\d{5}$/.test(venuePincode) && !currentPincodeResult;
-  const pincodePlaces = currentPincodeResult?.places ?? [];
-  const pincodeCity = pincodePlaces[0];
-  const pincodeMismatch =
-    pincodePlaces.length > 0 &&
-    Boolean(details.cityId) &&
-    !pincodePlaces.some((place) => place.city_id === Number(details.cityId));
-  const uniquePincodeCity =
-    pincodeCity && pincodePlaces.every((place) => place.city_id === pincodeCity.city_id)
-      ? pincodeCity
-      : undefined;
 
-  const eventLabel = details.eventTypeName || "your event";
+  const eventLabel = (isOtherEventType ? customEventType.trim() : details.eventTypeName) || "your event";
   const categories = placeCategories.length > 0 ? placeCategories : allCategories;
 
   // ---------------------------------------------------------------------------
@@ -271,7 +342,11 @@ export function PackageBuilderPage() {
   // ---------------------------------------------------------------------------
   const step0Errors = useMemo(() => {
     const errs: Record<string, string> = {};
-    if (!details.eventTypeId) errs.eventType = "Select the type of event.";
+    if (isOtherEventType) {
+      if (!customEventType.trim()) errs.eventType = "Enter your event type.";
+    } else if (!details.eventTypeId) {
+      errs.eventType = "Select the type of event.";
+    }
     if (!details.eventDate) errs.eventDate = "Choose your event date.";
     else if (details.eventDate < minDate) errs.eventDate = "Choose a date after today.";
     if (!details.period) errs.period = "Choose a time of day or select Not decided.";
@@ -290,14 +365,13 @@ export function PackageBuilderPage() {
     if (details.venuePincode && !/^[1-9]\d{5}$/.test(details.venuePincode)) {
       errs.pincode = "Enter a valid 6-digit pincode.";
     }
-    if (pincodeMismatch) {
-      errs.pincode = `This pincode belongs to another city${uniquePincodeCity ? ` (${uniquePincodeCity.city})` : ""}.`;
-    }
     if (!details.stateId) errs.state = "Select a state.";
     if (!details.cityId) errs.city = "Select a city.";
     return errs;
   }, [
     details.eventTypeId,
+    isOtherEventType,
+    customEventType,
     details.eventDate,
     details.period,
     details.startTime,
@@ -305,8 +379,6 @@ export function PackageBuilderPage() {
     details.guestCount,
     details.budget,
     details.venuePincode,
-    pincodeMismatch,
-    uniquePincodeCity,
     details.stateId,
     details.cityId,
     guestsNum,
@@ -358,10 +430,7 @@ export function PackageBuilderPage() {
   // Category chips with live vendor counts for the chosen place.
   useEffect(() => {
     let active = true;
-    fetchBrowseCategories({
-      ...(details.stateId ? { state_id: Number(details.stateId) } : {}),
-      ...(details.cityId ? { city_id: Number(details.cityId) } : {}),
-    })
+    fetchBrowseCategories({})
       .then((res) => {
         if (active && Array.isArray(res)) setPlaceCategories(res);
       })
@@ -384,31 +453,6 @@ export function PackageBuilderPage() {
     }
   }, [location.state_id, location.city_id, location.city_name]);
 
-  useEffect(() => {
-    if (!details.stateId) {
-      setCities([]);
-      setCitiesLoading(false);
-      setCitiesError("");
-      return;
-    }
-    let active = true;
-    setCitiesLoading(true);
-    setCitiesError("");
-    setCities([]);
-    searchCities({ state_id: Number(details.stateId), page_size: 200 })
-      .then((res) => {
-        if (active) setCities(res.results ?? []);
-      })
-      .catch(() => {
-        if (active) setCitiesError("Could not load cities.");
-      })
-      .finally(() => {
-        if (active) setCitiesLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [details.stateId, cityAttempt]);
 
   // ---------------------------------------------------------------------------
   // Live vendor search. A vendor is listed only if it is approved, serves the chosen city,
@@ -417,9 +461,7 @@ export function PackageBuilderPage() {
   function listingQuery(page: number) {
     return {
       ...(activeCategoryTab ? { category_id: activeCategoryTab } : {}),
-      ...(details.stateId ? { state_id: Number(details.stateId) } : {}),
-      ...(details.cityId ? { city_id: Number(details.cityId) } : {}),
-      ...(onlyEventMatch && details.eventTypeId ? { event_type_id: Number(details.eventTypeId) } : {}),
+      ...(onlyEventMatch && !isOtherEventType && details.eventTypeId ? { event_type_id: Number(details.eventTypeId) } : {}),
       ...(serviceSearch.trim() ? { search: serviceSearch.trim() } : {}),
       sort: apiSort(listingSort),
       page,
@@ -505,6 +547,23 @@ export function PackageBuilderPage() {
       .then((det) => {
         if (!active) return;
         setEditingDraftId(det.id);
+        replaceItems(det.items.map(item => {
+          const [listing, ...backups] = rankedListings(item);
+          return {
+            id: listing ? 'listing-' + listing.id : 'draft-' + item.id,
+            listingId: listing?.id,
+            backups,
+            title: listing?.title ?? "Choose a supplier",
+            supplierName: item.supplier_preferences?.find(p => p.listing.id === listing?.id)?.business_name ?? "",
+            city: det.city.name,
+            categoryId: item.category.id,
+            categoryName: item.category.name,
+            price: Number(listing?.price ?? 0),
+            priceUnit: listing?.price_unit ?? "PER_EVENT",
+            quantity: item.quantity,
+            notes: item.notes,
+          };
+        }));
         updateDetails({
           eventTypeId: det.event_type.id,
           eventTypeName: det.event_type.name,
@@ -527,7 +586,7 @@ export function PackageBuilderPage() {
     return () => {
       active = false;
     };
-  }, [draftIdParam, user]);
+  }, [draftIdParam, user, replaceItems]);
 
   // Per-plate services follow the guest count.
   useEffect(() => {
@@ -540,30 +599,6 @@ export function PackageBuilderPage() {
     }
   }, [guestsNum, items]);
 
-  // A valid pincode fills in the state and city.
-  useEffect(() => {
-    if (!/^[1-9]\d{5}$/.test(venuePincode)) return;
-    let active = true;
-
-    void lookupPincode(venuePincode)
-      .then((result) => {
-        if (!active) return;
-        const places = result.found ? result.results : [];
-        setPincodeResult({ code: venuePincode, places });
-        const first = places[0];
-        if (first && places.every((place) => place.city_id === first.city_id)) {
-          updateDetails({ stateId: first.state_id, cityId: first.city_id, cityName: first.city });
-          clearPincodeError();
-        }
-      })
-      .catch(() => {
-        if (active) setPincodeResult({ code: venuePincode, places: [], unavailable: true });
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [venuePincode, updateDetails]);
 
   function clearPincodeError() {
     setFieldErrors((previous) => {
@@ -586,7 +621,7 @@ export function PackageBuilderPage() {
       return false;
     }
     if (target >= 2 && items.length === 0) {
-      setFormError("Add a vendor, or ask for quotes in a category, before reviewing.");
+      setFormError("Add a vendor, before reviewing.");
       setStep(1);
       return false;
     }
@@ -596,6 +631,7 @@ export function PackageBuilderPage() {
   function goStep(target: number) {
     if (target > step && !validateMove(target)) return;
     setFormError("");
+    setRejectedItem(null);
     if (target !== step) setTermsAccepted(false);
     if (target === 2 && step !== 2) setReviewBack(step);
     setStep(target);
@@ -674,6 +710,10 @@ export function PackageBuilderPage() {
     updateItemQuantity(item.id, next - item.quantity);
   }
 
+  function preferences(item: typeof items[number]) {
+    return item.listingId ? [...new Set([item.listingId, ...(item.backups ?? []).map(b => b.id)])] : undefined;
+  }
+
   async function persistRequestOnBackend(submitImmediately: boolean) {
     if (savingRequest.current) return;
     setFormError("");
@@ -707,11 +747,40 @@ export function PackageBuilderPage() {
       return;
     }
 
+    let savingItem: typeof items[number] | undefined;
+    setRejectedItem(null);
     savingRequest.current = true;
     setSubmitting(true);
     try {
+      const unavailable = await firstUnavailable(items, Number(details.cityId), async id => {
+        try {
+          return await fetchBrowseListingDetail({ id });
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 404) return null;
+          // A failed public lookup must not prevent the authenticated API from validating.
+          return undefined;
+        }
+      });
+      if (unavailable) {
+        const { item, backup, cities } = unavailable;
+        setRejectedItem({ id: item.id, backupId: backup?.id });
+        const label = backup ? "Backup: " + backup.title : [item.title, item.supplierName].filter(Boolean).join(" - ");
+        const area = cities.length ? " Service cities include " + cities.slice(0, 3).map(c => c.name).join(", ") + "." : "";
+        setFormError(label + " is unavailable in " + (details.cityName || "the event city") + "." + area);
+        return;
+      }
+
+      const otherItem = eventTypes.find((item) => /^others?$/i.test(item.name.trim()));
+      const resolvedEventTypeId = isOtherEventType
+        ? Number(otherItem?.id ?? eventTypes[0]?.id ?? details.eventTypeId)
+        : Number(details.eventTypeId);
+      const customTypeLine = isOtherEventType && customEventType.trim()
+        ? `Custom event type: ${customEventType.trim()}`
+        : "";
+      const combinedNotes = [requestNotes(details), customTypeLine].filter(Boolean).join("\n");
+
       const payload = {
-        event_type_id: Number(details.eventTypeId),
+        event_type_id: resolvedEventTypeId,
         event_date: details.eventDate,
         city_id: Number(details.cityId),
         ...(details.venueTypeId
@@ -725,7 +794,7 @@ export function PackageBuilderPage() {
         venue_pincode: details.venuePincode.trim(),
         guest_count: guestsNum,
         budget: details.budget.trim() || null,
-        notes: requestNotes(details),
+        notes: combinedNotes,
       };
 
       let working = editingDraftId
@@ -733,37 +802,39 @@ export function PackageBuilderPage() {
         : await createCustomerRequest(payload);
       setEditingDraftId(working.id);
 
-      const remaining = [...working.items];
+      const { pairs, remaining } = matchDraftItems(working.items, items);
       const additions: typeof items = [];
-      for (const item of items) {
-        const match = remaining.findIndex(
-          (existing) =>
-            existing.category.id === item.categoryId &&
-            (existing.preferred_listing?.id ?? null) === (item.listingId ?? null),
-        );
-        if (match < 0) {
+      for (const { item, existing } of pairs) {
+        if (!existing) {
           additions.push(item);
           continue;
         }
-        const [existing] = remaining.splice(match, 1);
         const notes = item.notes?.trim() ?? "";
-        if (existing.quantity !== item.quantity || (existing.notes ?? "") !== notes) {
-          working = await updateCustomerRequestItem({ id: existing.id, quantity: item.quantity, notes });
+        const ids = preferences(item);
+        const rankingChanged = ids && ids.join() !== rankedListings(existing).map(listing => listing.id).join();
+        if (rankingChanged || existing.quantity !== item.quantity || (existing.notes ?? "") !== notes) {
+          savingItem = item;
+          working = await updateCustomerRequestItem({
+            id: existing.id, ...listingFields(ids), quantity: item.quantity, notes,
+          });
         }
       }
 
+      savingItem = undefined;
       while (working.items.length + additions.length > 30 && remaining.length) {
         working = await removeCustomerRequestItem(remaining.pop()!.id);
       }
       for (const item of additions) {
+        savingItem = item;
         working = await addCustomerRequestItem({
           request_id: working.id,
           category_id: item.categoryId,
-          ...(item.listingId ? { preferred_listing_id: item.listingId } : {}),
+          ...listingFields(preferences(item)),
           quantity: Math.min(MAX_ITEM_QTY, Math.max(1, item.quantity)),
           notes: item.notes?.trim() ?? "",
         });
       }
+      savingItem = undefined;
       for (const existing of remaining) {
         working = await removeCustomerRequestItem(existing.id);
       }
@@ -777,7 +848,14 @@ export function PackageBuilderPage() {
         { tone: "success" },
       );
     } catch (err) {
-      setFieldErrors(extractFieldErrors(err));
+      const errors = extractFieldErrors(err);
+      const listingError = errors.preferred_listing_id || errors.preferred_listing_ids;
+      if (savingItem && listingError) {
+        setRejectedItem({ id: savingItem.id });
+        setFormError([savingItem.title, savingItem.supplierName, listingError].filter(Boolean).join(" - "));
+        return;
+      }
+      setFieldErrors(errors);
       setFormError(err instanceof Error ? err.message : "Could not save your request.");
     } finally {
       savingRequest.current = false;
@@ -856,7 +934,7 @@ export function PackageBuilderPage() {
             <p className="text-muted" style={{ margin: "0.4rem auto 0", maxWidth: "44ch" }}>
               {isDraft
                 ? "Find it under My Requests. Edit or send it whenever you are ready."
-                : "We are matching verified local suppliers and will notify you as they reply."}
+                : "Your first choices have been contacted. Review replies in My Requests."}
             </p>
           </div>
 
@@ -932,8 +1010,6 @@ export function PackageBuilderPage() {
           ? { tone: "alert-warn", msg: "Close to your budget." }
           : { tone: "alert-error", msg: `Over budget by ${formatINR(estimatedTotal - budgetTarget)}.` };
 
-  const activeCategoryObj = categories.find((c) => c.id === activeCategoryTab);
-  const categoryRequest = items.find((item) => !item.listingId && item.categoryId === activeCategoryObj?.id);
   const chosenCategoryIds = new Set(items.map((i) => i.categoryId));
 
   const vendorsPerCategory = new Map<string, number>();
@@ -947,7 +1023,7 @@ export function PackageBuilderPage() {
     .map(([name]) => name);
 
   const hasPerPlateItems = items.some((i) => i.priceUnit === "PER_PLATE");
-  const canSend = Boolean(user) && termsAccepted && Boolean(details.venuePincode.trim()) && items.length > 0;
+  const canSend = Boolean(user) && termsAccepted && Boolean(details.venuePincode.trim()) && items.length > 0 && items.every(i => i.listingId);
 
   const summary = (
     <>
@@ -966,7 +1042,7 @@ export function PackageBuilderPage() {
       {items.length === 0 ? (
         <div className="pb-empty">
           <strong>No services yet</strong>
-          <p className="text-muted">Pick a vendor, or ask for quotes in a category.</p>
+          <p className="text-muted">Pick a vendor.</p>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -985,6 +1061,7 @@ export function PackageBuilderPage() {
               <div className="pb-sum-item-top">
                 <div style={{ display: "grid", minWidth: 0 }}>
                   <strong className="ek-small">{item.title}</strong>
+                  {item.backups?.map((b, index) => <div key={b.id}>Choice {index + 2} &middot; {b.title}</div>)}
                   <span className="ek-caption text-muted">{item.supplierName || item.categoryName}</span>
                 </div>
                 <button
@@ -1028,6 +1105,49 @@ export function PackageBuilderPage() {
           <span>Estimated total</span>
           <strong>{formatINR(estimatedTotal)}</strong>
         </div>
+        {estimatedTotal > 0 && items.length > 0 && (() => {
+          const byCat = new Map<string, number>();
+          for (const it of items) {
+            const amt = it.price > 0 ? it.price * it.quantity : 0;
+            if (amt > 0) byCat.set(it.categoryName, (byCat.get(it.categoryName) ?? 0) + amt);
+          }
+          const entries = Array.from(byCat.entries());
+          if (!entries.length) return null;
+          return (
+            <div style={{ display: "grid", gap: "0.4rem", marginTop: "0.35rem" }}>
+              <div
+                aria-label="Category budget breakdown"
+                style={{
+                  display: "flex",
+                  height: "8px",
+                  borderRadius: "999px",
+                  overflow: "hidden",
+                  background: "var(--surface-elevated, #f3edf0)",
+                  gap: "2px",
+                }}
+              >
+                {entries.map(([cat, amt], idx) => (
+                  <div
+                    key={cat}
+                    title={`${cat}: ${formatINR(amt)} (${Math.round((amt / estimatedTotal) * 100)}%)`}
+                    style={{
+                      width: `${Math.max(4, (amt / estimatedTotal) * 100)}%`,
+                      background: BUDGET_PALETTE[idx % BUDGET_PALETTE.length],
+                    }}
+                  />
+                ))}
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem 0.65rem" }}>
+                {entries.map(([cat, amt], idx) => (
+                  <span key={cat} className="ek-caption text-muted" style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                    <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: BUDGET_PALETTE[idx % BUDGET_PALETTE.length] }} />
+                    {cat} {Math.round((amt / estimatedTotal) * 100)}%
+                  </span>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
         {budgetTarget > 0 && (
           <>
             <div className="pb-meter">
@@ -1325,6 +1445,31 @@ export function PackageBuilderPage() {
       {formError && (
         <div className="alert alert-error pb-alert" tabIndex={-1} role="alert">
           <div>{formError}</div>
+          {items.filter(item => item.id === rejectedItem?.id).map(item => (
+            <button key={item.id} type="button" className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setTermsAccepted(false);
+                setRejectedItem(null);
+                if (rejectedItem?.backupId) {
+                  replaceItems(items.map(row => row.id === item.id
+                    ? { ...row, backups: row.backups?.filter(b => b.id !== rejectedItem.backupId) }
+                    : row));
+                  setFormError("");
+                  return;
+                }
+                removeItem(item.id);
+                setOnlyEventMatch(false);
+                browseCategory(item.categoryId);
+              }}>
+              {rejectedItem?.backupId ? "Remove unavailable backup" :
+                "Remove " + item.title + (item.backups?.length ? " and backups" : "") + " and browse " + item.categoryName}
+            </button>
+          ))}
+          {rejectedItem && step !== 0 && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => goStep(0)}>
+              Check event city
+            </button>
+          )}
           {Object.entries(fieldErrors).map(([k, v]) => (
             <div key={k} className="ek-small">
               <strong>{k}:</strong> {v}
@@ -1345,6 +1490,61 @@ export function PackageBuilderPage() {
                 </p>
               </div>
 
+              <div
+                style={{
+                  display: "grid",
+                  gap: "0.55rem",
+                  padding: "0.85rem 1rem",
+                  borderRadius: "14px",
+                  background: "linear-gradient(120deg, var(--soft), var(--soft-gold))",
+                  border: "1px solid var(--line)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.4rem" }}>
+                  <strong style={{ fontSize: "0.88rem", color: "var(--primary-dark)" }}>
+                    ✨ 1-Click Starter Packages
+                  </strong>
+                  <span className="ek-caption text-muted">Pre-fill guests, timing &amp; budget</span>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "0.5rem" }}>
+                  {STARTER_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{
+                        justifyContent: "flex-start",
+                        textAlign: "left",
+                        padding: "0.55rem 0.7rem",
+                        borderRadius: "10px",
+                        background: "var(--surface)",
+                        display: "grid",
+                        gap: "0.15rem",
+                      }}
+                      onClick={() => {
+                        const matchedType = eventTypes.find((ev) =>
+                          ev.name.toLowerCase().includes(tpl.eventKeyword),
+                        ) ?? eventTypes[0];
+                        setIsOtherEventType(false);
+                        setCustomEventType("");
+                        updateDetails({
+                          ...(matchedType ? { eventTypeId: matchedType.id, eventTypeName: matchedType.name } : {}),
+                          guestCount: tpl.guests,
+                          budget: tpl.budget,
+                          period: tpl.period,
+                        });
+                        showToast(`Applied "${tpl.title}" template!`, { tone: "info" });
+                      }}
+                    >
+                      <span style={{ fontWeight: 700, fontSize: "0.82rem", color: "var(--primary-dark)" }}>
+                        {tpl.icon} {tpl.title}
+                      </span>
+                      <span className="ek-caption text-muted">{tpl.subtitle}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <form
                 noValidate
                 className="pb-form"
@@ -1357,17 +1557,29 @@ export function PackageBuilderPage() {
                 <div className="pb-section">
                   <h3>Event</h3>
 
-                  <div className="field">
-                    <label htmlFor="pb-event-type">Event type *</label>
-                    <select
+                  <div className="pb-two">
+                    <div className="field">
+                      <label htmlFor="pb-event-type">Event type *</label>
+                    <SearchableSelect
                       id="pb-event-type"
-                      value={details.eventTypeId || ""}
+                      value={isOtherEventType ? "__OTHER__" : details.eventTypeId || ""}
                       disabled={catalogLoading || submitting}
                       required
                       aria-invalid={Boolean(shownErr("eventType") || fieldErrors.event_type_id)}
                       onBlur={() => touch("eventType")}
                       onChange={(event) => {
-                        const selected = eventTypes.find((item) => item.id === Number(event.target.value));
+                        const val = event.target.value;
+                        if (val === "__OTHER__") {
+                          setIsOtherEventType(true);
+                          updateDetails({ eventTypeId: "", eventTypeName: customEventType.trim() || "Other" });
+                          setActiveCategoryTab(null);
+                          setServiceSearch("");
+                          setOnlyEventMatch(false);
+                          return;
+                        }
+                        setIsOtherEventType(false);
+                        setCustomEventType("");
+                        const selected = eventTypes.find((item) => item.id === Number(val));
                         updateDetails({ eventTypeId: selected?.id ?? "", eventTypeName: selected?.name ?? "" });
                         setActiveCategoryTab(null);
                         setServiceSearch("");
@@ -1378,7 +1590,7 @@ export function PackageBuilderPage() {
                       }}
                     >
                       <option value="">{catalogLoading ? "Loading…" : "Select event type"}</option>
-                      {details.eventTypeId && !eventTypes.some((item) => item.id === Number(details.eventTypeId)) && (
+                      {!isOtherEventType && details.eventTypeId && !eventTypes.some((item) => item.id === Number(details.eventTypeId)) && (
                         <option value={details.eventTypeId}>{details.eventTypeName || "Selected event"}</option>
                       )}
                       {eventTypes.map((item) => (
@@ -1386,17 +1598,40 @@ export function PackageBuilderPage() {
                           {item.name}
                         </option>
                       ))}
-                    </select>
+                      <option value="__OTHER__">Other (specify manually)</option>
+                    </SearchableSelect>
+                    {isOtherEventType && (
+                      <input
+                        type="text"
+                        placeholder="Type your event type (e.g. Baby Shower, Sangeet, Engagement)"
+                        value={customEventType}
+                        disabled={submitting}
+                        required
+                        style={{ marginTop: "0.5rem" }}
+                        onBlur={() => touch("eventType")}
+                        onChange={(e) => {
+                          const text = e.target.value;
+                          setCustomEventType(text);
+                          updateDetails({ eventTypeName: text.trim() || "Other" });
+                        }}
+                      />
+                    )}
                     {(shownErr("eventType") || fieldErrors.event_type_id) && (
                       <span className="field-error" role="alert">
                         {shownErr("eventType") || fieldErrors.event_type_id}
                       </span>
                     )}
-                  </div>
+                    </div>
 
-                  <div className="pb-two">
                     <label className="field">
-                      <span>Event date *</span>
+                      <span>
+                        Event date *{" "}
+                        {MUHURAT_DATES.some((m) => m.date === details.eventDate) && (
+                          <span className="badge badge-gold" style={{ marginLeft: "0.35rem", fontSize: "0.7rem" }}>
+                            ✨ Auspicious Muhurat
+                          </span>
+                        )}
+                      </span>
                       <input
                         type="date"
                         required
@@ -1406,15 +1641,31 @@ export function PackageBuilderPage() {
                         onBlur={() => touch("eventDate")}
                         onChange={(e) => updateDetails({ eventDate: e.target.value })}
                       />
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.35rem" }}>
+                        <span className="ek-caption text-muted" style={{ alignSelf: "center" }}>✨ Muhurat:</span>
+                        {MUHURAT_DATES.filter((m) => m.date >= minDate).slice(0, 4).map((m) => (
+                          <button
+                            key={m.date}
+                            type="button"
+                            className="pb-chip"
+                            style={{ fontSize: "0.72rem", padding: "0.18rem 0.5rem" }}
+                            aria-pressed={details.eventDate === m.date}
+                            onClick={() => updateDetails({ eventDate: m.date })}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
                       {(shownErr("eventDate") || fieldErrors.event_date) && (
                         <span className="field-error" role="alert">
                           {shownErr("eventDate") || fieldErrors.event_date}
                         </span>
                       )}
                     </label>
+                  </div>
 
-                    <label className="field">
-                      <span>Guests *</span>
+                  <label className="field" style={{ maxWidth: "340px", width: "100%" }}>
+                    <span>Guests *</span>
                       <input
                         required
                         type="text"
@@ -1435,7 +1686,6 @@ export function PackageBuilderPage() {
                         </span>
                       )}
                     </label>
-                  </div>
 
                   <div className="pb-chips" role="group" aria-label="Quick guest counts">
                     <span>Quick pick</span>
@@ -1457,7 +1707,7 @@ export function PackageBuilderPage() {
                   <h3>Function timing</h3>
                   <label className="field">
                     <span>Time of day *</span>
-                    <select
+                    <SearchableSelect
                       required
                       value={details.period}
                       aria-invalid={Boolean(shownErr("period"))}
@@ -1470,7 +1720,7 @@ export function PackageBuilderPage() {
                     >
                       <option value="">Select time of day</option>
                       {periods.map(period => <option key={period}>{period}</option>)}
-                    </select>
+                    </SearchableSelect>
                     {shownErr("period") && <span className="field-error" role="alert">{shownErr("period")}</span>}
                   </label>
                   <div className="pb-two">
@@ -1507,148 +1757,43 @@ export function PackageBuilderPage() {
                 <div className="pb-section">
                   <h3>Location</h3>
 
+                  <LocationFields states={states} stateId={details.stateId} cityId={details.cityId}
+                    cityName={details.cityName} pincode={details.venuePincode}
+                    pinLabel="Venue pincode (required to send)" disabled={submitting}
+                    onChecking={setPincodeChecking}
+                    onChange={({ pincode, ...place }) => {
+                      clearPincodeError();
+                      updateDetails({ ...place, venuePincode: pincode });
+                    }} />
+                  {[shownErr("pincode") || fieldErrors.venue_pincode, shownErr("state"), shownErr("city") || fieldErrors.city_id]
+                    .map((message, index) => message && <span key={index} className="field-error">{message}</span>)}
+
                   <label className="field">
-                    <span>Venue pincode (required to send)</span>
+                    <span>Event / Venue Address</span>
                     <input
                       type="text"
-                      inputMode="numeric"
-                      autoComplete="postal-code"
-                      maxLength={6}
-                      value={details.venuePincode}
-                      placeholder="e.g. 415001"
-                      aria-invalid={Boolean(shownErr("pincode") || fieldErrors.venue_pincode)}
-                      onChange={(e) => {
-                        updateDetails({ venuePincode: e.target.value.replace(/\D/g, "") });
-                        clearPincodeError();
-                      }}
-                      onBlur={() => touch("pincode")}
+                      disabled={submitting}
+                      maxLength={250}
+                      placeholder="Enter street, area, or venue address manually…"
+                      value={details.venueAddress}
+                      onChange={(e) => updateDetails({ venueAddress: e.target.value })}
                     />
-                    {pincodeChecking && (
-                      <span className="field-hint" role="status">
-                        Checking pincode…
-                      </span>
-                    )}
-                    {uniquePincodeCity && !pincodeMismatch && (
-                      <span className="field-hint" role="status">
-                        {uniquePincodeCity.city}, {uniquePincodeCity.state}
-                      </span>
-                    )}
-                    {currentPincodeResult && !pincodePlaces.length && (
-                      <span className="field-hint">
-                        {currentPincodeResult.unavailable
-                          ? "Pincode lookup is unavailable. Choose your city below."
-                          : "No city found for this pincode. Choose your city below."}
-                      </span>
-                    )}
-                    {(pincodeMismatch || shownErr("pincode") || fieldErrors.venue_pincode) && (
-                      <span className="field-error" role="alert">
-                        {pincodeMismatch ? step0Errors.pincode : shownErr("pincode") || fieldErrors.venue_pincode}
-                      </span>
-                    )}
                   </label>
 
-                  <div className="pb-two">
-                    <label className="field">
-                      <span>State *</span>
-                      <select
-                        disabled={catalogLoading || submitting}
-                        required
-                        aria-invalid={Boolean(shownErr("state") || fieldErrors.state_id)}
-                        value={details.stateId}
-                        onBlur={() => touch("state")}
-                        onChange={(e) =>
-                          updateDetails({
-                            stateId: e.target.value ? Number(e.target.value) : "",
-                            cityId: "",
-                            cityName: "",
-                          })
-                        }
-                      >
-                        <option value="">Select state</option>
-                        {states.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
-                      </select>
-                      {shownErr("state") && (
-                        <span className="field-error" role="alert">
-                          {shownErr("state")}
-                        </span>
-                      )}
-                    </label>
-
-                    <label className="field">
-                      <span>City *</span>
-                      <select
-                        disabled={!details.stateId || citiesLoading || submitting}
-                        required
-                        aria-invalid={Boolean(shownErr("city") || fieldErrors.city_id)}
-                        value={details.cityId}
-                        onBlur={() => touch("city")}
-                        onChange={(e) => {
-                          const cid = e.target.value ? Number(e.target.value) : "";
-                          const c = cities.find((x) => x.id === cid);
-                          updateDetails({ cityId: cid, cityName: c?.name ?? "" });
-                          if (cid && items.length > 0) {
-                            showToast("City changed. Please re-check the services you added.", { tone: "info" });
-                          }
-                        }}
-                      >
-                        <option value="">
-                          {!details.stateId ? "Select a state first" : citiesLoading ? "Loading…" : "Select city"}
-                        </option>
-                        {details.cityId && !cities.some((item) => item.id === Number(details.cityId)) && (
-                          <option value={details.cityId}>{details.cityName || "Selected city"}</option>
-                        )}
-                        {cities.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                      {(shownErr("city") || fieldErrors.city_id) && (
-                        <span className="field-error" role="alert">
-                          {shownErr("city") || fieldErrors.city_id}
-                        </span>
-                      )}
-                    </label>
-                  </div>
-
-                  {pincodeMismatch && uniquePincodeCity && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ justifySelf: "start" }}
-                      onClick={() => {
-                        updateDetails({
-                          stateId: uniquePincodeCity.state_id,
-                          cityId: uniquePincodeCity.city_id,
-                          cityName: uniquePincodeCity.city,
-                        });
-                        clearPincodeError();
-                      }}
-                    >
-                      Use {uniquePincodeCity.city}
-                    </button>
-                  )}
-
-                  {citiesError && (
-                    <div className="alert alert-error" role="alert" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-                      <span>{citiesError}</span>
-                      <button type="button" className="btn btn-secondary btn-sm" disabled={citiesLoading} onClick={() => setCityAttempt((v) => v + 1)}>
-                        Try again
-                      </button>
-                    </div>
-                  )}
                 </div>
 
+                <details className="pb-section">
+                  <summary style={{ fontWeight: 700, color: "var(--primary-dark)", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                    <span>+ Add venue details &amp; budget (optional)</span>
+                    <span className="ek-caption text-muted">Optional</span>
+                  </summary>
+                  <div style={{ display: "grid", gap: "1rem", marginTop: "0.85rem" }}>
                 <div className="pb-section">
                   <h3>Venue and requirements (optional)</h3>
                   <div className="pb-two">
                     <label className="field">
                       <span>Venue type</span>
-                      <select value={details.venueTypeId} disabled={(!venueTypes.length && !details.venueTypeId) || submitting}
+                      <SearchableSelect value={details.venueTypeId} disabled={(!venueTypes.length && !details.venueTypeId) || submitting}
                         onChange={e => {
                           const selected = venueTypes.find(type => type.id === Number(e.target.value));
                           updateDetails({ venueTypeId: selected?.id ?? "", venueTypeName: selected?.name ?? "" });
@@ -1657,21 +1802,13 @@ export function PackageBuilderPage() {
                         {details.venueTypeId && !venueTypes.some(type => type.id === details.venueTypeId) &&
                           <option value={details.venueTypeId}>{details.venueTypeName}</option>}
                         {venueTypes.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}
-                      </select>
+                      </SearchableSelect>
                     </label>
                     <label className="field">
                       <span>Venue name</span>
                       <input value={details.venue} onChange={e => updateDetails({ venue: e.target.value })} />
                     </label>
                   </div>
-                  <label className="field">
-                    <span>Venue address</span>
-                    <input value={details.venueAddress} onChange={e => updateDetails({ venueAddress: e.target.value })} />
-                  </label>
-                  <label className="field">
-                    <span>Nearby landmark</span>
-                    <input value={details.landmark} onChange={e => updateDetails({ landmark: e.target.value })} />
-                  </label>
                   <label className="field">
                     <span>Special requirements</span>
                     <textarea rows={3} value={details.notes} placeholder="Dietary needs, accessibility, setup time or other requests"
@@ -1720,6 +1857,8 @@ export function PackageBuilderPage() {
                     ))}
                   </div>
                 </div>
+                  </div>
+                </details>
 
                 <div className="pb-actions">
                   {hasServices ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => goStep(1)}>
@@ -1782,7 +1921,7 @@ export function PackageBuilderPage() {
                   maxLength={100}
                   placeholder="Search by vendor or service"
                 />
-                <select
+                <SearchableSelect
                   id="pb-sort"
                   aria-label="Sort vendors"
                   value={listingSort}
@@ -1791,31 +1930,8 @@ export function PackageBuilderPage() {
                   <option value="best_fit">Best fit for my guests</option>
                   <option value="price_low">Price: low to high</option>
                   <option value="price_high">Price: high to low</option>
-                </select>
+                </SearchableSelect>
               </div>
-
-              {activeCategoryObj && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  style={{ justifySelf: "start" }}
-                  onClick={() =>
-                    categoryRequest
-                      ? removeItem(categoryRequest.id)
-                      : addItem({
-                          categoryId: activeCategoryObj.id,
-                          categoryName: activeCategoryObj.name,
-                          title: `Custom ${activeCategoryObj.name} requirement`,
-                          supplierName: "To be matched by Event Karya",
-                          city: details.cityName || "India",
-                          price: 0,
-                          priceUnit: "PER_EVENT",
-                        })
-                  }
-                >
-                  {categoryRequest ? "Remove quote request" : `Ask for ${activeCategoryObj.name} quotes`}
-                </button>
-              )}
 
               {loadingServices ? (
                 <p className="text-muted" role="status">
@@ -1835,7 +1951,7 @@ export function PackageBuilderPage() {
                     {onlyEventMatch
                       ? `No vendor in this category lists ${eventLabel} in your city.`
                       : "No vendor in this category serves your city yet."}{" "}
-                    {activeCategoryObj ? "You can still ask for quotes above." : "Try another category."}
+                    Try another category.
                   </p>
                   <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", justifyContent: "center" }}>
                     {serviceSearch && (
@@ -1865,7 +1981,20 @@ export function PackageBuilderPage() {
                       const added = items.some((x) => x.listingId === srv.id);
                       const afterThis = est.amount !== null && left !== null ? left - est.amount : null;
                       return (
-                        <article key={srv.id} className={`card pb-card ${added ? "is-added" : ""}`}>
+                        <article
+                          key={srv.id}
+                          className={`card pb-card ${added ? "is-added" : ""}`}
+                          role="button"
+                          tabIndex={0}
+                          style={{ cursor: "pointer" }}
+                          onClick={() => void openListingDetail(srv, est, left)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              void openListingDetail(srv, est, left);
+                            }
+                          }}
+                        >
                           {srv.cover?.file_url && (
                             <img className="pb-card-img" src={srv.cover.file_url} alt={srv.title} loading="lazy" />
                           )}
@@ -1899,13 +2028,36 @@ export function PackageBuilderPage() {
                             )}
                           </div>
 
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", marginTop: "auto" }}>
+                            <span className="ek-caption" style={{ color: "var(--primary)", fontWeight: 600 }}>
+                              View details →
+                            </span>
+                          </div>
+
                           <button
                             type="button"
                             className={`btn btn-sm ${added ? "btn-secondary" : "btn-primary"}`}
-                            onClick={() => toggleListingInPackage(srv)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleListingInPackage(srv);
+                            }}
                           >
                             {added ? "Remove" : "Add to package"}
                           </button>
+                          {!added && items.filter(item =>
+                            item.listingId && item.categoryId === srv.category.id &&
+                            (item.backups?.length ?? 0) < 19 && !item.backups?.some(b => b.id === srv.id)
+                          ).map(item => (
+                            <button key={item.id} type="button" className="btn btn-secondary btn-sm"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                replaceItems(items.map(i => i.id === item.id
+                                  ? { ...i, backups: [...(i.backups ?? []), { id: srv.id, title: srv.title }] }
+                                  : i));
+                              }}>
+                              Add as backup for {item.title}
+                            </button>
+                          ))}
                         </article>
                       );
                     })}
@@ -1984,6 +2136,21 @@ export function PackageBuilderPage() {
                   <div key={i.id} className="pb-line">
                     <span>
                       {i.categoryName}: {i.title} × {i.quantity}
+                      {i.supplierName && (
+                        <span className="badge" style={{ marginLeft: "0.45rem", fontSize: "0.72rem" }}>
+                          Preferred: {i.supplierName}
+                        </span>
+                      )}
+                      {!i.listingId && <small> Remove this service and choose a supplier before sending.</small>}
+                      {i.backups?.map((backup, index) => (
+                        <span key={backup.id} style={{ display: "block" }} className="ek-small">
+                          Choice {index + 2} &middot; {backup.title}{" "}
+                          <button type="button" className="btn btn-secondary btn-sm"
+                            onClick={() => replaceItems(items.map(item => item.id === i.id
+                              ? { ...item, backups: item.backups?.filter(b => b.id !== backup.id) }
+                              : item))}>Remove backup</button>
+                        </span>
+                      ))}
                     </span>
                     <strong style={{ whiteSpace: "nowrap" }}>{i.price > 0 ? formatINR(i.price * i.quantity) : "Quote requested"}</strong>
                   </div>
@@ -2037,7 +2204,7 @@ export function PackageBuilderPage() {
                   onChange={(e) => setTermsAccepted(e.target.checked)}
                   style={{ width: "1.25rem", height: "1.25rem", marginTop: "0.1rem", flex: "0 0 auto" }}
                 />
-                <span>I confirm these details and want matched suppliers to contact me through Event Karya.</span>
+                <span>I agree to contact one supplier at a time per service, in my chosen order.</span>
               </label>
               <p className="ek-small text-muted" style={{ margin: 0 }}>
                 By sending, you agree to our{" "}
@@ -2059,7 +2226,7 @@ export function PackageBuilderPage() {
                   <button type="button" className="btn btn-secondary" disabled={submitting || !user} onClick={() => void persistRequestOnBackend(false)}>
                     Save draft
                   </button>
-                  <button type="button" className="btn btn-primary" disabled={submitting || !canSend} onClick={() => void persistRequestOnBackend(true)}>
+                  <button type="button" className="btn btn-primary" disabled={submitting || !canSend} onClick={() => setSubmitConfirmOpen(true)}>
                     {submitting ? "Sending…" : "Send request"}
                   </button>
                 </div>
@@ -2082,7 +2249,7 @@ export function PackageBuilderPage() {
             {nextStep === 1 ? "Services" : "Review"}
           </button>
         ) : user ? (
-          <button type="button" className="btn btn-primary" disabled={submitting || !canSend} onClick={() => void persistRequestOnBackend(true)}>
+          <button type="button" className="btn btn-primary" disabled={submitting || !canSend} onClick={() => setSubmitConfirmOpen(true)}>
             {submitting ? "Sending…" : "Send request"}
           </button>
         ) : (
@@ -2098,6 +2265,196 @@ export function PackageBuilderPage() {
           Done
         </button>
       </dialog>
+
+      {detailCard && (() => {
+        const srv = detailCard.srv;
+        const added = items.some((x) => x.listingId === srv.id);
+        const media = detailData?.media?.length ? detailData.media : srv.cover ? [srv.cover] : [];
+        const cities = detailData?.cities?.map((c) => c.name).filter(Boolean) ?? [];
+        const eventTypes = detailData?.event_types?.map((e) => e.name).filter(Boolean) ?? [];
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pb-detail-title"
+            onClick={() => setDetailCard(null)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 1200,
+              background: "rgba(16, 24, 40, 0.55)",
+              display: "grid",
+              placeItems: "center",
+              padding: "1rem",
+            }}
+          >
+            <div
+              className="card"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "min(640px, 100%)",
+                maxHeight: "90dvh",
+                overflowY: "auto",
+                borderRadius: "18px",
+                padding: "1.35rem",
+                display: "grid",
+                gap: "1rem",
+                boxShadow: "0 24px 60px rgba(16, 24, 40, 0.28)",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.75rem" }}>
+                <div style={{ display: "grid", gap: "0.2rem" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <h2 id="pb-detail-title" style={{ margin: 0, fontSize: "1.2rem", color: "var(--primary-dark)" }}>
+                      {srv.title}
+                    </h2>
+                    {srv.rating_average != null ? (
+                      <span className="badge badge-gold">
+                        ★ {Number(srv.rating_average).toFixed(1)} ({srv.rating_count ?? 0})
+                      </span>
+                    ) : (
+                      <span className="badge">New</span>
+                    )}
+                  </div>
+                  <span className="ek-small text-muted">
+                    {srv.business_name} · {srv.category.name} · {detailData?.supplier?.city || srv.supplier_city || "India"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close details"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setDetailCard(null)}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {media.length > 0 && (
+                <div style={{ display: "grid", gridTemplateColumns: media.length > 1 ? "repeat(auto-fit, minmax(180px, 1fr))" : "1fr", gap: "0.6rem" }}>
+                  {media.slice(0, 4).map((m, idx) => (
+                    <img
+                      key={m.id ?? idx}
+                      src={m.file_url || undefined}
+                      alt={srv.title}
+                      style={{
+                        width: "100%",
+                        height: media.length === 1 ? "210px" : "140px",
+                        objectFit: "cover",
+                        borderRadius: "12px",
+                        border: "1px solid var(--border)",
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+
+              <div
+                style={{
+                  padding: "0.9rem 1rem",
+                  borderRadius: "12px",
+                  background: "var(--soft)",
+                  border: "1px solid var(--line)",
+                  display: "grid",
+                  gap: "0.3rem",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "baseline", gap: "0.45rem", flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: "1.15rem", color: "var(--primary)" }}>{formatINR(srv.price)}</strong>
+                  <span className="ek-small text-muted">{formatPriceUnit(srv.price_unit)}</span>
+                </div>
+                <div className="ek-small text-muted">
+                  {detailCard.est.amount !== null
+                    ? `Estimated for your event: ${formatINR(detailCard.est.amount)} (${detailCard.est.basis})`
+                    : detailCard.est.basis}
+                </div>
+              </div>
+
+              {detailLoading ? (
+                <p className="ek-small text-muted" style={{ margin: 0 }}>Loading full package details…</p>
+              ) : (
+                <div style={{ display: "grid", gap: "0.8rem" }}>
+                  {detailData?.description && (
+                    <div>
+                      <strong style={{ display: "block", fontSize: "0.88rem", marginBottom: "0.25rem", color: "var(--primary-dark)" }}>
+                        Package description
+                      </strong>
+                      <p className="ek-small" style={{ margin: 0, whiteSpace: "pre-line", lineHeight: 1.55 }}>
+                        {detailData.description}
+                      </p>
+                    </div>
+                  )}
+
+                  {eventTypes.length > 0 && (
+                    <div>
+                      <strong style={{ display: "block", fontSize: "0.88rem", marginBottom: "0.35rem", color: "var(--primary-dark)" }}>
+                        Suitable for events
+                      </strong>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+                        {eventTypes.map((ev) => (
+                          <span key={ev} className="badge">{ev}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {(detailData?.serves_all_cities || cities.length > 0) && (
+                    <div>
+                      <strong style={{ display: "block", fontSize: "0.88rem", marginBottom: "0.25rem", color: "var(--primary-dark)" }}>
+                        Service locations
+                      </strong>
+                      <p className="ek-small text-muted" style={{ margin: 0 }}>
+                        {detailData?.serves_all_cities ? "Available across all cities" : cities.join(", ")}
+                      </p>
+                    </div>
+                  )}
+
+                  {detailData?.supplier?.about && (
+                    <div>
+                      <strong style={{ display: "block", fontSize: "0.88rem", marginBottom: "0.25rem", color: "var(--primary-dark)" }}>
+                        About {detailData.supplier.business_name || srv.business_name}
+                      </strong>
+                      <p className="ek-small text-muted" style={{ margin: 0, lineHeight: 1.5 }}>
+                        {detailData.supplier.about}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.6rem", paddingTop: "0.5rem", borderTop: "1px solid var(--border)" }}>
+                <Link to={`/services/${srv.id}`} className="btn btn-secondary btn-sm">
+                  Open full page
+                </Link>
+                <div style={{ display: "flex", gap: "0.5rem" }}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDetailCard(null)}>
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${added ? "btn-secondary" : "btn-primary"}`}
+                    onClick={() => toggleListingInPackage(srv)}
+                  >
+                    {added ? "Remove from package" : "Add to package"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      <ConfirmModal
+        open={submitConfirmOpen}
+        title="Submit event request?"
+        message="For each service, we contact one supplier at a time in your chosen order. A decline, rejection or timeout moves to the next choice. Accepting a reply shares contact details."
+        confirmLabel="Yes, Submit Request"
+        onConfirm={() => {
+          setSubmitConfirmOpen(false);
+          void persistRequestOnBackend(true);
+        }}
+        onCancel={() => setSubmitConfirmOpen(false)}
+      />
 
       <ConfirmModal
         open={leaveConfirmOpen}

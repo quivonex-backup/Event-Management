@@ -938,3 +938,23 @@ textarea {
 .ek-venues .venue-businesses a { border: 1px solid var(--border); }
 .ek-wmg-mega .venue-businesses { font-size: .85rem; max-height: 45vh; overflow-y: auto; }
 .ek-wmg-mega .venue-businesses img { width: 2rem; height: 2rem; }
+
+/* Hide Google Translate default top banner while keeping translation active */
+iframe.goog-te-banner-frame,
+.goog-te-banner-frame,
+.VIpgJd-ZVi9od-ORHb-OEVmcd,
+#goog-gt-tt,
+.goog-te-balloon-frame {
+  display: none !important;
+}
+body {
+  top: 0 !important;
+}
+#google_translate_element {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}

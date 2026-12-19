@@ -1,0 +1,156 @@
+.ek-sselect {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.ek-sselect-trigger {
+  width: 100%;
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border, #d8ced4);
+  border-radius: 10px;
+  background: var(--surface, #ffffff);
+  color: var(--text, #1f1b24);
+  font: inherit;
+  font-size: 0.92rem;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ek-sselect-trigger:hover:not(:disabled) {
+  border-color: var(--primary, #a61b58);
+}
+
+.ek-sselect-trigger:focus-visible,
+.ek-sselect.is-open .ek-sselect-trigger {
+  outline: none;
+  border-color: var(--primary, #a61b58);
+  box-shadow: 0 0 0 3px rgba(166, 27, 88, 0.12);
+}
+
+.ek-sselect-trigger[aria-invalid="true"] {
+  border-color: var(--error, #b42318);
+}
+
+.ek-sselect-trigger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background: var(--surface-elevated, #f7f4f6);
+}
+
+.ek-sselect-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ek-sselect-value.is-placeholder {
+  color: var(--muted, #6b6168);
+}
+
+.ek-sselect-chevron {
+  flex-shrink: 0;
+  color: var(--muted, #6b6168);
+  transition: transform 150ms ease;
+}
+
+.ek-sselect.is-open .ek-sselect-chevron {
+  transform: rotate(180deg);
+}
+
+.ek-sselect-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 1500;
+  min-width: 100%;
+  width: max(100%, 220px);
+  max-width: min(360px, 90vw);
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #d8ced4);
+  border-radius: 12px;
+  box-shadow: 0 14px 34px rgba(16, 24, 40, 0.16);
+  overflow: hidden;
+  display: grid;
+}
+
+.ek-sselect-search-wrap {
+  padding: 0.45rem;
+  border-bottom: 1px solid var(--border, #e8dfe4);
+  background: var(--surface, #ffffff);
+}
+
+.ek-sselect-search {
+  width: 100%;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border, #d8ced4);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.86rem;
+  background: var(--page, #fcfafb);
+  color: var(--text, #1f1b24);
+}
+
+.ek-sselect-search:focus {
+  outline: none;
+  border-color: var(--primary, #a61b58);
+}
+
+.ek-sselect-list {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 0.3rem;
+  display: grid;
+  gap: 0.15rem;
+}
+
+.ek-sselect-option {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text, #1f1b24);
+  font: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ek-sselect-option:hover:not(:disabled),
+.ek-sselect-option.is-active {
+  background: var(--soft, #fdf2f6);
+  color: var(--primary-dark, #7a1240);
+}
+
+.ek-sselect-option.is-selected {
+  font-weight: 600;
+  background: var(--soft, #fdf2f6);
+  color: var(--primary, #a61b58);
+}
+
+.ek-sselect-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ek-sselect-empty {
+  padding: 0.7rem 0.75rem;
+  font-size: 0.84rem;
+  color: var(--muted, #6b6168);
+  text-align: center;
+}

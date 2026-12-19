@@ -91,7 +91,56 @@ export default function AboutPage() {
         .ek-about-hero {
           background: linear-gradient(115deg, #fff, var(--hero-tint));
           color: var(--text);
-          padding-block: clamp(3rem, 8vw, 6rem);
+          padding-block: clamp(2.5rem, 6vw, 4.25rem);
+          border-bottom: 1px solid var(--border);
+        }
+        .ek-about-stats {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+          gap: 1rem;
+          margin-top: 2rem;
+        }
+        .ek-about-stat {
+          background: var(--surface);
+          border: 1px solid var(--border);
+          border-radius: 14px;
+          padding: 1rem 1.15rem;
+          box-shadow: var(--shadow);
+          display: grid;
+          gap: 0.2rem;
+        }
+        .ek-about-stat strong {
+          font-size: 1.15rem;
+          color: var(--primary-dark);
+        }
+        .ek-about-stat span {
+          font-size: 0.85rem;
+          color: var(--muted);
+          line-height: 1.45;
+        }
+        .ek-about-grid-cards {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+          gap: 1rem;
+          margin-top: 1.5rem;
+        }
+        .ek-about-mini-card {
+          background: var(--surface);
+          border: 1px solid var(--border);
+          border-radius: 14px;
+          padding: 1.15rem;
+          box-shadow: var(--shadow);
+          display: grid;
+          gap: 0.4rem;
+        }
+        .ek-about-mini-card strong {
+          font-size: 1rem;
+          color: var(--primary-dark);
+        }
+        .ek-about-mini-card p {
+          font-size: 0.88rem;
+          color: var(--muted);
+          line-height: 1.55;
         }
         .ek-about-hero h1 {
           max-width: 18ch;
@@ -324,15 +373,35 @@ export default function AboutPage() {
               quotes without the endless phone calls.
             </p>
             <div className="ek-about-actions">
-              <Link to="/services" className="ek-about-btn ek-about-btn-light">
+              <Link to="/services" className="ek-about-btn ek-about-btn-plum">
                 Browse vendors
               </Link>
-              <Link to="/package-builder" className="ek-about-btn ek-about-btn-ghost">
+              <Link to="/package-builder" className="ek-about-btn ek-about-btn-outline">
                 Build a package
               </Link>
             </div>
           </div>
           <img className="ek-about-photo" src={planning} width="1536" height="1024" alt="Event planners arranging flowers at a lakeside pavilion" />
+        </div>
+        <div className="container">
+          <div className="ek-about-stats">
+            <div className="ek-about-stat">
+              <strong>🛡 100% Verified</strong>
+              <span>Business &amp; bank-checked suppliers before going live</span>
+            </div>
+            <div className="ek-about-stat">
+              <strong>⚡ 24–48h Quotes</strong>
+              <span>Send one event brief and compare real pricing fast</span>
+            </div>
+            <div className="ek-about-stat">
+              <strong>₹0 Booking Fee</strong>
+              <span>Building packages and requesting quotes is free for hosts</span>
+            </div>
+            <div className="ek-about-stat">
+              <strong>📍 Pan-India Reach</strong>
+              <span>Serving Pune, Mumbai, Satara, Solapur, Delhi NCR &amp; more</span>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -429,6 +498,31 @@ export default function AboutPage() {
                 <h3>{v.title}</h3>
                 <p>{v.body}</p>
               </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Celebrations we cover */}
+      <section className="ek-about-section" style={{ background: "var(--soft)" }}>
+        <div className="container">
+          <h2 className="ek-about-heading">Every celebration, all in one place</h2>
+          <p className="ek-about-lede">
+            From intimate home ceremonies to grand multi-day weddings, Event Karya brings the right venues, caterers, decorators, and artists together.
+          </p>
+          <div className="ek-about-grid-cards">
+            {[
+              ["💒 Weddings & Mangal Karyalays", "Full venue, mandap decor, catering, photography, band, and pandit coordination."],
+              ["🌼 Haldi, Mehendi & Sangeet", "Curated floral setups, mehendi artists, DJs, sound & lighting packages."],
+              ["🎂 Birthdays & Naming Ceremonies", "Theme decor, cakes, photography, and family dining packages."],
+              ["🏡 Housewarming & Puja", "Traditional decorators, caterers, and auspicious Muhurat date planning."],
+              ["🏢 Corporate & Gala Events", "Banquet halls, AV setup, hospitality catering, and event management."],
+              ["💌 Digital E-Invites & RSVPs", "Design shareable wedding e-invites and track confirmed guest headcounts online."],
+            ].map(([title, desc]) => (
+              <article key={title} className="ek-about-mini-card">
+                <strong>{title}</strong>
+                <p>{desc}</p>
+              </article>
             ))}
           </div>
         </div>

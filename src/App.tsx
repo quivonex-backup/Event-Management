@@ -10,6 +10,7 @@ import {
 } from "react-router-dom";
 
 import { AuthProvider } from "./context/AuthContext";
+import { LanguageProvider } from "./context/LanguageContext";
 import { ComparisonProvider } from "./context/ComparisonContext";
 import { PackageProvider } from "./context/PackageContext";
 import {
@@ -91,6 +92,7 @@ export default function App() {
   }, []);
 
   return (
+    <LanguageProvider>
     <AuthProvider>
       <PackageProvider>
         <ComparisonProvider>
@@ -267,5 +269,6 @@ export default function App() {
         </ComparisonProvider>
       </PackageProvider>
     </AuthProvider>
+    </LanguageProvider>
   );
 }

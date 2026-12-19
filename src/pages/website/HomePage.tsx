@@ -1,4 +1,5 @@
 import dj from "../../assets/category-dj.jpg";
+import SearchableSelect from "../../components/ui/SearchableSelect";
 import mehndi from "../../assets/category-mehndi.jpg";
 import { CompareToggle } from "../../components/website/ComparisonControls";
 import { backgroundFor, type Design } from "./InvitationPage";
@@ -25,7 +26,6 @@ import heroDecorImg from "../../assets/hero-decor.jpg";
 import heroVenueImg from "../../assets/hero-venue.jpg";
 import heroImg from "../../assets/hero.jpg";
 import reception from "../../assets/sky-reception.jpg";
-import hinduWeddingWide from "../../assets/hindu-wedding-wide.jpg";
 import {
   fetchBrowseCategories,
   fetchCities,
@@ -734,9 +734,9 @@ export function HomePage() {
           background: linear-gradient(155deg, var(--surface) 0%, var(--soft) 100%);
           border: 1px solid var(--border);
           display: flex;
-          flex-direction: column;
+          flex-direction: row;
           align-items: flex-start;
-          gap: 0.9rem;
+          gap: 1rem;
           box-shadow: var(--shadow);
           transition: transform 220ms cubic-bezier(.22, 1, .36, 1), border-color 220ms ease, box-shadow 220ms ease;
         }
@@ -1841,7 +1841,7 @@ export function HomePage() {
             >
               <label className="ek-search-field">
                 <span>Service category</span>
-                <select
+                <SearchableSelect
                   value={heroCategoryId}
                   onChange={(e) => setHeroCategoryId(e.target.value)}
                 >
@@ -1851,19 +1851,19 @@ export function HomePage() {
                       {c.name}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               </label>
 
               <label className="ek-search-field">
                 <span>City</span>
-                <select value={cityId} onChange={(e) => setCityId(e.target.value)}>
+                <SearchableSelect value={cityId} onChange={(e) => setCityId(e.target.value)}>
                   <option value="">All India</option>
                   {cities.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               </label>
 
               <label className="ek-search-field">
@@ -1984,7 +1984,20 @@ export function HomePage() {
           </div>
         )}
 
-        {cities.length > 0 && (
+        {cities.length > 0 && (() => {
+          const preferredNames = [
+            "Mumbai", "Pune", "Delhi", "Bengaluru", "Bangalore", "Hyderabad",
+            "Jaipur", "Nagpur", "Nashik", "Satara", "Solapur", "Kolhapur",
+            "Thane", "Aurangabad", "Ahmedabad", "Chennai", "Kolkata", "Udaipur",
+          ];
+          const namedCities = cities.filter((c) => !/^\d/.test(c.name.trim()));
+          const preferred = preferredNames
+            .map((name) => namedCities.find((c) => c.name.trim().toLowerCase() === name.toLowerCase()))
+            .filter((c): c is CityItem => Boolean(c));
+          const rest = namedCities.filter((c) => !preferred.some((p) => p.id === c.id));
+          const quickCities = [...preferred, ...rest].slice(0, 7);
+          if (!quickCities.length) return null;
+          return (
           <div className="ek-city-bar">
             <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--muted)" }}>
               Filter Featured by City:
@@ -1997,7 +2010,7 @@ export function HomePage() {
             >
               {location.city_name || "All India"}
             </button>
-            {cities.slice(0, 7).map((c) => (
+            {quickCities.map((c) => (
               <button
                 key={c.id}
                 type="button"
@@ -2013,7 +2026,8 @@ export function HomePage() {
               </button>
             ))}
           </div>
-        )}
+          );
+        })()}
       </section>
 
       <section className="container" data-reveal aria-labelledby="home-venues-heading">
@@ -2067,7 +2081,7 @@ export function HomePage() {
           </div>
 
           <div className="ek-featured-controls">
-            <select
+            <SearchableSelect
               aria-label="Filter by category"
               value={featuredCatId}
               onChange={(e) => setFeaturedCatId(e.target.value)}
@@ -2078,8 +2092,8 @@ export function HomePage() {
                   {c.name}
                 </option>
               ))}
-            </select>
-            <select
+            </SearchableSelect>
+            <SearchableSelect
               aria-label="Filter by budget"
               value={featuredMaxPrice}
               onChange={(e) => setFeaturedMaxPrice(e.target.value)}
@@ -2088,8 +2102,8 @@ export function HomePage() {
               <option value="25000">Under ₹25,000</option>
               <option value="75000">Under ₹75,000</option>
               <option value="200000">Under ₹2 Lakh</option>
-            </select>
-            <select
+            </SearchableSelect>
+            <SearchableSelect
               aria-label="Sort services"
               value={featuredSort}
               onChange={(e) =>
@@ -2099,7 +2113,7 @@ export function HomePage() {
               <option value="newest">Sort: Newest</option>
               <option value="price_low">Price: Low to High</option>
               <option value="price_high">Price: High to Low</option>
-            </select>
+            </SearchableSelect>
           </div>
         </div>
 

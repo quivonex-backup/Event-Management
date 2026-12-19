@@ -1,3 +1,4 @@
+import LocationFields from "./LocationFields";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { VenueBusinesses } from "./VenueBusinesses";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
@@ -6,15 +7,14 @@ import {
   fetchBrowseCategories,
   fetchStates,
   getUnreadNotificationCount,
-  searchCities,
   type CategoryItem,
-  type CityItem,
   type StateItem,
 } from "../../api/platform";
 import { useAuth } from "../../context/AuthContext";
+import { LANGUAGE_LABELS, useLanguage, type AppLanguage } from "../../context/LanguageContext";
 import { usePackage } from "../../context/PackageContext";
 import { isVenueCategory, VENUE_SEARCH_TYPES } from "../../lib/venue";
-import ThemeSwitcher from "../ThemeSwitcher";
+
 
 
 const FALLBACK_VENDOR_LABELS = [
@@ -86,6 +86,7 @@ export function WebsiteHeader() {
     logout,
   } = useAuth();
   const { shortlistIds } = usePackage();
+  const { lang, setLang, t } = useLanguage();
   const inWorkspace = !routerLocation.state?.standalone &&
     (/^\/(customer|supplier)\//.test(routerLocation.pathname) ||
       (routerLocation.pathname === "/package-builder" && !routerLocation.state?.standaloneBuilder));
@@ -103,7 +104,6 @@ export function WebsiteHeader() {
 
 
   const [states, setStates] = useState<StateItem[]>([]);
-  const [cities, setCities] = useState<CityItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [notificationCount, setNotificationCount] = useState<{ key: string; supplier: number; customer: number }>();
 
@@ -230,18 +230,6 @@ export function WebsiteHeader() {
     };
   }, [siteLocation.state_id, siteLocation.city_id]);
 
-  useEffect(() => {
-    let active = true;
-    if (!siteLocation.state_id) return;
-    searchCities({ state_id: siteLocation.state_id, page_size: 200 })
-      .then((res) => {
-        if (active && Array.isArray(res.results)) setCities(res.results);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [siteLocation.state_id]);
 
   function closeMenus() {
     setOpenMenuPath(null);
@@ -1248,7 +1236,7 @@ export function WebsiteHeader() {
 
               <div
                 className="ek-popover ek-popover-left"
-                style={{ width: "min(18rem, calc(100vw - 1.5rem))" }}
+                style={{ width: "min(21rem, calc(100vw - 1.5rem))", maxHeight: "75dvh", overflowY: "auto" }}
                 hidden={!locationOpen}
               >
                 <div className="ek-account-header">
@@ -1257,53 +1245,14 @@ export function WebsiteHeader() {
                     Updates vendor &amp; venue search across all pages
                   </span>
                 </div>
-                <label className="field">
-                  <span>State</span>
-                  <select
-                    value={siteLocation.state_id ?? ""}
-                    onChange={(e) => {
-                      const id = e.target.value ? Number(e.target.value) : undefined;
-                      const found = states.find((s) => s.id === id);
-                      setSiteLocation({
-                        state_id: id,
-                        state_name: found?.name,
-                        city_id: undefined,
-                        city_name: undefined,
-                      });
-                      if (!id) setCities([]);
-                    }}
-                  >
-                    <option value="">All India</option>
-                    {states.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field">
-                  <span>City</span>
-                  <select
-                    value={siteLocation.city_id ?? ""}
-                    disabled={!siteLocation.state_id}
-                    onChange={(e) => {
-                      const id = e.target.value ? Number(e.target.value) : undefined;
-                      const found = cities.find((c) => c.id === id);
-                      setSiteLocation({
-                        ...siteLocation,
-                        city_id: id,
-                        city_name: found?.name,
-                      });
-                    }}
-                  >
-                    <option value="">All cities</option>
-                    {cities.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {locationOpen && <LocationFields states={states} stateId={siteLocation.state_id}
+                  cityId={siteLocation.city_id} cityName={siteLocation.city_name}
+                  onChange={value => setSiteLocation({
+                    state_id: value.stateId || undefined,
+                    state_name: states.find(s => s.id === value.stateId)?.name,
+                    city_id: value.cityId || undefined,
+                    city_name: value.cityName || undefined,
+                  })} />}
                 <div style={{ display: "flex", gap: "0.45rem" }}>
                   <button
                     type="button"
@@ -1311,7 +1260,6 @@ export function WebsiteHeader() {
                     style={{ flex: 1 }}
                     onClick={() => {
                       setSiteLocation({});
-                      setCities([]);
                       applyLocation();
                     }}
                   >
@@ -1331,17 +1279,44 @@ export function WebsiteHeader() {
           </div>
 
           <div className="ek-wmg-top-right">
+            <div
+              role="group"
+              className="notranslate"
+              aria-label="Language selector"
+              style={{ display: "inline-flex", alignItems: "center", gap: "0.2rem", background: "rgba(255,255,255,0.14)", padding: "0.15rem 0.25rem", borderRadius: "999px" }}
+            >
+              {(Object.keys(LANGUAGE_LABELS) as AppLanguage[]).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setLang(code)}
+                  aria-pressed={lang === code}
+                  style={{
+                    border: "none",
+                    borderRadius: "999px",
+                    padding: "0.15rem 0.48rem",
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    background: lang === code ? "#ffffff" : "transparent",
+                    color: lang === code ? "var(--primary-dark)" : "#ffffff",
+                  }}
+                >
+                  {LANGUAGE_LABELS[code]}
+                </button>
+              ))}
+            </div>
             <Link
               state={navbarState} to={user ? "/customer/reviews" : "/login?redirect=/customer/reviews"}
               className="ek-wmg-top-link"
               onClick={closeMenus}
             >
-              ✍ Write A Review
+              {t("top.writeReview", "✍ Write A Review")}
             </Link>
             {isSupplierAccount && (
-              <Link to="/supplier/listings" state={navbarState} className="ek-wmg-top-link" onClick={closeMenus}>My listings</Link>
+              <Link to="/supplier/listings" state={navbarState} className="ek-wmg-top-link" onClick={closeMenus}>{t("top.myListings", "My listings")}</Link>
             )}
-            <ThemeSwitcher compact />
+
           </div>
         </div>
       </div>
@@ -1386,7 +1361,7 @@ export function WebsiteHeader() {
             <div className="ek-wmg-links">
               <div className="ek-wmg-item">
                 <NavLink to="/" end className="ek-wmg-link" onClick={closeMenus}>
-                  Home
+                  {t("nav.home", "Home")}
                 </NavLink>
               </div>
 
@@ -1405,7 +1380,7 @@ export function WebsiteHeader() {
                 }}
               >
                 <NavLink to={venueBase} className="ek-wmg-link" onClick={closeMenus}>
-                  Venues
+                  {t("nav.venues", "Venues")}
                 </NavLink>
                 <button
                   type="button"
@@ -1468,7 +1443,7 @@ export function WebsiteHeader() {
                 }}
               >
                 <NavLink to="/services" className="ek-wmg-link" onClick={closeMenus}>
-                  Vendors
+                  {t("nav.vendors", "Vendors")}
                 </NavLink>
                 <button
                   type="button"
@@ -1524,13 +1499,13 @@ export function WebsiteHeader() {
               </div>
 
               <div className="ek-wmg-item">
-                <NavLink to="/package-builder" state={{ standaloneBuilder: true }} className="ek-wmg-link" onClick={closeMenus}>Packages</NavLink>
+                <NavLink to="/package-builder" state={{ standaloneBuilder: true }} className="ek-wmg-link" onClick={closeMenus}>{t("nav.packages", "Packages")}</NavLink>
               </div>
               <div className="ek-wmg-item">
-                <NavLink to="/compare" className="ek-wmg-link" onClick={closeMenus}>Compare</NavLink>
+                <NavLink to="/compare" className="ek-wmg-link" onClick={closeMenus}>{t("nav.compare", "Compare")}</NavLink>
               </div>
               <div className="ek-wmg-item">
-                <NavLink to="/invitations" className="ek-wmg-link" onClick={closeMenus}>E-invite</NavLink>
+                <NavLink to="/invitations" className="ek-wmg-link" onClick={closeMenus}>{t("nav.einvite", "E-invite")}</NavLink>
               </div>
 
               {!user && (
@@ -1541,11 +1516,11 @@ export function WebsiteHeader() {
 
               <div className="ek-wmg-item">
                 <NavLink to="/about" className="ek-wmg-link" onClick={closeMenus}>
-                  About
+                  {t("nav.about", "About")}
                 </NavLink>
               </div>
               <div className="ek-wmg-item">
-                <NavLink to="/contact" className="ek-wmg-link" onClick={closeMenus}>Contact</NavLink>
+                <NavLink to="/contact" className="ek-wmg-link" onClick={closeMenus}>{t("nav.contact", "Contact")}</NavLink>
               </div>
             </div>
 

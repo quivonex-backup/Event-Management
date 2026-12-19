@@ -1,3 +1,4 @@
+import LocationFields from "./LocationFields";
 import KycDocuments from "./KycDocuments";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
@@ -7,10 +8,7 @@ import {
   applySupplierProfile,
   getSupplierKycDocuments,
   getSupplierProfile,
-  lookupPincode,
-  searchCities,
   updateSupplierProfile,
-  type CityItem,
   type KycDocument,
   type StateItem,
   type SupplierProfile,
@@ -54,7 +52,6 @@ export default function SupplierApplicationPanel({ existing, canSubmit, states, 
   const [address, setAddress] = useState(initial.address);
   const [about, setAbout] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [cities, setCities] = useState<CityItem[]>([]);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -99,14 +96,6 @@ export default function SupplierApplicationPanel({ existing, canSubmit, states, 
     return () => { active = false; };
   }, [existing, attempt, user?.id]);
 
-  useEffect(() => {
-    if (!stateId) return;
-    let active = true;
-    searchCities({ state_id: Number(stateId), page_size: 200 })
-      .then(res => { if (active) setCities(res.results ?? []); })
-      .catch(() => { if (active) setError("Could not load cities. Please select the state again."); });
-    return () => { active = false; };
-  }, [stateId]);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -314,72 +303,15 @@ export default function SupplierApplicationPanel({ existing, canSubmit, states, 
             </label>
           </div>
 
-          <div className="ek-grid-2">
-            <label className="field">
-              <span>State *</span>
-              <select
-                required
-                value={stateId}
-                onChange={(e) => {
-                  setCities([]);
-                  setStateId(e.target.value ? Number(e.target.value) : "");
-                  setCityId("");
-                }}
-              >
-                <option value="">Select state</option>
-                {states.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>City *</span>
-              <select
-                required
-                value={cityId}
-                onChange={(e) =>
-                  setCityId(e.target.value ? Number(e.target.value) : "")
-                }
-              >
-                <option value="">Select city</option>
-                {cities.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              {fieldErrors.city_id && (
-                <span className="field-error">{fieldErrors.city_id}</span>
-              )}
-            </label>
-          </div>
-
-          <div className="ek-grid-2">
-            <label className="field">
-              <span>Pincode *</span>
-              <input
-                required
-                inputMode="numeric"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                value={pincode}
-                onChange={(e) => setPincode(e.target.value.replace(/\D/g, ""))}
-                onBlur={async () => {
-                  if (pincode.length === 6) {
-                    const res = await lookupPincode(pincode).catch(() => null);
-                    if (res?.found && res.results[0]) {
-                      setStateId(res.results[0].state_id);
-                      setCityId(res.results[0].city_id);
-                    }
-                  }
-                }}
-              />
-              {fieldErrors.pincode && (
-                <span className="field-error">{fieldErrors.pincode}</span>
-              )}
-            </label>
+          <LocationFields required states={states} stateId={stateId} cityId={cityId} cityName={profile?.city}
+            pincode={pincode} onChange={value => {
+              setPincode(value.pincode);
+              setStateId(value.stateId);
+              setCityId(value.cityId);
+            }} />
+          {fieldErrors.city_id && <span className="field-error">{fieldErrors.city_id}</span>}
+          {fieldErrors.pincode && <span className="field-error">{fieldErrors.pincode}</span>}
+          <div>
             <label className="field">
               <span>Business Address</span>
               <input value={address} onChange={(e) => setAddress(e.target.value)} />
@@ -421,7 +353,7 @@ export default function SupplierApplicationPanel({ existing, canSubmit, states, 
       )}
 
       {profile && status !== "APPROVED" && status !== "BLOCKED" && (
-        <KycDocuments key={profile.id} profile={profile} docs={kycDocs} update={setKycDocs} />
+        <KycDocuments key={profile.id} profile={profile} docs={kycDocs} update={setKycDocs} setProfile={setProfile} />
       )}
     </section>
   );

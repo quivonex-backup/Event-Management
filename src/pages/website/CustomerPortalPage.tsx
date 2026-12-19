@@ -1,4 +1,5 @@
 import { CustomerOverview } from "../../components/website/DashboardOverview";
+import SearchableSelect from "../../components/ui/SearchableSelect";
 import AccountPage from "./AccountPage";
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
@@ -15,6 +16,7 @@ import {
   searchCustomerRequests,
   searchCustomerReviews,
   submitCustomerRequest,
+  decideCustomerLead,
   type CustomerRequestDetail,
   type CustomerRequestSummary,
   type CustomerReviewItem,
@@ -83,6 +85,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState("");
 
+  const [deciding, setDeciding] = useState(false);
   const [detail, setDetail] = useState<CustomerRequestDetail | null>(null);
   const [timelineUnavailable, setTimelineUnavailable] = useState(false);
   const [timeline, setTimeline] = useState<RequestTimelineEvent[]>([]);
@@ -416,7 +419,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                 </label>
                 <label>
                   Status
-                  <select value={statusTab} onChange={(event) => setStatusTab(event.target.value)}>
+                  <SearchableSelect value={statusTab} onChange={(event) => setStatusTab(event.target.value)}>
                     <option value="ALL">All statuses</option>
                     <option value="DRAFT">Draft</option>
                     <option value="SUBMITTED">Submitted</option>
@@ -425,7 +428,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                     <option value="CONFIRMED">Confirmed</option>
                     <option value="COMPLETED">Completed</option>
                     <option value="CANCELLED">Cancelled</option>
-                  </select>
+                  </SearchableSelect>
                 </label>
                 <label>
                   Event date
@@ -569,6 +572,10 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                             className="btn btn-primary btn-sm"
                             onClick={async () => {
                               try {
+                                if (detail.items.some(i => !i.preferred_listing && !i.supplier_preferences?.length)) {
+                                  throw new Error("Edit the draft and choose a supplier for every service.");
+                                }
+                                if (!window.confirm("Contact one supplier at a time per service in your chosen order? A decline, rejection or timeout moves to the next choice.")) return;
                                 const updated = await submitCustomerRequest(detail.id);
                                 setDetail(updated);
                                 await loadPortalLists();
@@ -583,7 +590,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                         </>
                       )}
 
-                      {detail.status === "SUPPLIERS_CONTACTED" && detail.connections.length > 0 && (
+                      {detail.status === "SUPPLIERS_CONTACTED" && detail.connections.length > 0 && !detail.items.some(i => i.supplier_preferences?.length) && (
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
@@ -625,7 +632,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                     </h2>
                     {detail.connections.length === 0 ? (
                       <p className="text-muted" style={{ margin: 0 }}>
-                        No suppliers connected yet. Once our team connects a matched supplier to your request, their name, agreed quote, phone number, and email will appear here.
+                        No suppliers connected yet. Once you accept a supplier reply, their name, agreed quote, phone number, and email will appear here.
                       </p>
                     ) : (
                       <div className="ek-grid">
@@ -697,6 +704,92 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                         )}
                       </div>
                     ))}
+                    {detail.items.map(item => item.supplier_preferences?.length ? (
+                      <section key={item.id} style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem" }}>
+                        <strong>{item.category.name} &middot; {item.selection_status?.replaceAll("_", " ")}</strong>
+                        {item.supplier_preferences.map(p => (
+                          <div key={p.priority} className="ek-small">{p.priority}. {p.business_name} &middot; {p.listing.title} &middot; {p.status}</div>
+                        ))}
+                        {item.selection_status === "EXHAUSTED" && <p>No suppliers remain for this service.</p>}
+                        {item.leads?.map(lead => (
+                          <div key={lead.id} style={{ marginTop: "0.75rem" }}>
+                            <strong>{lead.business_name} &middot; {lead.status}</strong>
+                            {lead.quoted_price && <span> &middot; {formatINR(lead.quoted_price)}</span>}
+                            {lead.supplier_message && <p>{lead.supplier_message}</p>}
+                            {lead.customer_rejection_reason && <p>{lead.customer_rejection_reason}</p>}
+                            {item.selection_status === "WAITING_CUSTOMER" && lead.customer_decision_status === "PENDING" && (
+                              <>
+                                {lead.customer_decision_deadline && <p>Decide by {new Date(lead.customer_decision_deadline).toLocaleString()}</p>}
+                                {(["ACCEPT", "REJECT"] as const).map(decision => (
+                                  <button key={decision} disabled={deciding} className="btn btn-secondary btn-sm"
+                                    onClick={async () => {
+                                      const reason = decision === "REJECT"
+                                        ? window.prompt("Reject this reply and move to the next choice? Optional reason", "")
+                                        : window.confirm("Confirm this supplier and share contact details?") ? "" : null;
+                                      if (reason === null) return;
+                                      setDeciding(true);
+                                      try {
+                                        setDetail(await decideCustomerLead(lead.id, decision, reason));
+                                        await Promise.all([loadPortalLists(), loadRequestDetail(detail.id)]);
+                                      } catch (err) {
+                                        showToast(err instanceof Error ? err.message : "Decision failed.", { tone: "error" });
+                                      } finally {
+                                        setDeciding(false);
+                                      }
+                                    }}>{decision === "ACCEPT" ? "Accept and connect" : "Reject"}</button>
+                                ))}
+                              </>
+                            )}
+                          </div>
+                        ))}
+                      </section>
+                    ) : null)}
+                    {(() => {
+                      const quotedRows = detail.items.flatMap((it) =>
+                        (it.leads ?? [])
+                          .filter((l) => l.quoted_price || l.supplier_message)
+                          .map((l) => ({ item: it, lead: l })),
+                      );
+                      if (!quotedRows.length) return null;
+                      return (
+                        <section style={{ borderTop: "1px solid var(--border)", paddingTop: "0.85rem", display: "grid", gap: "0.6rem" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.4rem" }}>
+                            <strong style={{ color: "var(--primary-dark)" }}>Quote Comparison ({quotedRows.length})</strong>
+                            <span className="ek-caption text-muted">Compare supplier quotes side by side</span>
+                          </div>
+                          <div style={{ overflowX: "auto" }}>
+                            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.86rem" }}>
+                              <thead>
+                                <tr style={{ borderBottom: "1px solid var(--border)", textAlign: "left", color: "var(--muted)" }}>
+                                  <th style={{ padding: "0.5rem 0.6rem" }}>Service</th>
+                                  <th style={{ padding: "0.5rem 0.6rem" }}>Supplier</th>
+                                  <th style={{ padding: "0.5rem 0.6rem" }}>Quoted Price</th>
+                                  <th style={{ padding: "0.5rem 0.6rem" }}>Notes / Inclusions</th>
+                                  <th style={{ padding: "0.5rem 0.6rem" }}>Status</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {quotedRows.map(({ item, lead }) => (
+                                  <tr key={lead.id} style={{ borderBottom: "1px solid var(--border)" }}>
+                                    <td style={{ padding: "0.55rem 0.6rem", fontWeight: 600 }}>{item.category.name}</td>
+                                    <td style={{ padding: "0.55rem 0.6rem" }}>{lead.business_name}</td>
+                                    <td style={{ padding: "0.55rem 0.6rem", fontWeight: 700, color: "var(--primary)" }}>
+                                      {lead.quoted_price ? formatINR(lead.quoted_price) : "Pending"}
+                                    </td>
+                                    <td style={{ padding: "0.55rem 0.6rem", color: "var(--muted)", maxWidth: "240px" }}>
+                                      {lead.supplier_message || "—"}
+                                    </td>
+                                    <td style={{ padding: "0.55rem 0.6rem" }}>
+                                      <StatusBadge status={lead.status} />
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </section>
+                      );
+                    })()}
                     {detail.estimated_total && (
                       <div style={{ borderTop: "1px solid var(--border)", paddingTop: "0.5rem", display: "flex", justifyContent: "space-between" }}>
                         <span>Estimated Total</span>

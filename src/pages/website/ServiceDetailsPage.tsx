@@ -257,27 +257,22 @@ export function ServiceDetailsPage() {
             <div className="sp-box sp-identity">
               <div className="sp-row">
                 <div>
-                  <span className="sp-category">{listing.category.name}</span>
+                  <div className="sp-badges">
+                    <span className="sp-category">{listing.category.name}</span>
+                    <span className="sp-verified-pill">✓ KYC Verified</span>
+                  </div>
                   <h1>{name || listing.title}</h1>
-                  {city && <a href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(city)} target="_blank" rel="noreferrer">{city} · View map ↗</a>}
+                  {city && <a href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(city)} target="_blank" rel="noreferrer" style={{ color: "var(--muted)", fontSize: "0.92rem" }}>📍 {city} · View map ↗</a>}
                 </div>
                 <a href="#reviews" className="sp-rating">
-                  {rating != null && <strong>★ {Number(rating).toFixed(1)}</strong>}
-                  {count} {count === 1 ? "review" : "reviews"}
+                  {rating != null ? <strong>★ {Number(rating).toFixed(1)}</strong> : <span>New Vendor</span>}
+                  <span>{count} {count === 1 ? "review" : "reviews"}</span>
                 </a>
               </div>
               <div className="sp-actions">
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  style={{ borderRadius: "999px" }}
-                  onClick={() => document.getElementById("enquiry")?.scrollIntoView({ behavior: "smooth" })}
-                >
-                  + Add to Package
-                </button>
-                {(imageMedia.length > 0 || videoMedia.length > 0) && <a href="#projects">{imageMedia.length ? `${imageMedia.length} Photos` : "Videos"}</a>}
+                {(imageMedia.length > 0 || videoMedia.length > 0) && <a href="#projects">{imageMedia.length ? `📷 ${imageMedia.length} Photos` : "🎬 Videos"}</a>}
                 <button aria-pressed={saved} onClick={() => toggleShortlist(listing.id, listing.business_name)}>{saved ? "♥ Saved" : "♡ Shortlist"}</button>
-                <a href="#reviews">Reviews</a>
+                <a href="#reviews">★ Reviews</a>
                 <button onClick={share}>↗ Share</button>
               </div>
             </div>
@@ -292,6 +287,10 @@ export function ServiceDetailsPage() {
               <div className="sp-row">
                 <div><small>{venue ? venueUnits[listing.price_unit] : listing.category.name}</small><h3>{listing.title}</h3></div>
                 <div><strong>{formatINR(listing.price)}</strong><small>{unit}</small></div>
+              </div>
+              <div className="sp-price-trust">
+                <span>✓ Zero booking fee</span>
+                <span>⚡ Quotes in 24h</span>
               </div>
               {venue && otherRates.length > 0 && (
                 <div className="sp-venue-rates">
@@ -319,11 +318,10 @@ export function ServiceDetailsPage() {
               </div>)}
             </section>}
             <section className="sp-box sp-request">
-              <div className="sp-pair">
-                <a href="#event-date" className="btn btn-primary">Enquire now</a>
-                <button className="btn" onClick={handleAddToPackage}>+ Add to package</button>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                <h3>Plan your event</h3>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleAddToPackage}>+ Add to package</button>
               </div>
-              <h3>Plan your event</h3>
               <div className="sp-pair">
                 <label className="field">Event date
                   <input id="event-date" type="date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} />
@@ -394,9 +392,11 @@ export function ServiceDetailsPage() {
             </div>
           )}
           <h3 style={{ margin: 0 }}>Cities Served</h3>
-          {!listing.cities || listing.cities.length === 0 ? (
+          {listing.serves_all_cities ? (
+            <span className="badge">All cities (Pan India)</span>
+          ) : !listing.cities || listing.cities.length === 0 ? (
             <p className="text-muted" style={{ margin: 0 }}>
-              Primary location: {[listing.supplier?.city || listing.supplier_city, listing.supplier?.state].filter(Boolean).join(", ") || "Pan-India"}
+              Primary location: {[listing.supplier?.city || listing.supplier_city, listing.supplier?.state].filter(Boolean).join(", ") || "Not specified"}
             </p>
           ) : (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
