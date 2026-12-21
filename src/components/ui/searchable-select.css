@@ -6,15 +6,16 @@
 }
 
 .ek-sselect-trigger {
+  box-sizing: border-box;
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.55rem 0.75rem;
-  border: 1px solid var(--border, #d8ced4);
-  border-radius: 10px;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--field-border, var(--border, #d8ced4));
+  border-radius: 0.5rem;
   background: var(--surface, #ffffff);
   color: var(--text, #1f1b24);
   font: inherit;
@@ -22,7 +23,7 @@
   line-height: 1.35;
   text-align: left;
   cursor: pointer;
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
 }
 
 .ek-sselect-trigger:hover:not(:disabled) {
@@ -33,7 +34,7 @@
 .ek-sselect.is-open .ek-sselect-trigger {
   outline: none;
   border-color: var(--primary, #a61b58);
-  box-shadow: 0 0 0 3px rgba(166, 27, 88, 0.12);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary, #a61b58) 16%, transparent);
 }
 
 .ek-sselect-trigger[aria-invalid="true"] {

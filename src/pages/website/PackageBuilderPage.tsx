@@ -330,6 +330,17 @@ export function PackageBuilderPage() {
     return () => cancelAnimationFrame(frame);
   }, [step, formError]);
 
+  // Keep inline guidance and surface the same problem in the site-wide popup.
+  useEffect(() => {
+    if (formError) showToast(formError, { tone: "error" });
+  }, [formError, showToast]);
+  useEffect(() => {
+    if (catalogError) showToast(catalogError, { tone: "error" });
+  }, [catalogError, showToast]);
+  useEffect(() => {
+    if (listingError) showToast(listingError, { tone: "error" });
+  }, [listingError, showToast]);
+
   const minDate = minEventDate();
   const guestsNum = parseInt(details.guestCount, 10) || 0;
   const budgetTarget = Number(details.budget) || 0;
@@ -1174,7 +1185,8 @@ export function PackageBuilderPage() {
   // Page
   // ---------------------------------------------------------------------------
   return (
-    <div className="container ek-page pb-page">
+    <div className={`container ek-page pb-page${step === 0 ? " pb-step-event" : ""}`}>
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700&display=swap" />
       <style>{`
         .pb-page { min-width: 0; }
         .pb-page select,
@@ -1281,12 +1293,71 @@ export function PackageBuilderPage() {
         }
 
         .pb-section { display: grid; gap: .9rem; }
-        .pb-section + .pb-section { padding-top: 1rem; border-top: 1px solid var(--border); }
+        .pb-form { display: grid; gap: 1rem !important; }
+        .pb-form > .pb-section { padding: 1rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--surface); box-shadow: 0 3px 14px rgba(31, 27, 46, .035); }
+        .pb-form > .pb-section + .pb-section { padding-top: 1rem; border-top: 1px solid var(--border); }
+        .pb-form .field { display: grid; gap: .35rem; min-width: 0; }
+        .pb-form .field > span, .pb-form .field > label { color: var(--text); font-size: .84rem; font-weight: 600; line-height: 1.35; }
+        .pb-form :is(input[type="text"],input[type="date"],input[type="time"],input[type="number"],textarea) { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: .65rem .75rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+        .pb-form textarea { min-height: 6rem; resize: vertical; }
+        .pb-form :is(input,textarea):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-color: var(--primary); }
+        .pb-form .ek-sselect-trigger { width: 100%; min-height: 44px; border-radius: .65rem; }
+        .pb-form .location-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+        .pb-form .location-fields .field > span { white-space: normal; }
+        .pb-form .field-hint { line-height: 1.5; }
+        .pb-form .pb-section > h3 { font-size: 1rem; letter-spacing: -.01em; }
+        .pb-guests { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .9rem; align-items: end; }
+        .pb-guests .pb-chips { min-height: 4.8rem; align-content: center; padding: .55rem .7rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--soft); }
+        .pb-guests .pb-chips > span { flex-basis: 100%; margin: 0; font-size: .76rem; font-weight: 600; }
+        .pb-guests .pb-chip { min-height: 2.2rem; padding: .25rem .65rem; font-size: .82rem; }
+        .pb-intro-copy { margin: .25rem 0 0; max-width: 42rem; font-size: .88rem; line-height: 1.5; }
+        .pb-starters { overflow: hidden; border: 1px solid var(--border); border-radius: .8rem; background: var(--surface); }
+        .pb-starters > summary { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .75rem .9rem; color: var(--primary-dark); cursor: pointer; list-style: none; }
+        .pb-starters > summary::-webkit-details-marker { display: none; }
+        .pb-starters > summary > span:first-child { display: grid; gap: .12rem; }
+        .pb-starters > summary strong { font-size: .86rem; }
+        .pb-starters > summary small { color: var(--muted); font-size: .76rem; }
+        .pb-starters-toggle { display: grid; width: 1.7rem; height: 1.7rem; place-items: center; flex: none; border: 1px solid var(--border); border-radius: 50%; font-size: 1rem; }
+        .pb-starters[open] .pb-starters-toggle { transform: rotate(45deg); }
+        .pb-starters > div { padding: 0 .75rem .75rem; }
+        .pb-starters > div > div:first-child { display: none !important; }
+        .pb-starters > div > div:last-child { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+        .pb-starters > div > div:last-child .btn { min-height: 3.1rem; border-radius: .65rem !important; }
+        .pb-actions { padding-top: .8rem; border-top: 1px solid var(--border); }
+        .pb-actions .pb-right .btn-primary { min-width: 10.5rem; }
+        .pb-actions .pb-right .btn-secondary { min-width: 7rem; }
+        .pb-form details.pb-section { background: var(--soft); }
+        .pb-form details.pb-section > div > .pb-section { padding: .75rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--surface); }
+        .pb-form details.pb-section > summary { list-style: none; }
+        .pb-form details.pb-section > summary::-webkit-details-marker { display: none; }
+        .pb-form details.pb-section > summary::after { content: "+"; display: grid; width: 1.6rem; height: 1.6rem; place-items: center; flex: none; border: 1px solid var(--border); border-radius: 50%; color: var(--primary-dark); }
+        .pb-form details.pb-section[open] > summary::after { content: "−"; }
         .pb-head h1 { font-size: clamp(1.35rem, 2.2vw, 1.7rem); line-height: 1.25; margin: 0; }
         .pb-card h2 { font-size: clamp(1.1rem, 1.6vw, 1.3rem); line-height: 1.3; }
         .pb-section > h3 { margin: 0; font-size: 1rem; color: var(--primary-dark); }
         .pb-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
-        @media (max-width: 640px) { .pb-two { grid-template-columns: minmax(0, 1fr); } }
+        .pb-date-label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+        .pb-muhurat { display: grid; gap: .45rem; margin-top: .5rem; padding: .65rem .75rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--soft); }
+        .pb-muhurat-title { font-size: .78rem; font-weight: 600; color: var(--muted); }
+        .pb-muhurat-options { display: flex; flex-wrap: wrap; gap: .45rem; }
+        .pb-muhurat .pb-chip { min-height: 36px; padding: .3rem .75rem; font-size: .82rem; background: var(--surface); }
+        .pb-muhurat .pb-chip[aria-pressed="true"] { background: var(--primary); }
+        @media (max-width: 640px) {
+          .pb-two { grid-template-columns: minmax(0, 1fr); }
+          .pb-guests { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+          .pb-guests .pb-chips { min-height: 0; }
+          .pb-form > .pb-section { padding: .85rem; border-radius: .8rem; }
+          .pb-form .location-fields { gap: .55rem; }
+          .pb-form .pb-muhurat { padding: .6rem; }
+          .pb-starters > div > div:last-child { grid-template-columns: minmax(0, 1fr) !important; }
+          .pb-actions { align-items: stretch; }
+          .pb-actions .pb-right { width: 100%; }
+          .pb-actions .pb-right .btn { flex: 1 1 0; min-width: 0; }
+        }
+        @media (max-width: 380px) {
+          .pb-form .location-fields { grid-template-columns: minmax(0, 1fr); }
+          .pb-muhurat-options .pb-chip { flex: 1 1 auto; }
+        }
 
         .pb-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
         .pb-chips > span { font-size: .82rem; color: var(--muted); margin-right: .15rem; }
@@ -1408,6 +1479,19 @@ export function PackageBuilderPage() {
         .pb-sheet .btn { width: 100%; min-height: 46px; }
 
         @media (prefers-reduced-motion: reduce) { .pb-bar > div { transition: none; } }
+        .pb-aside-title { margin: 0; font-size: 1.05rem; color: var(--primary-dark); }
+        .pb-aside-row {
+          display: flex;
+          justify-content: space-between;
+          gap: .75rem;
+          padding-bottom: .5rem;
+          border-bottom: 1px solid var(--border);
+          font-size: .9rem;
+        }
+        .pb-aside-row > span { color: var(--muted); }
+        .pb-aside-row > strong { text-align: right; color: var(--text); overflow-wrap: anywhere; }
+        .pb-step-event .pb-aside .btn-primary { min-height: 46px; }
+        .pb-step-event .pb-aside .btn-secondary { min-height: 44px; }
       `}</style>
 
       <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: "Event package" }]} />
@@ -1486,10 +1570,15 @@ export function PackageBuilderPage() {
               <div>
                 <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Tell us about your event</h2>
                 <p className="text-muted" style={{ margin: "0.25rem 0 0" }}>
-                  Fields marked * are required for review. You can add the pincode before sending.
+                  Add the event details first. Your venue pincode is required before you send the request.
                 </p>
               </div>
 
+              <details className="pb-starters">
+                <summary>
+                  <span><strong>Quick start with a sample event</strong><small>Pre-fill guest count, timing and budget</small></span>
+                  <span className="pb-starters-toggle" aria-hidden="true">+</span>
+                </summary>
               <div
                 style={{
                   display: "grid",
@@ -1544,11 +1633,11 @@ export function PackageBuilderPage() {
                   ))}
                 </div>
               </div>
+              </details>
 
               <form
                 noValidate
                 className="pb-form"
-                style={{ display: "grid", gap: "1.1rem" }}
                 onSubmit={(e) => {
                   e.preventDefault();
                   goStep(nextStep);
@@ -1624,7 +1713,7 @@ export function PackageBuilderPage() {
                     </div>
 
                     <label className="field">
-                      <span>
+                      <span className="pb-date-label">
                         Event date *{" "}
                         {MUHURAT_DATES.some((m) => m.date === details.eventDate) && (
                           <span className="badge badge-gold" style={{ marginLeft: "0.35rem", fontSize: "0.7rem" }}>
@@ -1641,21 +1730,6 @@ export function PackageBuilderPage() {
                         onBlur={() => touch("eventDate")}
                         onChange={(e) => updateDetails({ eventDate: e.target.value })}
                       />
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.35rem" }}>
-                        <span className="ek-caption text-muted" style={{ alignSelf: "center" }}>✨ Muhurat:</span>
-                        {MUHURAT_DATES.filter((m) => m.date >= minDate).slice(0, 4).map((m) => (
-                          <button
-                            key={m.date}
-                            type="button"
-                            className="pb-chip"
-                            style={{ fontSize: "0.72rem", padding: "0.18rem 0.5rem" }}
-                            aria-pressed={details.eventDate === m.date}
-                            onClick={() => updateDetails({ eventDate: m.date })}
-                          >
-                            {m.label}
-                          </button>
-                        ))}
-                      </div>
                       {(shownErr("eventDate") || fieldErrors.event_date) && (
                         <span className="field-error" role="alert">
                           {shownErr("eventDate") || fieldErrors.event_date}
@@ -1664,7 +1738,8 @@ export function PackageBuilderPage() {
                     </label>
                   </div>
 
-                  <label className="field" style={{ maxWidth: "340px", width: "100%" }}>
+                  <div className="pb-guests">
+                  <label className="field">
                     <span>Guests *</span>
                       <input
                         required
@@ -1701,28 +1776,29 @@ export function PackageBuilderPage() {
                       </button>
                     ))}
                   </div>
+                  </div>
                 </div>
 
                 <div className="pb-section">
                   <h3>Function timing</h3>
-                  <label className="field">
+                  <div className="field">
                     <span>Time of day *</span>
-                    <SearchableSelect
-                      required
-                      value={details.period}
-                      aria-invalid={Boolean(shownErr("period"))}
-                      onBlur={() => touch("period")}
-                      onChange={e => {
-                        const period = periods.find(item => item === e.target.value) ?? "";
-                        const keepTimes = period === "Full day" || period === periodAt(details.startTime);
-                        updateDetails({ period, ...(!keepTimes && { startTime: "", endTime: "" }) });
-                      }}
-                    >
-                      <option value="">Select time of day</option>
-                      {periods.map(period => <option key={period}>{period}</option>)}
-                    </SearchableSelect>
+                    <div className="pb-chips" role="group" aria-label="Time of day" tabIndex={-1}
+                      aria-invalid={Boolean(shownErr("period"))}>
+                      {periods.map((period) => (
+                        <button key={period} type="button" className="pb-chip"
+                          aria-pressed={details.period === period}
+                          onClick={() => {
+                            touch("period");
+                            const keepTimes = period === "Full day" || period === periodAt(details.startTime);
+                            updateDetails({ period, ...(!keepTimes && { startTime: "", endTime: "" }) });
+                          }}>
+                          {period}
+                        </button>
+                      ))}
+                    </div>
                     {shownErr("period") && <span className="field-error" role="alert">{shownErr("period")}</span>}
-                  </label>
+                  </div>
                   <div className="pb-two">
                     <label className="field">
                       <span>Start time (optional)</span>
@@ -1783,9 +1859,8 @@ export function PackageBuilderPage() {
                 </div>
 
                 <details className="pb-section">
-                  <summary style={{ fontWeight: 700, color: "var(--primary-dark)", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
-                    <span>+ Add venue details &amp; budget (optional)</span>
-                    <span className="ek-caption text-muted">Optional</span>
+                  <summary style={{ fontWeight: 700, color: "var(--primary-dark)", cursor: "pointer", display: "flex", justifyContent: "flex-start", alignItems: "center", gap: "0.6rem" }}>
+                    <span>Add venue details &amp; budget (optional)</span>
                   </summary>
                   <div style={{ display: "grid", gap: "1rem", marginTop: "0.85rem" }}>
                 <div className="pb-section">
@@ -2235,7 +2310,34 @@ export function PackageBuilderPage() {
           )}
         </section>
 
-        <aside className="card pb-aside">{summary}</aside>
+        <aside className="card pb-aside">
+          {step !== 0 ? summary : (
+            <>
+              <h3 className="pb-aside-title">Your event so far</h3>
+              {[
+                ["Event", details.eventTypeName || "Not chosen"],
+                ["Date", details.eventDate || "Not chosen"],
+                ["Guests", guestsNum > 0 ? guestsNum.toLocaleString("en-IN") : "Not set"],
+                ["Time", details.period || "Not chosen"],
+                ["City", details.cityName || "Not chosen"],
+                ...(items.length ? [["Estimated total", formatINR(estimatedTotal)]] : []),
+              ].map(([label, value]) => (
+                <div key={label} className="pb-aside-row">
+                  <span>{label}</span><strong>{value}</strong>
+                </div>
+              ))}
+              <button type="button" className="btn btn-primary" disabled={submitting} onClick={() => goStep(nextStep)}>
+                {hasServices ? "Review package" : "Choose services"}
+              </button>
+              {user && (
+                <button type="button" className="btn btn-secondary" disabled={submitting}
+                  onClick={() => void persistRequestOnBackend(false)}>
+                  Save draft
+                </button>
+              )}
+            </>
+          )}
+        </aside>
       </div>
 
       {/* Phone: fixed bar with the total and the next action */}

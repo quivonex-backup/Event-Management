@@ -53,6 +53,7 @@ export default function KycDocuments({ profile, docs, update, setProfile, approv
   }
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [attaching, setAttaching] = useState(false);
+  const [showSupportingProof, setShowSupportingProof] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -161,6 +162,26 @@ export default function KycDocuments({ profile, docs, update, setProfile, approv
   }
 
   return <section className="kyc-docs card" aria-busy={busy}>
+    {(profile.bank_verified || profile.approval_status === "APPROVED") && (
+      <div
+        className="alert alert-success"
+        role="status"
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "0.75rem",
+          flexWrap: "wrap",
+        }}
+      >
+        <span>
+          <strong>✓ KYC Done</strong> — Your KYC verification is complete. You can now post your business listings.
+        </span>
+        <Link className="btn btn-primary btn-sm" to="/supplier/listings/create">
+          Post Business Listing →
+        </Link>
+      </div>
+    )}
     <div className="kyc-contact">
       <div><strong>{profile.business_name}</strong><small>{user?.email}</small></div>
       {user?.is_verified ? <span>Email verified</span> : <Link className="btn btn-secondary btn-sm" to="/verify-email">Verify email with OTP</Link>}
@@ -168,7 +189,46 @@ export default function KycDocuments({ profile, docs, update, setProfile, approv
     <BankVerification profile={profile} onResult={bank => {
       setProfile(previous => previous?.id === profile.id ? { ...previous, ...bank } : previous);
     }} />
-    <h3>Supporting bank proof (optional)</h3>
+    <h3 style={{ margin: 0 }}>
+      <button
+        type="button"
+        onClick={() => setShowSupportingProof(prev => !prev)}
+        aria-expanded={showSupportingProof}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "0.5rem",
+          background: "none",
+          border: "none",
+          padding: 0,
+          font: "inherit",
+          color: "inherit",
+          cursor: "pointer",
+        }}
+      >
+        <span>Supporting bank proof (optional)</span>
+        <span
+          aria-hidden="true"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            width: "1.4rem",
+            height: "1.4rem",
+            borderRadius: "999px",
+            border: "1px solid var(--border, #d8ced4)",
+            flexShrink: 0,
+          }}
+        >
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+            <line x1="2.5" y1="6" x2="9.5" y2="6" />
+            {!showSupportingProof && <line x1="6" y1="2.5" x2="6" y2="9.5" />}
+          </svg>
+        </span>
+      </button>
+    </h3>
+    {showSupportingProof && (
+      <>
     <ol className="kyc-steps" aria-label="Verification steps">
       <li aria-current={!attaching ? "step" : undefined}><b>{attaching ? "✓" : "1"}</b> Bank document details</li>
       <li aria-current={attaching ? "step" : undefined}><b>2</b> Upload &amp; review</li>
@@ -309,6 +369,8 @@ export default function KycDocuments({ profile, docs, update, setProfile, approv
           <button type="button" disabled={busy || !confirmed || !attachments.length} className="btn btn-primary" onClick={() => void upload()}>Submit for review</button>
         </div>
       </div>
+    )}
+      </>
     )}
     {message && <p role="status">{message}</p>}
     {error && <p className="alert alert-error" role="alert">{error}</p>}

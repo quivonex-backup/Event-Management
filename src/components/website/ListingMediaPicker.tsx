@@ -1,4 +1,5 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { MediaItem } from "../../api/platform";
 import "./listing-media.css";
 
@@ -27,6 +28,7 @@ export default function ListingMediaPicker({ saved, files, change, busy, progres
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const videos = saved.filter(item => item.media_type === "VIDEO").length + files.filter(file => file.type === "video/mp4").length;
   const photos = saved.length + files.length - videos;
   const firstPhoto = files.find(file => file.type.startsWith("image/"));
@@ -82,24 +84,146 @@ export default function ListingMediaPicker({ saved, files, change, busy, progres
       {errors.length > 0 && <div className="alert alert-error" role="alert">{errors.map((error,i) => <div key={i}>{error}</div>)}</div>}
       {files.length > 0 && <>
         <strong>Ready to upload on save</strong>
-        <div className="listing-previews">
-          {files.map(file => (
-            <article key={fileKey(file)}>
-              <Preview file={file} />
-              <small>{file.name}</small>
-              <div>
-                {!hasCover && file === firstPhoto && <span className="badge">Cover</span>}
-                {!hasCover && file !== firstPhoto && file.type.startsWith("image/") &&
-                  <button type="button" disabled={busy} onClick={() => change([file, ...files.filter(other => other !== file)])}>Set cover</button>}
-                <button type="button" disabled={busy} aria-label={"Remove " + file.name}
-                  onClick={() => { setErrors([]); change(files.filter(other => other !== file)); }}>Remove</button>
-              </div>
-            </article>
-          ))}
+        <div
+          className="listing-previews"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            gap: "0.75rem",
+          }}
+        >
+          {files.slice(0, 2).map((file, index) => {
+            const extraCount = index === 1 && files.length > 2 ? files.length - 2 : 0;
+            return (
+              <article key={fileKey(file)} style={{ position: "relative" }}>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Preview ${file.name}`}
+                  onClick={() => setLightboxIndex(index)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setLightboxIndex(index); } }}
+                  style={{ position: "relative", cursor: "pointer" }}
+                >
+                  <Preview file={file} />
+                  {extraCount > 0 && (
+                    <div
+                      aria-label={`${extraCount} more files`}
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        background: "rgba(15, 23, 42, 0.62)",
+                        color: "#fff",
+                        display: "grid",
+                        placeItems: "center",
+                        fontSize: "1.5rem",
+                        fontWeight: 700,
+                        borderRadius: "8px",
+                        pointerEvents: "none",
+                      }}
+                    >
+                      +{extraCount}
+                    </div>
+                  )}
+                </div>
+                <small>{file.name}</small>
+                <div>
+                  {!hasCover && file === firstPhoto && <span className="badge">Cover</span>}
+                  {!hasCover && file !== firstPhoto && file.type.startsWith("image/") &&
+                    <button type="button" disabled={busy} onClick={() => change([file, ...files.filter(other => other !== file)])}>Set cover</button>}
+                  <button type="button" disabled={busy} aria-label={"Remove " + file.name}
+                    onClick={() => { setErrors([]); change(files.filter(other => other !== file)); }}>Remove</button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </>}
       {progress && <p role="status">{progress}</p>}
       {saved.length > 0 && <strong>Uploaded files</strong>}
+      {lightboxIndex !== null && files[lightboxIndex] && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Image preview"
+          onClick={() => setLightboxIndex(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            background: "rgba(15, 23, 42, 0.88)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "1rem",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: "relative",
+              maxWidth: "92vw",
+              maxHeight: "92vh",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: "0.75rem",
+            }}
+          >
+            <div
+              className="listing-lightbox-media"
+              style={{
+                maxWidth: "92vw",
+                maxHeight: "calc(92vh - 3.5rem)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                overflow: "hidden",
+              }}
+            >
+              <style>{`
+                .listing-lightbox-media img,
+                .listing-lightbox-media video {
+                  max-width: 92vw;
+                  max-height: calc(92vh - 3.5rem);
+                  width: auto;
+                  height: auto;
+                  object-fit: contain;
+                  border-radius: 10px;
+                }
+              `}</style>
+              <Preview file={files[lightboxIndex]} />
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", color: "#fff" }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={lightboxIndex <= 0}
+                onClick={() => setLightboxIndex((i) => (i !== null && i > 0 ? i - 1 : i))}
+              >
+                ← Prev
+              </button>
+              <span className="ek-small">
+                {lightboxIndex + 1} / {files.length} · {files[lightboxIndex].name}
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={lightboxIndex >= files.length - 1}
+                onClick={() => setLightboxIndex((i) => (i !== null && i < files.length - 1 ? i + 1 : i))}
+              >
+                Next →
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setLightboxIndex(null)}
+              >
+                Close ✕
+              </button>
+            </div>
+          </div>
+        </div>
+      , document.body)}
     </section>
   );
 }

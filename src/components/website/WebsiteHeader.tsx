@@ -1501,9 +1501,11 @@ export function WebsiteHeader() {
               <div className="ek-wmg-item">
                 <NavLink to="/package-builder" state={{ standaloneBuilder: true }} className="ek-wmg-link" onClick={closeMenus}>{t("nav.packages", "Packages")}</NavLink>
               </div>
-              <div className="ek-wmg-item">
-                <NavLink to="/compare" className="ek-wmg-link" onClick={closeMenus}>{t("nav.compare", "Compare")}</NavLink>
-              </div>
+              {user && (
+                <div className="ek-wmg-item">
+                  <NavLink to="/compare" className="ek-wmg-link" onClick={closeMenus}>{t("nav.compare", "Compare")}</NavLink>
+                </div>
+              )}
               <div className="ek-wmg-item">
                 <NavLink to="/invitations" className="ek-wmg-link" onClick={closeMenus}>{t("nav.einvite", "E-invite")}</NavLink>
               </div>

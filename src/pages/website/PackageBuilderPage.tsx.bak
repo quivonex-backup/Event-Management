@@ -1,0 +1,2552 @@
+import LocationFields from "../../components/website/LocationFields";
+import SearchableSelect from "../../components/ui/SearchableSelect";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { firstUnavailable, listingFields, matchDraftItems, rankedListings } from "../../lib/requestItems";
+
+import { ApiError, extractFieldErrors } from "../../api/client";
+import { describeTiming, periodAt, periods, readRequestNotes, requestNotes } from "../../lib/eventTiming";
+import {
+  addCustomerRequestItem,
+  createCustomerRequest,
+  fetchBrowseCategories,
+  fetchBrowseListingDetail,
+  fetchCatalogCategories,
+  fetchEventTypes,
+  fetchVenueTypes,
+  fetchStates,
+  formatINR,
+  formatPriceUnit,
+  getCustomerRequestDetail,
+  removeCustomerRequestItem,
+  searchBrowseListings,
+  submitCustomerRequest,
+  updateCustomerRequest,
+  updateCustomerRequestItem,
+  type CategoryItem,
+  type CustomerRequestDetail,
+  type EventTypeItem,
+  type VenueTypeItem,
+  type PublicListingCard,
+  type PublicListingDetail,
+  type StateItem,
+} from "../../api/platform";
+import {
+  Breadcrumbs,
+  ConfirmModal,
+  StatusBadge,
+  Stepper,
+} from "../../components/ui/PlatformUI";
+import { useAuth } from "../../context/AuthContext";
+import { usePackage } from "../../context/PackageContext";
+
+/**
+ * Package builder in 3 short steps:
+ *   1. Event   - only what a supplier needs: type, date, guests, pincode, city (+ optional budget)
+ *   2. Services - pick vendors by category
+ *   3. Review  - check and send
+ *
+ * Optional extras (venue name, venue type, street address, landmark, notes) are no longer asked.
+ * If a saved draft already has them they are kept and sent back unchanged.
+ */
+const WIZARD_STEPS = ["Event", "Services", "Review"];
+
+// Limits enforced by the backend (event_requests/serializers.py)
+const MAX_GUESTS = 100000;
+const MAX_BUDGET = 9999999999;
+// Item quantity is limited to 1 - 1000 by the backend.
+const MAX_ITEM_QTY = 1000;
+const LISTING_PAGE_SIZE = 20;
+
+const STARTER_TEMPLATES = [
+  {
+    id: "wedding",
+    icon: "💒",
+    title: "Mangal Karyalay Wedding",
+    eventKeyword: "marriage",
+    guests: "250",
+    budget: "350000",
+    period: "Full day",
+    subtitle: "250 guests · ₹3,50,000 budget",
+  },
+  {
+    id: "haldi",
+    icon: "🌼",
+    title: "Intimate Haldi & Mehendi",
+    eventKeyword: "engagement",
+    guests: "80",
+    budget: "75000",
+    period: "Morning",
+    subtitle: "80 guests · ₹75,000 budget",
+  },
+  {
+    id: "birthday",
+    icon: "🎂",
+    title: "Birthday / Naming Ceremony",
+    eventKeyword: "birthday",
+    guests: "100",
+    budget: "50000",
+    period: "Evening",
+    subtitle: "100 guests · ₹50,000 budget",
+  },
+  {
+    id: "corporate",
+    icon: "✨",
+    title: "Reception / Corporate Gala",
+    eventKeyword: "corporate",
+    guests: "150",
+    budget: "200000",
+    period: "Night",
+    subtitle: "150 guests · ₹2,00,000 budget",
+  },
+] as const;
+
+const MUHURAT_DATES = [
+  { date: "2026-12-20", label: "20 Dec" },
+  { date: "2026-12-24", label: "24 Dec" },
+  { date: "2026-12-27", label: "27 Dec" },
+  { date: "2027-01-18", label: "18 Jan" },
+  { date: "2027-01-22", label: "22 Jan" },
+  { date: "2027-02-05", label: "5 Feb" },
+  { date: "2027-02-14", label: "14 Feb" },
+  { date: "2027-02-19", label: "19 Feb" },
+  { date: "2027-03-04", label: "4 Mar" },
+];
+
+const BUDGET_PALETTE = ["#a61b58", "#d4a853", "#2b6cb0", "#16a34a", "#7c3aed", "#ea580c"];
+
+type ListingSort = "best_fit" | "price_low" | "price_high";
+
+/** "best_fit" is UI-only: fetch cheapest first, then order by the cost for the customer's guests. */
+function apiSort(sort: ListingSort): "price_low" | "price_high" {
+  return sort === "price_high" ? "price_high" : "price_low";
+}
+
+function pad2(n: number) {
+  return String(n).padStart(2, "0");
+}
+
+/** The event date must be after today, so the earliest date is tomorrow. */
+function minEventDate(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+type CostEstimate = { amount: number | null; basis: string };
+
+function estimateListingCost(listing: PublicListingCard, guests: number): CostEstimate {
+  const price = Number(listing.price) || 0;
+  switch (listing.price_unit) {
+    case "PER_PLATE": {
+      if (guests < 1) return { amount: null, basis: "Add your guest count to see the total" };
+      const plates = Math.min(guests, MAX_ITEM_QTY);
+      return {
+        amount: price * plates,
+        basis: `${plates.toLocaleString("en-IN")} plates × ${formatINR(price)}`,
+      };
+    }
+    case "PER_EVENT":
+      return { amount: price, basis: "Flat price for the event" };
+    case "PER_PACKAGE":
+      return { amount: price, basis: "Flat package price" };
+    case "PER_DAY":
+      return { amount: null, basis: "Price per day" };
+    default:
+      return { amount: null, basis: "Price per hour" };
+  }
+}
+
+function quantityUnitLabel(priceUnit: string): string {
+  switch (priceUnit) {
+    case "PER_PLATE":
+      return "plates";
+    case "PER_DAY":
+      return "days";
+    case "PER_HOUR":
+      return "hours";
+    default:
+      return "qty";
+  }
+}
+
+/** Typed or stepped quantity. The typed value is saved on blur / Enter, so typing "12" never saves "1". */
+function QuantityInput({
+  value,
+  max,
+  label,
+  onCommit,
+}: {
+  value: number;
+  max: number;
+  label: string;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+
+  useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+
+  function commit() {
+    const parsed = parseInt(draft, 10);
+    const next = Number.isFinite(parsed) ? Math.min(max, Math.max(1, parsed)) : value;
+    setDraft(String(next));
+    if (next !== value) onCommit(next);
+  }
+
+  return (
+    <div className="pb-qty">
+      <button type="button" aria-label={`Decrease ${label}`} disabled={value <= 1} onClick={() => onCommit(value - 1)}>
+        −
+      </button>
+      <input
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        maxLength={String(max).length}
+        value={draft}
+        aria-label={`Quantity in ${label}`}
+        onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+      />
+      <button type="button" aria-label={`Increase ${label}`} disabled={value >= max} onClick={() => onCommit(value + 1)}>
+        +
+      </button>
+      <span className="ek-caption text-muted">{label}</span>
+    </div>
+  );
+}
+
+export function PackageBuilderPage() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const draftIdParam = searchParams.get("draftId");
+  const { user, location, ownBusinessName } = useAuth();
+  const {
+    items,
+    details,
+    estimatedTotal,
+    addItem,
+    replaceItems,
+    updateItemQuantity,
+    removeItem,
+    updateDetails,
+    clearPackage,
+    showToast,
+  } = usePackage();
+
+  const [step, setStep] = useState(0);
+  const [reviewBack, setReviewBack] = useState(0);
+  const [editingDraftId, setEditingDraftId] = useState<number | null>(
+    draftIdParam ? Number(draftIdParam) : null,
+  );
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [serviceSearch, setServiceSearch] = useState("");
+  const [activeCategoryTab, setActiveCategoryTab] = useState<number | null>(null);
+  const [listingSort, setListingSort] = useState<ListingSort>("best_fit");
+  const [onlyEventMatch, setOnlyEventMatch] = useState(true);
+  const summaryDialog = useRef<HTMLDialogElement>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
+  const [isOtherEventType, setIsOtherEventType] = useState(false);
+  const [customEventType, setCustomEventType] = useState("");
+  const [detailCard, setDetailCard] = useState<{
+    srv: PublicListingCard;
+    est: { amount: number | null; basis: string };
+    left: number | null;
+  } | null>(null);
+  const [detailData, setDetailData] = useState<PublicListingDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  async function openListingDetail(
+    srv: PublicListingCard,
+    est: { amount: number | null; basis: string },
+    left: number | null,
+  ) {
+    setDetailCard({ srv, est, left });
+    setDetailData(null);
+    setDetailLoading(true);
+    try {
+      const full = await fetchBrowseListingDetail({
+        id: srv.id,
+        state_id: details.stateId ? Number(details.stateId) : undefined,
+        city_id: details.cityId ? Number(details.cityId) : undefined,
+      });
+      setDetailData(full);
+    } catch {
+      // Keep card summary visible if detail fetch fails
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+  const [attemptedStep0, setAttemptedStep0] = useState(false);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const [eventTypes, setEventTypes] = useState<EventTypeItem[]>([]);
+  const [venueTypes, setVenueTypes] = useState<VenueTypeItem[]>([]);
+  const [states, setStates] = useState<StateItem[]>([]);
+  const [allCategories, setAllCategories] = useState<CategoryItem[]>([]);
+  const [placeCategories, setPlaceCategories] = useState<CategoryItem[]>([]);
+  const [catalogListings, setCatalogListings] = useState<PublicListingCard[]>([]);
+  const [loadingServices, setLoadingServices] = useState(false);
+  const [listingError, setListingError] = useState("");
+  const [listingAttempt, setListingAttempt] = useState(0);
+  const listingVersion = useRef(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [listingPage, setListingPage] = useState(1);
+  const [hasMoreListings, setHasMoreListings] = useState(false);
+  const [pincodeChecking, setPincodeChecking] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const savingRequest = useRef(false);
+  const [rejectedItem, setRejectedItem] = useState<{ id: string; backupId?: number } | null>(null);
+  const [formError, setFormError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [submittedRequest, setSubmittedRequest] = useState<CustomerRequestDetail | null>(null);
+
+  // Move the view to the progress bar on a step change, or to the first problem after an error.
+  const lastStep = useRef(step);
+  useEffect(() => {
+    if (lastStep.current === step && !formError) return;
+    lastStep.current = step;
+    const frame = requestAnimationFrame(() => {
+      const target = formError
+        ? (document.querySelector<HTMLElement>('.pb-form [aria-invalid="true"]:not(:disabled)') ??
+          document.querySelector<HTMLElement>(".pb-alert"))
+        : progressRef.current;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [step, formError]);
+
+  // Keep inline guidance and surface the same problem in the site-wide popup.
+  useEffect(() => {
+    if (formError) showToast(formError, { tone: "error" });
+  }, [formError, showToast]);
+  useEffect(() => {
+    if (catalogError) showToast(catalogError, { tone: "error" });
+  }, [catalogError, showToast]);
+  useEffect(() => {
+    if (listingError) showToast(listingError, { tone: "error" });
+  }, [listingError, showToast]);
+
+  const minDate = minEventDate();
+  const guestsNum = parseInt(details.guestCount, 10) || 0;
+  const budgetTarget = Number(details.budget) || 0;
+
+  const eventLabel = (isOtherEventType ? customEventType.trim() : details.eventTypeName) || "your event";
+  const categories = placeCategories.length > 0 ? placeCategories : allCategories;
+
+  // ---------------------------------------------------------------------------
+  // Event details needed for review. Drafts may omit the time of day.
+  // ---------------------------------------------------------------------------
+  const step0Errors = useMemo(() => {
+    const errs: Record<string, string> = {};
+    if (isOtherEventType) {
+      if (!customEventType.trim()) errs.eventType = "Enter your event type.";
+    } else if (!details.eventTypeId) {
+      errs.eventType = "Select the type of event.";
+    }
+    if (!details.eventDate) errs.eventDate = "Choose your event date.";
+    else if (details.eventDate < minDate) errs.eventDate = "Choose a date after today.";
+    if (!details.period) errs.period = "Choose a time of day or select Not decided.";
+    if (details.startTime && details.startTime === details.endTime) {
+      errs.endTime = "Choose a different end time or leave it blank.";
+    }
+    if (!/^\d+$/.test(details.guestCount) || guestsNum < 1) {
+      errs.guests = "Enter how many guests are coming.";
+    } else if (guestsNum > MAX_GUESTS) {
+      errs.guests = `Guests cannot be more than ${MAX_GUESTS.toLocaleString("en-IN")}.`;
+    }
+    if (details.budget.trim() !== "") {
+      if (!/^\d+(\.\d{1,2})?$/.test(details.budget.trim())) errs.budget = "Enter the budget in rupees, numbers only.";
+      else if (Number(details.budget) > MAX_BUDGET) errs.budget = "That budget is too large.";
+    }
+    if (details.venuePincode && !/^[1-9]\d{5}$/.test(details.venuePincode)) {
+      errs.pincode = "Enter a valid 6-digit pincode.";
+    }
+    if (!details.stateId) errs.state = "Select a state.";
+    if (!details.cityId) errs.city = "Select a city.";
+    return errs;
+  }, [
+    details.eventTypeId,
+    isOtherEventType,
+    customEventType,
+    details.eventDate,
+    details.period,
+    details.startTime,
+    details.endTime,
+    details.guestCount,
+    details.budget,
+    details.venuePincode,
+    details.stateId,
+    details.cityId,
+    guestsNum,
+    minDate,
+  ]);
+
+  const touch = (key: string) => setTouched((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+  const shownErr = (key: string): string | undefined =>
+    attemptedStep0 || touched[key] ? step0Errors[key] : undefined;
+
+  // ---------------------------------------------------------------------------
+  // Catalog loading
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    let active = true;
+    setCatalogLoading(true);
+    setCatalogError("");
+    // Optional venue choices must not delay the required event and location fields.
+    fetchVenueTypes().then(types => {
+      if (active) setVenueTypes(types);
+    }).catch(() => {
+      if (active) setVenueTypes([]);
+    });
+    Promise.allSettled([fetchEventTypes(), fetchStates(), fetchCatalogCategories()]).then(
+      ([evRes, stRes, catRes]) => {
+        if (!active) return;
+        setCatalogLoading(false);
+        if (evRes.status === "rejected" || stRes.status === "rejected" || catRes.status === "rejected") {
+          setCatalogError("Some options could not be loaded. Please try again.");
+        }
+        if (evRes.status === "fulfilled" && Array.isArray(evRes.value)) {
+          setEventTypes(evRes.value);
+          if (!details.eventTypeId && evRes.value.length > 0) {
+            const match = evRes.value.find(
+              (e) => e.name.toLowerCase() === details.eventTypeName.toLowerCase(),
+            );
+            if (match) updateDetails({ eventTypeId: match.id, eventTypeName: match.name });
+          }
+        }
+        if (stRes.status === "fulfilled" && Array.isArray(stRes.value)) setStates(stRes.value);
+        if (catRes.status === "fulfilled" && Array.isArray(catRes.value)) setAllCategories(catRes.value);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [catalogAttempt]);
+
+  // Category chips with live vendor counts for the chosen place.
+  useEffect(() => {
+    let active = true;
+    fetchBrowseCategories({})
+      .then((res) => {
+        if (active && Array.isArray(res)) setPlaceCategories(res);
+      })
+      .catch(() => {
+        if (active) setPlaceCategories([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [details.stateId, details.cityId, catalogAttempt]);
+
+  // Use the city chosen in the site header when the builder has none yet.
+  useEffect(() => {
+    if (!details.cityId && (location.state_id || location.city_id)) {
+      updateDetails({
+        ...(location.state_id ? { stateId: location.state_id } : {}),
+        ...(location.city_id ? { cityId: location.city_id } : {}),
+        ...(location.city_name ? { cityName: location.city_name } : {}),
+      });
+    }
+  }, [location.state_id, location.city_id, location.city_name]);
+
+
+  // ---------------------------------------------------------------------------
+  // Live vendor search. A vendor is listed only if it is approved, serves the chosen city,
+  // and (while "only vendors for my event" is on) is tagged for the chosen event type.
+  // ---------------------------------------------------------------------------
+  function listingQuery(page: number) {
+    return {
+      ...(activeCategoryTab ? { category_id: activeCategoryTab } : {}),
+      ...(onlyEventMatch && !isOtherEventType && details.eventTypeId ? { event_type_id: Number(details.eventTypeId) } : {}),
+      ...(serviceSearch.trim() ? { search: serviceSearch.trim() } : {}),
+      sort: apiSort(listingSort),
+      page,
+      page_size: LISTING_PAGE_SIZE,
+    };
+  }
+
+  useEffect(() => {
+    if (step !== 1) return;
+    let active = true;
+    listingVersion.current += 1;
+    setLoadingServices(true);
+    setLoadingMore(false);
+    setListingError("");
+    searchBrowseListings(listingQuery(1))
+      .then((res) => {
+        if (!active) return;
+        const ownBiz = ownBusinessName?.trim().toLowerCase() || "";
+        setCatalogListings(
+          (res.results ?? []).filter(
+            (row) => !ownBiz || row.business_name.trim().toLowerCase() !== ownBiz,
+          ),
+        );
+        setListingPage(1);
+        setHasMoreListings(1 < (res.total_pages ?? 1));
+      })
+      .catch((error) => {
+        if (!active) return;
+        setCatalogListings([]);
+        setHasMoreListings(false);
+        setListingError(error instanceof Error ? error.message : "Could not load vendors.");
+      })
+      .finally(() => {
+        if (active) setLoadingServices(false);
+      });
+    return () => {
+      active = false;
+      listingVersion.current += 1;
+    };
+  }, [
+    step,
+    listingAttempt,
+    activeCategoryTab,
+    details.stateId,
+    details.cityId,
+    details.eventTypeId,
+    onlyEventMatch,
+    listingSort,
+    serviceSearch,
+  ]);
+
+  async function loadMoreListings() {
+    if (loadingMore || loadingServices) return;
+    const version = listingVersion.current;
+    setLoadingMore(true);
+    try {
+      const next = listingPage + 1;
+      const res = await searchBrowseListings(listingQuery(next));
+      if (version !== listingVersion.current) return;
+      const rows = res.results ?? [];
+      setCatalogListings((prev) => {
+        const seen = new Set(prev.map((x) => x.id));
+        return [...prev, ...rows.filter((x) => !seen.has(x.id))];
+      });
+      setListingPage(next);
+      setHasMoreListings(next < (res.total_pages ?? 1));
+    } catch {
+      if (version !== listingVersion.current) return;
+      showToast("Could not load more vendors. Please try again.", { tone: "info" });
+    } finally {
+      if (version === listingVersion.current) setLoadingMore(false);
+    }
+  }
+
+  // Resume a saved draft (?draftId=). Hidden extras are loaded too so they are not lost on save.
+  useEffect(() => {
+    if (!draftIdParam || !user) return;
+    const id = Number(draftIdParam);
+    if (!Number.isFinite(id) || id <= 0) return;
+
+    let active = true;
+    getCustomerRequestDetail(id)
+      .then((det) => {
+        if (!active) return;
+        setEditingDraftId(det.id);
+        replaceItems(det.items.map(item => {
+          const [listing, ...backups] = rankedListings(item);
+          return {
+            id: listing ? 'listing-' + listing.id : 'draft-' + item.id,
+            listingId: listing?.id,
+            backups,
+            title: listing?.title ?? "Choose a supplier",
+            supplierName: item.supplier_preferences?.find(p => p.listing.id === listing?.id)?.business_name ?? "",
+            city: det.city.name,
+            categoryId: item.category.id,
+            categoryName: item.category.name,
+            price: Number(listing?.price ?? 0),
+            priceUnit: listing?.price_unit ?? "PER_EVENT",
+            quantity: item.quantity,
+            notes: item.notes,
+          };
+        }));
+        updateDetails({
+          eventTypeId: det.event_type.id,
+          eventTypeName: det.event_type.name,
+          eventDate: det.event_date,
+          stateId: det.city.state_id,
+          cityId: det.city.id,
+          cityName: det.city.name,
+          venueTypeId: det.venue_type?.id ?? "",
+          venueTypeName: det.venue_type?.name ?? "",
+          venue: det.venue ?? "",
+          venueAddress: det.venue_address ?? "",
+          landmark: det.landmark ?? "",
+          venuePincode: det.venue_pincode ?? "",
+          guestCount: det.guest_count ? String(det.guest_count) : "",
+          budget: det.budget ? String(Math.round(Number(det.budget))) : "",
+          ...readRequestNotes(det.notes ?? ""),
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [draftIdParam, user, replaceItems]);
+
+  // Per-plate services follow the guest count.
+  useEffect(() => {
+    if (guestsNum < 1) return;
+    const target = Math.min(MAX_ITEM_QTY, guestsNum);
+    for (const it of items) {
+      if (it.priceUnit === "PER_PLATE" && it.quantity !== target) {
+        updateItemQuantity(it.id, target - it.quantity);
+      }
+    }
+  }, [guestsNum, items]);
+
+
+  function clearPincodeError() {
+    setFieldErrors((previous) => {
+      if (!previous.venue_pincode) return previous;
+      const { venue_pincode: _pincode, ...remaining } = previous;
+      return remaining;
+    });
+  }
+
+  function validateMove(target: number): boolean {
+    setFormError("");
+    if (target >= 2 && (pincodeChecking || Object.keys(step0Errors).length > 0)) {
+      setAttemptedStep0(true);
+      setFormError(
+        pincodeChecking
+          ? "Checking your pincode. Please try again in a moment."
+          : "Complete the highlighted event details first.",
+      );
+      setStep(0);
+      return false;
+    }
+    if (target >= 2 && items.length === 0) {
+      setFormError("Add a vendor, before reviewing.");
+      setStep(1);
+      return false;
+    }
+    return true;
+  }
+
+  function goStep(target: number) {
+    if (target > step && !validateMove(target)) return;
+    setFormError("");
+    setRejectedItem(null);
+    if (target !== step) setTermsAccepted(false);
+    if (target === 2 && step !== 2) setReviewBack(step);
+    setStep(target);
+  }
+
+  function browseCategory(categoryId: number | null) {
+    if (step !== 1 || activeCategoryTab !== categoryId || serviceSearch) {
+      listingVersion.current += 1;
+      setCatalogListings([]);
+      setListingError("");
+      setHasMoreListings(false);
+      setLoadingServices(true);
+    }
+    setActiveCategoryTab(categoryId);
+    setServiceSearch("");
+    setFormError("");
+    setStep(1);
+  }
+
+  // Vendor cards: estimated cost for this customer and what is left of the budget.
+  const shownListings = useMemo(() => {
+    const rows = catalogListings.map((srv) => ({
+      srv,
+      est: estimateListingCost(srv, guestsNum),
+      left:
+        budgetTarget > 0
+          ? budgetTarget -
+            estimatedTotal +
+            items
+              .filter((item) => item.listingId === srv.id)
+              .reduce((sum, item) => sum + item.price * item.quantity, 0)
+          : null,
+    }));
+    if (listingSort === "best_fit") {
+      return [...rows].sort((a, b) => {
+        if (a.est.amount === null && b.est.amount === null) return 0;
+        if (a.est.amount === null) return 1;
+        if (b.est.amount === null) return -1;
+        return a.est.amount - b.est.amount;
+      });
+    }
+    return rows;
+  }, [catalogListings, guestsNum, budgetTarget, listingSort, items, estimatedTotal]);
+
+  // ---------------------------------------------------------------------------
+  // Package actions
+  // ---------------------------------------------------------------------------
+  function addListingToPackage(srv: PublicListingCard) {
+    addItem({
+      listingId: srv.id,
+      rating_average: srv.rating_average,
+      rating_count: srv.rating_count,
+      categoryId: srv.category.id,
+      categoryName: srv.category.name,
+      title: srv.title,
+      supplierName: srv.business_name,
+      city: srv.supplier_city || "India",
+      price: Number(srv.price) || 0,
+      priceUnit: srv.price_unit,
+      imageUrl: srv.cover?.file_url,
+      ...(srv.price_unit === "PER_PLATE" && guestsNum > 0
+        ? { quantity: Math.min(guestsNum, MAX_ITEM_QTY) }
+        : {}),
+    });
+  }
+
+  function toggleListingInPackage(srv: PublicListingCard) {
+    const found = items.find((i) => i.listingId === srv.id);
+    if (found) removeItem(found.id);
+    else addListingToPackage(srv);
+  }
+
+  function setItemQuantity(item: (typeof items)[number], next: number) {
+    if (next === item.quantity) return;
+    setTermsAccepted(false);
+    updateItemQuantity(item.id, next - item.quantity);
+  }
+
+  function preferences(item: typeof items[number]) {
+    return item.listingId ? [...new Set([item.listingId, ...(item.backups ?? []).map(b => b.id)])] : undefined;
+  }
+
+  async function persistRequestOnBackend(submitImmediately: boolean) {
+    if (savingRequest.current) return;
+    setFormError("");
+    setFieldErrors({});
+
+    if (!user) {
+      setFormError("Sign in or register first to save or send your request.");
+      return;
+    }
+    if (pincodeChecking || Object.keys(step0Errors).some(key => submitImmediately || key !== "period")) {
+      setAttemptedStep0(true);
+      setFormError("Please fix the highlighted event details first.");
+      setStep(0);
+      return;
+    }
+    if (submitImmediately && !details.venuePincode.trim()) {
+      setFieldErrors({ venue_pincode: "Add the venue pincode before sending." });
+      setFormError("Add the venue pincode before sending.");
+      setStep(0);
+      return;
+    }
+    if ((submitImmediately && items.length === 0) || items.length > 30) {
+      setFormError(
+        items.length > 30 ? "A request can include up to 30 services." : "Add at least one service before sending.",
+      );
+      setStep(1);
+      return;
+    }
+    if (submitImmediately && !termsAccepted) {
+      setFormError("Please confirm your event details before sending.");
+      return;
+    }
+
+    let savingItem: typeof items[number] | undefined;
+    setRejectedItem(null);
+    savingRequest.current = true;
+    setSubmitting(true);
+    try {
+      const unavailable = await firstUnavailable(items, Number(details.cityId), async id => {
+        try {
+          return await fetchBrowseListingDetail({ id });
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 404) return null;
+          // A failed public lookup must not prevent the authenticated API from validating.
+          return undefined;
+        }
+      });
+      if (unavailable) {
+        const { item, backup, cities } = unavailable;
+        setRejectedItem({ id: item.id, backupId: backup?.id });
+        const label = backup ? "Backup: " + backup.title : [item.title, item.supplierName].filter(Boolean).join(" - ");
+        const area = cities.length ? " Service cities include " + cities.slice(0, 3).map(c => c.name).join(", ") + "." : "";
+        setFormError(label + " is unavailable in " + (details.cityName || "the event city") + "." + area);
+        return;
+      }
+
+      const otherItem = eventTypes.find((item) => /^others?$/i.test(item.name.trim()));
+      const resolvedEventTypeId = isOtherEventType
+        ? Number(otherItem?.id ?? eventTypes[0]?.id ?? details.eventTypeId)
+        : Number(details.eventTypeId);
+      const customTypeLine = isOtherEventType && customEventType.trim()
+        ? `Custom event type: ${customEventType.trim()}`
+        : "";
+      const combinedNotes = [requestNotes(details), customTypeLine].filter(Boolean).join("\n");
+
+      const payload = {
+        event_type_id: resolvedEventTypeId,
+        event_date: details.eventDate,
+        city_id: Number(details.cityId),
+        ...(details.venueTypeId
+          ? { venue_type_id: Number(details.venueTypeId) }
+          : editingDraftId
+            ? { venue_type_id: null }
+            : {}),
+        venue: details.venue.trim(),
+        venue_address: details.venueAddress.trim(),
+        landmark: details.landmark.trim(),
+        venue_pincode: details.venuePincode.trim(),
+        guest_count: guestsNum,
+        budget: details.budget.trim() || null,
+        notes: combinedNotes,
+      };
+
+      let working = editingDraftId
+        ? await updateCustomerRequest({ id: editingDraftId, ...payload })
+        : await createCustomerRequest(payload);
+      setEditingDraftId(working.id);
+
+      const { pairs, remaining } = matchDraftItems(working.items, items);
+      const additions: typeof items = [];
+      for (const { item, existing } of pairs) {
+        if (!existing) {
+          additions.push(item);
+          continue;
+        }
+        const notes = item.notes?.trim() ?? "";
+        const ids = preferences(item);
+        const rankingChanged = ids && ids.join() !== rankedListings(existing).map(listing => listing.id).join();
+        if (rankingChanged || existing.quantity !== item.quantity || (existing.notes ?? "") !== notes) {
+          savingItem = item;
+          working = await updateCustomerRequestItem({
+            id: existing.id, ...listingFields(ids), quantity: item.quantity, notes,
+          });
+        }
+      }
+
+      savingItem = undefined;
+      while (working.items.length + additions.length > 30 && remaining.length) {
+        working = await removeCustomerRequestItem(remaining.pop()!.id);
+      }
+      for (const item of additions) {
+        savingItem = item;
+        working = await addCustomerRequestItem({
+          request_id: working.id,
+          category_id: item.categoryId,
+          ...listingFields(preferences(item)),
+          quantity: Math.min(MAX_ITEM_QTY, Math.max(1, item.quantity)),
+          notes: item.notes?.trim() ?? "",
+        });
+      }
+      savingItem = undefined;
+      for (const existing of remaining) {
+        working = await removeCustomerRequestItem(existing.id);
+      }
+
+      const finalReq = submitImmediately ? await submitCustomerRequest(working.id) : working;
+
+      clearPackage();
+      setSubmittedRequest(finalReq);
+      showToast(
+        submitImmediately ? "Your request has been sent!" : "Draft saved to your account.",
+        { tone: "success" },
+      );
+    } catch (err) {
+      const errors = extractFieldErrors(err);
+      const listingError = errors.preferred_listing_id || errors.preferred_listing_ids;
+      if (savingItem && listingError) {
+        setRejectedItem({ id: savingItem.id });
+        setFormError([savingItem.title, savingItem.supplierName, listingError].filter(Boolean).join(" - "));
+        return;
+      }
+      setFieldErrors(errors);
+      setFormError(err instanceof Error ? err.message : "Could not save your request.");
+    } finally {
+      savingRequest.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  function downloadSummary() {
+    if (!submittedRequest) return;
+    const text = [
+      `Event Karya — Event Request Summary`,
+      `Request ID: #${submittedRequest.id}`,
+      `Status: ${submittedRequest.status}`,
+      `Event: ${submittedRequest.event_type.name}`,
+      `Date: ${submittedRequest.event_date}`,
+      submittedRequest.notes || "",
+      [submittedRequest.venue_type?.name, submittedRequest.venue, submittedRequest.venue_address, submittedRequest.landmark].filter(Boolean).join(", "),
+      `City: ${submittedRequest.city.name}, ${submittedRequest.city.state}`,
+      `Pincode: ${submittedRequest.venue_pincode || "N/A"}`,
+      `Guests: ${submittedRequest.guest_count ?? "N/A"}`,
+      `Budget: ${submittedRequest.budget ? formatINR(submittedRequest.budget) : "N/A"}`,
+      `Estimated Preferred Listings Total: ${submittedRequest.estimated_total ? formatINR(submittedRequest.estimated_total) : "0"}`,
+      `Services:`,
+      ...submittedRequest.items.map(
+        (s) => `- ${s.category.name}${s.preferred_listing ? `: ${s.preferred_listing.title}` : ""} (qty ${s.quantity})`,
+      ),
+    ].join("\n");
+    const blob = new Blob([text], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `request-${submittedRequest.id}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Done screen
+  // ---------------------------------------------------------------------------
+  if (submittedRequest) {
+    const isDraft = submittedRequest.status === "DRAFT";
+    return (
+      <div className="container ek-page" style={{ maxWidth: "46rem" }}>
+        <section
+          className="card"
+          style={{
+            textAlign: "center",
+            display: "grid",
+            gap: "1.1rem",
+            borderTop: "5px solid var(--success)",
+            background: "linear-gradient(180deg, var(--success-bg) 0%, var(--surface) 22%)",
+          }}
+        >
+          <span
+            aria-hidden="true"
+            style={{
+              justifySelf: "center",
+              width: "4rem",
+              height: "4rem",
+              borderRadius: "999px",
+              background: "var(--success)",
+              color: "#fff",
+              display: "grid",
+              placeItems: "center",
+              fontSize: "2rem",
+              fontWeight: 800,
+            }}
+          >
+            ✓
+          </span>
+
+          <div>
+            <h1 style={{ margin: 0, color: "var(--primary-dark)" }}>
+              {isDraft ? `Draft #${submittedRequest.id} saved` : `Request #${submittedRequest.id} sent`}
+            </h1>
+            <p className="text-muted" style={{ margin: "0.4rem auto 0", maxWidth: "44ch" }}>
+              {isDraft
+                ? "Find it under My Requests. Edit or send it whenever you are ready."
+                : "Your first choices have been contacted. Review replies in My Requests."}
+            </p>
+          </div>
+
+          <div className="card" style={{ textAlign: "left", background: "var(--soft)", display: "grid", gap: "0.6rem" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
+              <strong>Request #{submittedRequest.id}</strong>
+              <StatusBadge status={submittedRequest.status} />
+            </div>
+            <div className="ek-small" style={{ display: "grid", gap: "0.3rem" }}>
+              <div>
+                <span className="text-muted">Event: </span>
+                <strong>{submittedRequest.event_type.name}</strong> on <strong>{submittedRequest.event_date}</strong>
+                {submittedRequest.notes && <div style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{submittedRequest.notes}</div>}
+              </div>
+              <div>
+                <span className="text-muted">City: </span>
+                <strong>
+                  {submittedRequest.city.name}, {submittedRequest.city.state_code}
+                </strong>
+                {submittedRequest.guest_count ? (
+                  <>
+                    {" "}
+                    · <strong>{submittedRequest.guest_count}</strong> guests
+                  </>
+                ) : null}
+              </div>
+              {submittedRequest.budget && (
+                <div>
+                  <span className="text-muted">Budget: </span>
+                  <strong>{formatINR(submittedRequest.budget)}</strong>
+                </div>
+              )}
+              <div>
+                <span className="text-muted">Services ({submittedRequest.items.length}): </span>
+                {submittedRequest.items
+                  .map((it) => `${it.category.name}${it.preferred_listing ? ` (${it.preferred_listing.title})` : ""}`)
+                  .join(", ")}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: "0.65rem", justifyContent: "center", flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-primary" onClick={() => navigate(`/customer/requests/${submittedRequest.id}`)}>
+              Track request
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={downloadSummary}>
+              Download summary
+            </button>
+            <Link className="btn btn-ghost" to="/">
+              Back to home
+            </Link>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Derived values for rendering
+  // ---------------------------------------------------------------------------
+  const hasServices = items.length > 0;
+  const nextStep = step === 0 && !hasServices ? 1 : 2;
+  const skipSelection = hasServices && (step === 0 || (step === 2 && reviewBack === 0));
+  const steps = skipSelection ? ["Event", "Review"] : WIZARD_STEPS;
+  const visibleStep = skipSelection && step === 2 ? 1 : step;
+  const progressPct = Math.round(((visibleStep + 1) / steps.length) * 100);
+  const budgetStatus =
+    budgetTarget === 0
+      ? null
+      : estimatedTotal <= budgetTarget * 0.9
+        ? { tone: "alert-success", msg: `Under budget by ${formatINR(budgetTarget - estimatedTotal)}.` }
+        : estimatedTotal <= budgetTarget * 1.1
+          ? { tone: "alert-warn", msg: "Close to your budget." }
+          : { tone: "alert-error", msg: `Over budget by ${formatINR(estimatedTotal - budgetTarget)}.` };
+
+  const chosenCategoryIds = new Set(items.map((i) => i.categoryId));
+
+  const vendorsPerCategory = new Map<string, number>();
+  for (const item of items) {
+    if (item.price > 0) {
+      vendorsPerCategory.set(item.categoryName, (vendorsPerCategory.get(item.categoryName) ?? 0) + 1);
+    }
+  }
+  const duplicateCategories = Array.from(vendorsPerCategory.entries())
+    .filter(([, n]) => n > 1)
+    .map(([name]) => name);
+
+  const hasPerPlateItems = items.some((i) => i.priceUnit === "PER_PLATE");
+  const canSend = Boolean(user) && termsAccepted && Boolean(details.venuePincode.trim()) && items.length > 0 && items.every(i => i.listingId);
+
+  const summary = (
+    <>
+      <div className="pb-sum-head">
+        <h3>Your package</h3>
+        <span className="badge badge-gold">
+          {items.length} {items.length === 1 ? "service" : "services"}
+        </span>
+      </div>
+      <div className="ek-small text-muted">
+        {details.eventTypeName || "Event"} · {details.eventDate || "Pick a date"}
+        {details.period && " · " + describeTiming(details)}
+        {guestsNum > 0 ? ` · ${guestsNum.toLocaleString("en-IN")} guests` : ""}
+      </div>
+
+      {items.length === 0 ? (
+        <div className="pb-empty">
+          <strong>No services yet</strong>
+          <p className="text-muted">Pick a vendor.</p>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              summaryDialog.current?.close();
+              browseCategory(null);
+            }}
+          >
+            Browse services
+          </button>
+        </div>
+      ) : (
+        <div className="pb-sum-list">
+          {items.map((item) => (
+            <div key={item.id} className="pb-sum-item">
+              <div className="pb-sum-item-top">
+                <div style={{ display: "grid", minWidth: 0 }}>
+                  <strong className="ek-small">{item.title}</strong>
+                  {item.backups?.map((b, index) => <div key={b.id}>Choice {index + 2} &middot; {b.title}</div>)}
+                  <span className="ek-caption text-muted">{item.supplierName || item.categoryName}</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  aria-label={`Remove ${item.title}`}
+                  onClick={() => {
+                    setTermsAccepted(false);
+                    removeItem(item.id);
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="pb-sum-item-bottom">
+                {item.priceUnit === "PER_PLATE" ? (
+                  <span className="ek-caption text-muted">{item.quantity.toLocaleString("en-IN")} plates (guests)</span>
+                ) : (
+                  <QuantityInput
+                    value={item.quantity}
+                    max={MAX_ITEM_QTY}
+                    label={quantityUnitLabel(item.priceUnit)}
+                    onCommit={(next) => setItemQuantity(item, next)}
+                  />
+                )}
+                <strong style={{ color: "var(--primary)" }}>
+                  {item.price > 0 ? formatINR(item.price * item.quantity) : "Quote requested"}
+                </strong>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {items.some((item) => !item.price) && (
+        <small className="text-muted">Services waiting for quotes are not in the total.</small>
+      )}
+
+      <div className="pb-sum-total">
+        <div aria-live="polite" className="pb-sum-total-row">
+          <span>Estimated total</span>
+          <strong>{formatINR(estimatedTotal)}</strong>
+        </div>
+        {estimatedTotal > 0 && items.length > 0 && (() => {
+          const byCat = new Map<string, number>();
+          for (const it of items) {
+            const amt = it.price > 0 ? it.price * it.quantity : 0;
+            if (amt > 0) byCat.set(it.categoryName, (byCat.get(it.categoryName) ?? 0) + amt);
+          }
+          const entries = Array.from(byCat.entries());
+          if (!entries.length) return null;
+          return (
+            <div style={{ display: "grid", gap: "0.4rem", marginTop: "0.35rem" }}>
+              <div
+                aria-label="Category budget breakdown"
+                style={{
+                  display: "flex",
+                  height: "8px",
+                  borderRadius: "999px",
+                  overflow: "hidden",
+                  background: "var(--surface-elevated, #f3edf0)",
+                  gap: "2px",
+                }}
+              >
+                {entries.map(([cat, amt], idx) => (
+                  <div
+                    key={cat}
+                    title={`${cat}: ${formatINR(amt)} (${Math.round((amt / estimatedTotal) * 100)}%)`}
+                    style={{
+                      width: `${Math.max(4, (amt / estimatedTotal) * 100)}%`,
+                      background: BUDGET_PALETTE[idx % BUDGET_PALETTE.length],
+                    }}
+                  />
+                ))}
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem 0.65rem" }}>
+                {entries.map(([cat, amt], idx) => (
+                  <span key={cat} className="ek-caption text-muted" style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                    <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: BUDGET_PALETTE[idx % BUDGET_PALETTE.length] }} />
+                    {cat} {Math.round((amt / estimatedTotal) * 100)}%
+                  </span>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+        {budgetTarget > 0 && (
+          <>
+            <div className="pb-meter">
+              <div
+                style={{
+                  width: `${Math.min(100, Math.round((estimatedTotal / budgetTarget) * 100))}%`,
+                  background: estimatedTotal > budgetTarget ? "var(--error)" : "var(--success)",
+                }}
+              />
+            </div>
+            <div className="ek-caption text-muted">
+              Budget {formatINR(budgetTarget)} ·{" "}
+              {estimatedTotal <= budgetTarget
+                ? `${formatINR(budgetTarget - estimatedTotal)} left`
+                : `${formatINR(estimatedTotal - budgetTarget)} over`}
+            </div>
+          </>
+        )}
+      </div>
+    </>
+  );
+
+  // ---------------------------------------------------------------------------
+  // Page
+  // ---------------------------------------------------------------------------
+  return (
+    <div className="container ek-page pb-page">
+      <style>{`
+        .pb-page { min-width: 0; }
+        .pb-page select,
+        .pb-page input[type="text"],
+        .pb-page input[type="date"],
+        .pb-page input[type="search"] {
+          width: 100%;
+          min-width: 0;
+          min-height: 46px;
+          box-sizing: border-box;
+          font-size: 16px; /* stops iOS from zooming in on focus */
+        }
+        .pb-page select {
+          appearance: auto !important;
+          background-image: none !important;
+          padding: 11px 12px;
+          border: 1px solid var(--border);
+          border-radius: 9px;
+          background-color: var(--surface);
+          color: var(--text);
+          font: inherit;
+          font-size: 16px;
+          cursor: pointer;
+        }
+        .pb-page select:disabled { opacity: .65; cursor: not-allowed; }
+        .pb-page select:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+        .pb-page [aria-invalid="true"] { border-color: var(--error); }
+
+        .pb-head {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-start;
+          gap: .75rem;
+          flex-wrap: wrap;
+          margin-bottom: 1rem;
+        }
+        .pb-head h1 { margin: 0; }
+        .pb-head p { margin: .25rem 0 0; }
+
+        .pb-progress { display: grid; gap: .75rem; margin-bottom: 1rem; scroll-margin-top: 6rem; outline: none; }
+        .pb-bar { height: 8px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+        .pb-bar > div {
+          height: 100%;
+          background: linear-gradient(90deg, var(--primary), var(--accent));
+          transition: width 240ms ease-out;
+        }
+
+        .pb-alert { margin-bottom: 1rem; }
+        .pb-alert:focus { outline: none; }
+
+        /* One column on phones; form + sticky summary from 960px */
+        .pb-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 1rem;
+          align-items: start;
+          padding-bottom: 7rem; /* room for the fixed bottom bar */
+        }
+        .pb-main { display: grid; gap: 1.15rem; min-width: 0; }
+        .pb-aside { display: none; }
+        .pb-mbar {
+          position: fixed;
+          left: 0;
+          right: 0;
+          bottom: calc(67px + env(safe-area-inset-bottom));
+          z-index: 42;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: .75rem;
+          padding: .7rem 1rem;
+          background: var(--surface);
+          border-top: 1px solid var(--border);
+          box-shadow: 0 -8px 24px rgba(31, 27, 46, .12);
+        }
+        .pb-mbar-sum {
+          display: grid;
+          gap: .1rem;
+          min-height: 44px;
+          padding: 0;
+          text-align: left;
+          background: none;
+          border: 0;
+          color: var(--text);
+          font: inherit;
+          cursor: pointer;
+        }
+        .pb-mbar-sum span { font-size: .8rem; color: var(--muted); }
+        @media (min-width: 960px) {
+          .pb-grid {
+            grid-template-columns: minmax(0, 2fr) minmax(20rem, 1fr);
+            gap: 1.5rem;
+            padding-bottom: 0;
+          }
+          .pb-aside {
+            display: grid;
+            gap: .8rem;
+            position: sticky;
+            top: 10rem;
+            max-height: calc(100dvh - 11rem);
+            overflow: auto;
+          }
+          .pb-mbar { display: none; }
+        }
+
+        .pb-section { display: grid; gap: .9rem; }
+        .pb-form { gap: .8rem !important; }
+        .pb-form > .pb-section { padding: 1rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--surface); box-shadow: 0 3px 14px rgba(31, 27, 46, .035); }
+        .pb-form > .pb-section + .pb-section { padding-top: 1rem; border-top: 1px solid var(--border); }
+        .pb-form .field { display: grid; gap: .35rem; min-width: 0; }
+        .pb-form .field > span, .pb-form .field > label { color: var(--text); font-size: .84rem; font-weight: 600; line-height: 1.35; }
+        .pb-form :is(input[type="text"],input[type="date"],input[type="time"],input[type="number"],textarea) { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: .65rem .75rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+        .pb-form textarea { min-height: 6rem; resize: vertical; }
+        .pb-form :is(input,textarea):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-color: var(--primary); }
+        .pb-form .ek-sselect-trigger { width: 100%; min-height: 44px; border-radius: .65rem; }
+        .pb-form .location-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+        .pb-form .location-fields .field > span { white-space: normal; }
+        .pb-form .field-hint { line-height: 1.5; }
+        .pb-form .pb-section > h3 { font-size: 1rem; letter-spacing: -.01em; }
+        .pb-guests { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .9rem; align-items: end; }
+        .pb-guests .pb-chips { min-height: 4.8rem; align-content: center; padding: .55rem .7rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--soft); }
+        .pb-guests .pb-chips > span { flex-basis: 100%; margin: 0; font-size: .76rem; font-weight: 600; }
+        .pb-guests .pb-chip { min-height: 2.2rem; padding: .25rem .65rem; font-size: .82rem; }
+        .pb-intro-copy { margin: .25rem 0 0; max-width: 42rem; font-size: .88rem; line-height: 1.5; }
+        .pb-starters { overflow: hidden; border: 1px solid var(--border); border-radius: .8rem; background: var(--surface); }
+        .pb-starters > summary { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .75rem .9rem; color: var(--primary-dark); cursor: pointer; list-style: none; }
+        .pb-starters > summary::-webkit-details-marker { display: none; }
+        .pb-starters > summary > span:first-child { display: grid; gap: .12rem; }
+        .pb-starters > summary strong { font-size: .86rem; }
+        .pb-starters > summary small { color: var(--muted); font-size: .76rem; }
+        .pb-starters-toggle { display: grid; width: 1.7rem; height: 1.7rem; place-items: center; flex: none; border: 1px solid var(--border); border-radius: 50%; font-size: 1rem; }
+        .pb-starters[open] .pb-starters-toggle { transform: rotate(45deg); }
+        .pb-starters > div { padding: 0 .75rem .75rem; }
+        .pb-starters > div > div:first-child { display: none !important; }
+        .pb-starters > div > div:last-child { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+        .pb-starters > div > div:last-child .btn { min-height: 3.1rem; border-radius: .65rem !important; }
+        .pb-actions { padding-top: .8rem; border-top: 1px solid var(--border); }
+        .pb-actions .pb-right .btn-primary { min-width: 10.5rem; }
+        .pb-actions .pb-right .btn-secondary { min-width: 7rem; }
+        .pb-form details.pb-section { background: var(--soft); }
+        .pb-form details.pb-section > div > .pb-section { padding: .75rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--surface); }
+        .pb-form details.pb-section > summary { list-style: none; }
+        .pb-form details.pb-section > summary::-webkit-details-marker { display: none; }
+        .pb-form details.pb-section > summary::after { content: "+"; display: grid; width: 1.6rem; height: 1.6rem; place-items: center; flex: none; border: 1px solid var(--border); border-radius: 50%; color: var(--primary-dark); }
+        .pb-form details.pb-section[open] > summary::after { content: "−"; }
+        .pb-head h1 { font-size: clamp(1.35rem, 2.2vw, 1.7rem); line-height: 1.25; margin: 0; }
+        .pb-card h2 { font-size: clamp(1.1rem, 1.6vw, 1.3rem); line-height: 1.3; }
+        .pb-section > h3 { margin: 0; font-size: 1rem; color: var(--primary-dark); }
+        .pb-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
+        .pb-date-label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+        .pb-muhurat { display: grid; gap: .45rem; margin-top: .5rem; padding: .65rem .75rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--soft); }
+        .pb-muhurat-title { font-size: .78rem; font-weight: 600; color: var(--muted); }
+        .pb-muhurat-options { display: flex; flex-wrap: wrap; gap: .45rem; }
+        .pb-muhurat .pb-chip { min-height: 36px; padding: .3rem .75rem; font-size: .82rem; background: var(--surface); }
+        .pb-muhurat .pb-chip[aria-pressed="true"] { background: var(--primary); }
+        @media (max-width: 640px) {
+          .pb-two { grid-template-columns: minmax(0, 1fr); }
+          .pb-guests { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+          .pb-guests .pb-chips { min-height: 0; }
+          .pb-form > .pb-section { padding: .85rem; border-radius: .8rem; }
+          .pb-form .location-fields { gap: .55rem; }
+          .pb-form .pb-muhurat { padding: .6rem; }
+          .pb-starters > div > div:last-child { grid-template-columns: minmax(0, 1fr) !important; }
+          .pb-actions { align-items: stretch; }
+          .pb-actions .pb-right { width: 100%; }
+          .pb-actions .pb-right .btn { flex: 1 1 0; min-width: 0; }
+        }
+        @media (max-width: 380px) {
+          .pb-form .location-fields { grid-template-columns: minmax(0, 1fr); }
+          .pb-muhurat-options .pb-chip { flex: 1 1 auto; }
+        }
+
+        .pb-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+        .pb-chips > span { font-size: .82rem; color: var(--muted); margin-right: .15rem; }
+        .pb-chip {
+          min-height: 40px;
+          padding: .3rem .85rem;
+          border-radius: 999px;
+          border: 1px solid var(--border);
+          background: var(--surface);
+          color: var(--text);
+          font: inherit;
+          font-size: .86rem;
+          font-weight: 600;
+          cursor: pointer;
+          white-space: nowrap;
+        }
+        .pb-chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+        .pb-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+        .pb-catrow {
+          display: flex;
+          gap: .5rem;
+          overflow-x: auto;
+          padding-bottom: .35rem;
+          scrollbar-width: thin;
+          scroll-snap-type: x proximity;
+        }
+        .pb-catrow .pb-chip { flex: 0 0 auto; scroll-snap-align: start; }
+
+        .pb-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 15rem); gap: .65rem; align-items: end; }
+        @media (max-width: 640px) { .pb-tools { grid-template-columns: minmax(0, 1fr); } }
+
+        .pb-cards {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+          gap: .85rem;
+        }
+        .pb-card { padding: .85rem; display: grid; gap: .55rem; align-content: start; min-width: 0; }
+        .pb-card.is-added { border-color: var(--success); background: var(--success-bg); }
+        .pb-card-img { width: 100%; height: 8rem; object-fit: cover; border-radius: 10px; }
+        .pb-card-top { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+        .pb-card-top strong { overflow-wrap: anywhere; }
+        .pb-card .btn { width: 100%; min-height: 44px; }
+
+        .pb-empty {
+          display: grid;
+          gap: .5rem;
+          justify-items: center;
+          text-align: center;
+          padding: 1.5rem 1rem;
+          border-radius: 12px;
+          background: var(--soft);
+        }
+        .pb-empty p { margin: 0; }
+
+        .pb-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .6rem; }
+        .pb-actions .pb-right { display: flex; gap: .55rem; flex-wrap: wrap; }
+        @media (max-width: 640px) {
+          .pb-actions, .pb-actions .pb-right { width: 100%; }
+          .pb-actions .btn { flex: 1 1 100%; min-height: 46px; }
+        }
+
+        .pb-box { background: var(--soft); border-radius: 12px; padding: .9rem 1rem; display: grid; gap: .5rem; }
+        .pb-box-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+        .pb-line { display: flex; justify-content: space-between; gap: .75rem; font-size: .9rem; }
+        .pb-line > span { min-width: 0; overflow-wrap: anywhere; }
+
+        .pb-sum-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+        .pb-sum-head h3 { margin: 0; color: var(--primary-dark); }
+        .pb-sum-list { display: grid; gap: .55rem; max-height: 19rem; overflow-y: auto; }
+        .pb-sum-item { padding: .6rem; border-radius: 10px; border: 1px solid var(--border); display: grid; gap: .35rem; }
+        .pb-sum-item-top { display: flex; justify-content: space-between; gap: .4rem; }
+        .pb-sum-item-bottom { display: flex; justify-content: space-between; align-items: center; gap: .4rem; flex-wrap: wrap; }
+        .pb-sum-total { border-top: 1px solid var(--border); padding-top: .75rem; display: grid; gap: .4rem; }
+        .pb-sum-total-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .4rem; }
+        .pb-sum-total-row strong { font-size: 1.25rem; color: var(--primary); }
+        .pb-meter { height: 6px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+        .pb-meter > div { height: 100%; }
+
+        .pb-qty { display: inline-flex; align-items: center; gap: .35rem; }
+        .pb-qty button {
+          width: 2.25rem;
+          height: 2.25rem;
+          border-radius: 8px;
+          border: 1px solid var(--border);
+          background: var(--surface);
+          color: var(--text);
+          font-size: 1.1rem;
+          cursor: pointer;
+        }
+        .pb-qty button:disabled { opacity: .45; cursor: not-allowed; }
+        .pb-qty input {
+          width: 4rem !important;
+          min-height: 2.25rem !important;
+          padding: .2rem .4rem;
+          text-align: center;
+          border: 1px solid var(--border);
+          border-radius: 8px;
+          background: var(--surface);
+          color: var(--text);
+          font: inherit;
+          font-size: 16px;
+        }
+
+        .pb-sheet {
+          width: min(100%, 32rem);
+          max-width: 100%;
+          max-height: 85dvh;
+          margin: auto auto 0;
+          padding: 1rem;
+          border: 0;
+          border-radius: 16px 16px 0 0;
+          background: var(--surface);
+          color: var(--text);
+          overflow: auto;
+        }
+        .pb-sheet::backdrop { background: rgba(0, 0, 0, .45); }
+        .pb-sheet-body { display: grid; gap: .8rem; margin-bottom: 1rem; }
+        .pb-sheet .btn { width: 100%; min-height: 46px; }
+
+        @media (prefers-reduced-motion: reduce) { .pb-bar > div { transition: none; } }
+      `}</style>
+
+      <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: "Event package" }]} />
+
+      <header className="pb-head">
+        <div>
+          <h1>{editingDraftId ? `Edit request #${editingDraftId}` : "Plan your event"}</h1>
+          <p className="text-muted">
+            Step {visibleStep + 1} of {steps.length} · Your progress is saved in this browser
+          </p>
+        </div>
+        {items.length > 0 && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLeaveConfirmOpen(true)}>
+            Leave
+          </button>
+        )}
+      </header>
+
+      <div ref={progressRef} tabIndex={-1} className="pb-progress">
+        <div className="pb-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPct}>
+          <div style={{ width: `${progressPct}%` }} />
+        </div>
+        <Stepper steps={steps} currentStep={visibleStep} onSelectStep={index => goStep(skipSelection && index === 1 ? 2 : index)} />
+      </div>
+
+      {catalogError && (
+        <div className="alert alert-warn pb-alert" role="status" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+          <span>{catalogError}</span>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={catalogLoading} onClick={() => setCatalogAttempt((v) => v + 1)}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      {formError && (
+        <div className="alert alert-error pb-alert" tabIndex={-1} role="alert">
+          <div>{formError}</div>
+          {items.filter(item => item.id === rejectedItem?.id).map(item => (
+            <button key={item.id} type="button" className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setTermsAccepted(false);
+                setRejectedItem(null);
+                if (rejectedItem?.backupId) {
+                  replaceItems(items.map(row => row.id === item.id
+                    ? { ...row, backups: row.backups?.filter(b => b.id !== rejectedItem.backupId) }
+                    : row));
+                  setFormError("");
+                  return;
+                }
+                removeItem(item.id);
+                setOnlyEventMatch(false);
+                browseCategory(item.categoryId);
+              }}>
+              {rejectedItem?.backupId ? "Remove unavailable backup" :
+                "Remove " + item.title + (item.backups?.length ? " and backups" : "") + " and browse " + item.categoryName}
+            </button>
+          ))}
+          {rejectedItem && step !== 0 && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => goStep(0)}>
+              Check event city
+            </button>
+          )}
+          {Object.entries(fieldErrors).map(([k, v]) => (
+            <div key={k} className="ek-small">
+              <strong>{k}:</strong> {v}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="pb-grid">
+        <section className="card pb-main">
+          {/* ------------------------------------------------------------ STEP 1: EVENT */}
+          {step === 0 && (
+            <>
+              <div>
+                <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Tell us about your event</h2>
+                <p className="text-muted" style={{ margin: "0.25rem 0 0" }}>
+                  Add the event details first. Your venue pincode is required before you send the request.
+                </p>
+              </div>
+
+              <details className="pb-starters">
+                <summary>
+                  <span><strong>Quick start with a sample event</strong><small>Pre-fill guest count, timing and budget</small></span>
+                  <span className="pb-starters-toggle" aria-hidden="true">+</span>
+                </summary>
+              <div
+                style={{
+                  display: "grid",
+                  gap: "0.55rem",
+                  padding: "0.85rem 1rem",
+                  borderRadius: "14px",
+                  background: "linear-gradient(120deg, var(--soft), var(--soft-gold))",
+                  border: "1px solid var(--line)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.4rem" }}>
+                  <strong style={{ fontSize: "0.88rem", color: "var(--primary-dark)" }}>
+                    ✨ 1-Click Starter Packages
+                  </strong>
+                  <span className="ek-caption text-muted">Pre-fill guests, timing &amp; budget</span>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "0.5rem" }}>
+                  {STARTER_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{
+                        justifyContent: "flex-start",
+                        textAlign: "left",
+                        padding: "0.55rem 0.7rem",
+                        borderRadius: "10px",
+                        background: "var(--surface)",
+                        display: "grid",
+                        gap: "0.15rem",
+                      }}
+                      onClick={() => {
+                        const matchedType = eventTypes.find((ev) =>
+                          ev.name.toLowerCase().includes(tpl.eventKeyword),
+                        ) ?? eventTypes[0];
+                        setIsOtherEventType(false);
+                        setCustomEventType("");
+                        updateDetails({
+                          ...(matchedType ? { eventTypeId: matchedType.id, eventTypeName: matchedType.name } : {}),
+                          guestCount: tpl.guests,
+                          budget: tpl.budget,
+                          period: tpl.period,
+                        });
+                        showToast(`Applied "${tpl.title}" template!`, { tone: "info" });
+                      }}
+                    >
+                      <span style={{ fontWeight: 700, fontSize: "0.82rem", color: "var(--primary-dark)" }}>
+                        {tpl.icon} {tpl.title}
+                      </span>
+                      <span className="ek-caption text-muted">{tpl.subtitle}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              </details>
+
+              <form
+                noValidate
+                className="pb-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  goStep(nextStep);
+                }}
+              >
+                <div className="pb-section">
+                  <h3>Event</h3>
+
+                  <div className="pb-two">
+                    <div className="field">
+                      <label htmlFor="pb-event-type">Event type *</label>
+                    <SearchableSelect
+                      id="pb-event-type"
+                      value={isOtherEventType ? "__OTHER__" : details.eventTypeId || ""}
+                      disabled={catalogLoading || submitting}
+                      required
+                      aria-invalid={Boolean(shownErr("eventType") || fieldErrors.event_type_id)}
+                      onBlur={() => touch("eventType")}
+                      onChange={(event) => {
+                        const val = event.target.value;
+                        if (val === "__OTHER__") {
+                          setIsOtherEventType(true);
+                          updateDetails({ eventTypeId: "", eventTypeName: customEventType.trim() || "Other" });
+                          setActiveCategoryTab(null);
+                          setServiceSearch("");
+                          setOnlyEventMatch(false);
+                          return;
+                        }
+                        setIsOtherEventType(false);
+                        setCustomEventType("");
+                        const selected = eventTypes.find((item) => item.id === Number(val));
+                        updateDetails({ eventTypeId: selected?.id ?? "", eventTypeName: selected?.name ?? "" });
+                        setActiveCategoryTab(null);
+                        setServiceSearch("");
+                        setOnlyEventMatch(true);
+                        if (selected && items.length > 0) {
+                          showToast(`Vendors now follow "${selected.name}". Please re-check the services you added.`, { tone: "info" });
+                        }
+                      }}
+                    >
+                      <option value="">{catalogLoading ? "Loading…" : "Select event type"}</option>
+                      {!isOtherEventType && details.eventTypeId && !eventTypes.some((item) => item.id === Number(details.eventTypeId)) && (
+                        <option value={details.eventTypeId}>{details.eventTypeName || "Selected event"}</option>
+                      )}
+                      {eventTypes.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                      <option value="__OTHER__">Other (specify manually)</option>
+                    </SearchableSelect>
+                    {isOtherEventType && (
+                      <input
+                        type="text"
+                        placeholder="Type your event type (e.g. Baby Shower, Sangeet, Engagement)"
+                        value={customEventType}
+                        disabled={submitting}
+                        required
+                        style={{ marginTop: "0.5rem" }}
+                        onBlur={() => touch("eventType")}
+                        onChange={(e) => {
+                          const text = e.target.value;
+                          setCustomEventType(text);
+                          updateDetails({ eventTypeName: text.trim() || "Other" });
+                        }}
+                      />
+                    )}
+                    {(shownErr("eventType") || fieldErrors.event_type_id) && (
+                      <span className="field-error" role="alert">
+                        {shownErr("eventType") || fieldErrors.event_type_id}
+                      </span>
+                    )}
+                    </div>
+
+                    <label className="field">
+                      <span className="pb-date-label">
+                        Event date *{" "}
+                        {MUHURAT_DATES.some((m) => m.date === details.eventDate) && (
+                          <span className="badge badge-gold" style={{ marginLeft: "0.35rem", fontSize: "0.7rem" }}>
+                            ✨ Auspicious Muhurat
+                          </span>
+                        )}
+                      </span>
+                      <input
+                        type="date"
+                        required
+                        min={minDate}
+                        value={details.eventDate}
+                        aria-invalid={Boolean(shownErr("eventDate") || fieldErrors.event_date)}
+                        onBlur={() => touch("eventDate")}
+                        onChange={(e) => updateDetails({ eventDate: e.target.value })}
+                      />
+                      <div className="pb-muhurat" role="group" aria-label="Auspicious date shortcuts">
+                        <span className="pb-muhurat-title">✨ Suggested auspicious dates</span>
+                        <div className="pb-muhurat-options">
+                        {MUHURAT_DATES.filter((m) => m.date >= minDate).slice(0, 4).map((m) => (
+                          <button
+                            key={m.date}
+                            type="button"
+                            className="pb-chip"
+                            aria-pressed={details.eventDate === m.date}
+                            onClick={() => updateDetails({ eventDate: m.date })}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                        </div>
+                      </div>
+                      {(shownErr("eventDate") || fieldErrors.event_date) && (
+                        <span className="field-error" role="alert">
+                          {shownErr("eventDate") || fieldErrors.event_date}
+                        </span>
+                      )}
+                    </label>
+                  </div>
+
+                  <div className="pb-guests">
+                  <label className="field">
+                    <span>Guests *</span>
+                      <input
+                        required
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        maxLength={6}
+                        value={details.guestCount}
+                        placeholder="e.g. 250"
+                        aria-invalid={Boolean(shownErr("guests") || fieldErrors.guest_count)}
+                        onBlur={() => touch("guests")}
+                        onChange={(e) =>
+                          updateDetails({ guestCount: e.target.value.replace(/\D/g, "").replace(/^0+/, "") })
+                        }
+                      />
+                      {(shownErr("guests") || fieldErrors.guest_count) && (
+                        <span className="field-error" role="alert">
+                          {shownErr("guests") || fieldErrors.guest_count}
+                        </span>
+                      )}
+                    </label>
+
+                  <div className="pb-chips" role="group" aria-label="Quick guest counts">
+                    <span>Quick pick</span>
+                    {[50, 100, 150, 250, 500].map((count) => (
+                      <button
+                        key={count}
+                        type="button"
+                        className="pb-chip"
+                        aria-pressed={guestsNum === count}
+                        onClick={() => updateDetails({ guestCount: String(count) })}
+                      >
+                        {count}
+                      </button>
+                    ))}
+                  </div>
+                  </div>
+                </div>
+
+                <div className="pb-section">
+                  <h3>Function timing</h3>
+                  <label className="field">
+                    <span>Time of day *</span>
+                    <SearchableSelect
+                      required
+                      value={details.period}
+                      aria-invalid={Boolean(shownErr("period"))}
+                      onBlur={() => touch("period")}
+                      onChange={e => {
+                        const period = periods.find(item => item === e.target.value) ?? "";
+                        const keepTimes = period === "Full day" || period === periodAt(details.startTime);
+                        updateDetails({ period, ...(!keepTimes && { startTime: "", endTime: "" }) });
+                      }}
+                    >
+                      <option value="">Select time of day</option>
+                      {periods.map(period => <option key={period}>{period}</option>)}
+                    </SearchableSelect>
+                    {shownErr("period") && <span className="field-error" role="alert">{shownErr("period")}</span>}
+                  </label>
+                  <div className="pb-two">
+                    <label className="field">
+                      <span>Start time (optional)</span>
+                      <input type="time" value={details.startTime}
+                        onChange={e => {
+                          const startTime = e.target.value;
+                          updateDetails({
+                            startTime,
+                            period: !startTime || details.period === "Full day" ? details.period : periodAt(startTime),
+                            endTime: startTime ? details.endTime : "",
+                          });
+                        }}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>End time (optional)</span>
+                      <input type="time" value={details.endTime} disabled={!details.startTime}
+                        aria-invalid={Boolean(shownErr("endTime"))}
+                        onBlur={() => touch("endTime")}
+                        onChange={e => updateDetails({ endTime: e.target.value })}
+                      />
+                      {shownErr("endTime") && <span className="field-error" role="alert">{shownErr("endTime")}</span>}
+                    </label>
+                  </div>
+                  <span className="field-hint" aria-live="polite">
+                    {details.endTime && details.endTime < details.startTime
+                      ? "This function ends the next day."
+                      : "Use the venue’s local time. A start time updates the time of day automatically."}
+                  </span>
+                </div>
+
+                <div className="pb-section">
+                  <h3>Location</h3>
+
+                  <LocationFields states={states} stateId={details.stateId} cityId={details.cityId}
+                    cityName={details.cityName} pincode={details.venuePincode}
+                    pinLabel="Venue pincode (required to send)" disabled={submitting}
+                    onChecking={setPincodeChecking}
+                    onChange={({ pincode, ...place }) => {
+                      clearPincodeError();
+                      updateDetails({ ...place, venuePincode: pincode });
+                    }} />
+                  {[shownErr("pincode") || fieldErrors.venue_pincode, shownErr("state"), shownErr("city") || fieldErrors.city_id]
+                    .map((message, index) => message && <span key={index} className="field-error">{message}</span>)}
+
+                  <label className="field">
+                    <span>Event / Venue Address</span>
+                    <input
+                      type="text"
+                      disabled={submitting}
+                      maxLength={250}
+                      placeholder="Enter street, area, or venue address manually…"
+                      value={details.venueAddress}
+                      onChange={(e) => updateDetails({ venueAddress: e.target.value })}
+                    />
+                  </label>
+
+                </div>
+
+                <details className="pb-section">
+                  <summary style={{ fontWeight: 700, color: "var(--primary-dark)", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                    <span>+ Add venue details &amp; budget (optional)</span>
+                    <span className="ek-caption text-muted">Optional</span>
+                  </summary>
+                  <div style={{ display: "grid", gap: "1rem", marginTop: "0.85rem" }}>
+                <div className="pb-section">
+                  <h3>Venue and requirements (optional)</h3>
+                  <div className="pb-two">
+                    <label className="field">
+                      <span>Venue type</span>
+                      <SearchableSelect value={details.venueTypeId} disabled={(!venueTypes.length && !details.venueTypeId) || submitting}
+                        onChange={e => {
+                          const selected = venueTypes.find(type => type.id === Number(e.target.value));
+                          updateDetails({ venueTypeId: selected?.id ?? "", venueTypeName: selected?.name ?? "" });
+                        }}>
+                        <option value="">{venueTypes.length ? "Not decided" : catalogLoading ? "Loading…" : "Venue types unavailable"}</option>
+                        {details.venueTypeId && !venueTypes.some(type => type.id === details.venueTypeId) &&
+                          <option value={details.venueTypeId}>{details.venueTypeName}</option>}
+                        {venueTypes.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}
+                      </SearchableSelect>
+                    </label>
+                    <label className="field">
+                      <span>Venue name</span>
+                      <input value={details.venue} onChange={e => updateDetails({ venue: e.target.value })} />
+                    </label>
+                  </div>
+                  <label className="field">
+                    <span>Special requirements</span>
+                    <textarea rows={3} value={details.notes} placeholder="Dietary needs, accessibility, setup time or other requests"
+                      onChange={e => updateDetails({ notes: e.target.value })} />
+                  </label>
+                </div>
+
+                <div className="pb-section">
+                  <h3>Budget (optional)</h3>
+                  <label className="field">
+                    <span>Total budget in ₹</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={10}
+                      value={details.budget}
+                      placeholder="e.g. 500000"
+                      aria-invalid={Boolean(shownErr("budget") || fieldErrors.budget)}
+                      onBlur={() => touch("budget")}
+                      onChange={(e) => updateDetails({ budget: e.target.value.replace(/\D/g, "").replace(/^0+/, "") })}
+                    />
+                    <span className="field-hint">
+                      {budgetTarget > 0
+                        ? `${formatINR(budgetTarget)}. We will show how each vendor fits.`
+                        : "Add one to see how each vendor fits your budget."}
+                    </span>
+                    {(shownErr("budget") || fieldErrors.budget) && (
+                      <span className="field-error" role="alert">
+                        {shownErr("budget") || fieldErrors.budget}
+                      </span>
+                    )}
+                  </label>
+                  <div className="pb-chips" role="group" aria-label="Quick budgets">
+                    <span>Quick pick</span>
+                    {[50000, 100000, 250000, 500000].map((amount) => (
+                      <button
+                        type="button"
+                        key={amount}
+                        className="pb-chip"
+                        aria-pressed={budgetTarget === amount}
+                        onClick={() => updateDetails({ budget: String(amount) })}
+                      >
+                        {formatINR(amount)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                  </div>
+                </details>
+
+                <div className="pb-actions">
+                  {hasServices ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => goStep(1)}>
+                    Edit services ({items.length})
+                  </button> : <span />}
+                  <div className="pb-right">
+                    {user && (
+                      <button type="button" className="btn btn-secondary" disabled={submitting} onClick={() => void persistRequestOnBackend(false)}>
+                        Save draft
+                      </button>
+                    )}
+                    <button type="submit" className="btn btn-primary" disabled={submitting}>
+                      {hasServices ? "Review package" : "Choose services"}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </>
+          )}
+
+          {/* ------------------------------------------------------------ STEP 2: SERVICES */}
+          {step === 1 && (
+            <>
+              <div>
+                <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>{hasServices ? "Edit your services" : "Choose your services"}</h2>
+                <p className="text-muted" style={{ margin: "0.25rem 0 0" }}>
+                  {details.cityName ? `Vendors in ${details.cityName}` : "Vendors in all cities"} for {eventLabel}. Tap a
+                  category to narrow the list.
+                </p>
+              </div>
+
+              <div>
+                <div className="pb-catrow" role="group" aria-label="Service categories">
+                  <button type="button" className="pb-chip" aria-pressed={activeCategoryTab === null} onClick={() => browseCategory(null)}>
+                    All
+                  </button>
+                  {categories.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="pb-chip"
+                      aria-pressed={activeCategoryTab === item.id}
+                      onClick={() => browseCategory(item.id)}
+                    >
+                      {chosenCategoryIds.has(item.id) ? "✓ " : ""}
+                      {item.name}
+                      {typeof item.listing_count === "number" ? ` (${item.listing_count})` : ""}
+                    </button>
+                  ))}
+                </div>
+                <span className="ek-caption text-muted">A tick means you already added this category.</span>
+              </div>
+
+              <div className="pb-tools">
+                <input
+                  type="search"
+                  value={serviceSearch}
+                  onChange={(e) => setServiceSearch(e.target.value)}
+                  aria-label="Search vendors"
+                  maxLength={100}
+                  placeholder="Search by vendor or service"
+                />
+                <SearchableSelect
+                  id="pb-sort"
+                  aria-label="Sort vendors"
+                  value={listingSort}
+                  onChange={(event) => setListingSort(event.target.value as ListingSort)}
+                >
+                  <option value="best_fit">Best fit for my guests</option>
+                  <option value="price_low">Price: low to high</option>
+                  <option value="price_high">Price: high to low</option>
+                </SearchableSelect>
+              </div>
+
+              {loadingServices ? (
+                <p className="text-muted" role="status">
+                  Loading vendors…
+                </p>
+              ) : listingError ? (
+                <div className="alert alert-error" role="alert" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                  <span>{listingError}</span>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setListingAttempt((v) => v + 1)}>
+                    Try again
+                  </button>
+                </div>
+              ) : shownListings.length === 0 ? (
+                <div className="pb-empty">
+                  <strong>No vendors found yet</strong>
+                  <p className="text-muted">
+                    {onlyEventMatch
+                      ? `No vendor in this category lists ${eventLabel} in your city.`
+                      : "No vendor in this category serves your city yet."}{" "}
+                    Try another category.
+                  </p>
+                  <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", justifyContent: "center" }}>
+                    {serviceSearch && (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setServiceSearch("")}>
+                        Clear search
+                      </button>
+                    )}
+                    {onlyEventMatch && (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOnlyEventMatch(false)}>
+                        Show all vendors in this category
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {!onlyEventMatch && (
+                    <div className="alert alert-info" role="status" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                      <span>Showing all vendors, including ones that did not list {eventLabel}.</span>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOnlyEventMatch(true)}>
+                        Only for {eventLabel}
+                      </button>
+                    </div>
+                  )}
+                  <div className="pb-cards">
+                    {shownListings.map(({ srv, est, left }) => {
+                      const added = items.some((x) => x.listingId === srv.id);
+                      const afterThis = est.amount !== null && left !== null ? left - est.amount : null;
+                      return (
+                        <article
+                          key={srv.id}
+                          className={`card pb-card ${added ? "is-added" : ""}`}
+                          role="button"
+                          tabIndex={0}
+                          style={{ cursor: "pointer" }}
+                          onClick={() => void openListingDetail(srv, est, left)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              void openListingDetail(srv, est, left);
+                            }
+                          }}
+                        >
+                          {srv.cover?.file_url && (
+                            <img className="pb-card-img" src={srv.cover.file_url} alt={srv.title} loading="lazy" />
+                          )}
+                          <div className="pb-card-top">
+                            <strong>{srv.business_name}</strong>
+                            {srv.rating_average != null ? (
+                              <span className="badge badge-gold">
+                                ★ {Number(srv.rating_average).toFixed(1)} ({srv.rating_count ?? 0})
+                              </span>
+                            ) : (
+                              <span className="ek-caption text-muted">New</span>
+                            )}
+                          </div>
+                          <span className="ek-small text-muted">
+                            {srv.title} · {srv.supplier_city || "India"}
+                          </span>
+
+                          <div>
+                            <strong style={{ color: "var(--primary)" }}>
+                              {formatINR(srv.price)} <span className="ek-caption text-muted">{formatPriceUnit(srv.price_unit)}</span>
+                            </strong>
+                            <div className="ek-caption text-muted">
+                              {est.amount !== null ? `For your event: ${formatINR(est.amount)} (${est.basis})` : est.basis}
+                            </div>
+                            {afterThis !== null && (
+                              <div className="ek-caption" style={{ color: afterThis >= 0 ? "var(--success)" : "var(--error)", fontWeight: 600 }}>
+                                {afterThis >= 0
+                                  ? `Leaves ${formatINR(afterThis)} of your budget`
+                                  : `${formatINR(-afterThis)} over your budget`}
+                              </div>
+                            )}
+                          </div>
+
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", marginTop: "auto" }}>
+                            <span className="ek-caption" style={{ color: "var(--primary)", fontWeight: 600 }}>
+                              View details →
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${added ? "btn-secondary" : "btn-primary"}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleListingInPackage(srv);
+                            }}
+                          >
+                            {added ? "Remove" : "Add to package"}
+                          </button>
+                          {!added && items.filter(item =>
+                            item.listingId && item.categoryId === srv.category.id &&
+                            (item.backups?.length ?? 0) < 19 && !item.backups?.some(b => b.id === srv.id)
+                          ).map(item => (
+                            <button key={item.id} type="button" className="btn btn-secondary btn-sm"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                replaceItems(items.map(i => i.id === item.id
+                                  ? { ...i, backups: [...(i.backups ?? []), { id: srv.id, title: srv.title }] }
+                                  : i));
+                              }}>
+                              Add as backup for {item.title}
+                            </button>
+                          ))}
+                        </article>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              {hasMoreListings && !loadingServices && (
+                <div style={{ display: "flex", justifyContent: "center" }}>
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={loadingMore} onClick={() => void loadMoreListings()}>
+                    {loadingMore ? "Loading…" : "Show more vendors"}
+                  </button>
+                </div>
+              )}
+
+              <div className="pb-actions">
+                <button type="button" className="btn btn-secondary" onClick={() => goStep(0)}>
+                  Back
+                </button>
+                <button type="button" className="btn btn-primary" onClick={() => goStep(2)}>
+                  Review request
+                </button>
+              </div>
+            </>
+          )}
+
+          {/* ------------------------------------------------------------ STEP 3: REVIEW */}
+          {step === 2 && (
+            <>
+              <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Review and send</h2>
+
+              {!user && (
+                <div className="alert alert-warn" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+                  <span>Sign in or register to send your request. Your package is kept here meanwhile.</span>
+                  <div style={{ display: "flex", gap: "0.5rem" }}>
+                    <Link className="btn btn-primary btn-sm" to="/login?redirect=/package-builder">
+                      Sign in
+                    </Link>
+                    <Link className="btn btn-accent btn-sm" to="/register">
+                      Register
+                    </Link>
+                  </div>
+                </div>
+              )}
+
+              <div className="pb-box">
+                <div className="pb-box-head">
+                  <strong>Event</strong>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => goStep(0)}>
+                    Edit
+                  </button>
+                </div>
+                <div className="ek-small">
+                  <strong>{details.eventTypeName}</strong> on <strong>{details.eventDate}</strong>
+                  <div>{describeTiming(details)}</div>
+                  <div style={{ overflowWrap: "anywhere" }}>
+                    {[details.venueTypeName, details.venue, details.venueAddress, details.landmark].filter(Boolean).join(", ")}
+                  </div>
+                  {details.notes && <div style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{details.notes}</div>}
+                </div>
+                <div className="ek-small text-muted">
+                  {guestsNum > 0 ? `${guestsNum.toLocaleString("en-IN")} guests` : "Guests not set"} · {details.cityName}
+                  {details.venuePincode ? ` (${details.venuePincode})` : ""}
+                  {budgetTarget > 0 ? ` · Budget ${formatINR(budgetTarget)}` : ""}
+                </div>
+              </div>
+
+              <div className="pb-box" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+                <div className="pb-box-head">
+                  <strong>Services ({items.length})</strong>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => goStep(1)}>
+                    Edit
+                  </button>
+                </div>
+                {items.map((i) => (
+                  <div key={i.id} className="pb-line">
+                    <span>
+                      {i.categoryName}: {i.title} × {i.quantity}
+                      {i.supplierName && (
+                        <span className="badge" style={{ marginLeft: "0.45rem", fontSize: "0.72rem" }}>
+                          Preferred: {i.supplierName}
+                        </span>
+                      )}
+                      {!i.listingId && <small> Remove this service and choose a supplier before sending.</small>}
+                      {i.backups?.map((backup, index) => (
+                        <span key={backup.id} style={{ display: "block" }} className="ek-small">
+                          Choice {index + 2} &middot; {backup.title}{" "}
+                          <button type="button" className="btn btn-secondary btn-sm"
+                            onClick={() => replaceItems(items.map(item => item.id === i.id
+                              ? { ...item, backups: item.backups?.filter(b => b.id !== backup.id) }
+                              : item))}>Remove backup</button>
+                        </span>
+                      ))}
+                    </span>
+                    <strong style={{ whiteSpace: "nowrap" }}>{i.price > 0 ? formatINR(i.price * i.quantity) : "Quote requested"}</strong>
+                  </div>
+                ))}
+                <div className="pb-line" style={{ borderTop: "1px solid var(--border)", paddingTop: "0.5rem" }}>
+                  <span>Estimated total</span>
+                  <strong style={{ color: "var(--primary)" }}>{formatINR(estimatedTotal)}</strong>
+                </div>
+              </div>
+
+              {budgetStatus && (
+                <div className={`alert ${budgetStatus.tone}`} role="status">
+                  {budgetStatus.msg}
+                </div>
+              )}
+
+              {duplicateCategories.length > 0 && (
+                <div className="alert alert-warn" role="status">
+                  You added more than one vendor in {duplicateCategories.join(", ")}. The total counts all of them. Keep
+                  one per category for a clearer estimate.
+                </div>
+              )}
+
+              {hasPerPlateItems && guestsNum > MAX_ITEM_QTY && (
+                <div className="alert alert-warn" role="status">
+                  Per-plate services are saved for up to {MAX_ITEM_QTY.toLocaleString("en-IN")} plates, so the total here is
+                  lower than the real cost for {guestsNum.toLocaleString("en-IN")} guests. The supplier quote will use your
+                  full guest count.
+                </div>
+              )}
+
+              {!details.venuePincode.trim() && (
+                <div className="alert alert-warn" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                  <span>Add your venue pincode to send this request. You can still save a draft.</span>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => goStep(0)}>
+                    Add pincode
+                  </button>
+                </div>
+              )}
+
+              {!items.length && (
+                <button type="button" className="btn btn-secondary" onClick={() => goStep(1)}>
+                  Add a service to continue
+                </button>
+              )}
+
+              <label style={{ display: "flex", gap: "0.6rem", alignItems: "flex-start", fontSize: "0.9rem" }}>
+                <input
+                  type="checkbox"
+                  checked={termsAccepted}
+                  onChange={(e) => setTermsAccepted(e.target.checked)}
+                  style={{ width: "1.25rem", height: "1.25rem", marginTop: "0.1rem", flex: "0 0 auto" }}
+                />
+                <span>I agree to contact one supplier at a time per service, in my chosen order.</span>
+              </label>
+              <p className="ek-small text-muted" style={{ margin: 0 }}>
+                By sending, you agree to our{" "}
+                <Link to="/privacy-policy" target="_blank" rel="noopener noreferrer">
+                  Privacy Policy
+                </Link>{" "}
+                and{" "}
+                <Link to="/terms-and-conditions" target="_blank" rel="noopener noreferrer">
+                  Terms
+                </Link>
+                .
+              </p>
+
+              <div className="pb-actions">
+                <button type="button" className="btn btn-secondary" onClick={() => goStep(skipSelection ? 0 : 1)}>
+                  Back
+                </button>
+                <div className="pb-right">
+                  <button type="button" className="btn btn-secondary" disabled={submitting || !user} onClick={() => void persistRequestOnBackend(false)}>
+                    Save draft
+                  </button>
+                  <button type="button" className="btn btn-primary" disabled={submitting || !canSend} onClick={() => setSubmitConfirmOpen(true)}>
+                    {submitting ? "Sending…" : "Send request"}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+
+        <aside className="card pb-aside">{summary}</aside>
+      </div>
+
+      {/* Phone: fixed bar with the total and the next action */}
+      <div className="pb-mbar">
+        <button type="button" className="pb-mbar-sum" aria-haspopup="dialog" onClick={() => summaryDialog.current?.showModal()}>
+          <span>Package ({items.length}) · tap to view</span>
+          <strong>{formatINR(estimatedTotal)}</strong>
+        </button>
+        {step < 2 ? (
+          <button type="button" className="btn btn-primary" disabled={submitting} onClick={() => goStep(nextStep)}>
+            {nextStep === 1 ? "Services" : "Review"}
+          </button>
+        ) : user ? (
+          <button type="button" className="btn btn-primary" disabled={submitting || !canSend} onClick={() => setSubmitConfirmOpen(true)}>
+            {submitting ? "Sending…" : "Send request"}
+          </button>
+        ) : (
+          <Link className="btn btn-primary" to="/login?redirect=/package-builder">
+            Sign in
+          </Link>
+        )}
+      </div>
+
+      <dialog ref={summaryDialog} className="pb-sheet" aria-label="Package summary">
+        <div className="pb-sheet-body">{summary}</div>
+        <button type="button" className="btn btn-primary" onClick={() => summaryDialog.current?.close()}>
+          Done
+        </button>
+      </dialog>
+
+      {detailCard && (() => {
+        const srv = detailCard.srv;
+        const added = items.some((x) => x.listingId === srv.id);
+        const media = detailData?.media?.length ? detailData.media : srv.cover ? [srv.cover] : [];
+        const cities = detailData?.cities?.map((c) => c.name).filter(Boolean) ?? [];
+        const eventTypes = detailData?.event_types?.map((e) => e.name).filter(Boolean) ?? [];
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pb-detail-title"
+            onClick={() => setDetailCard(null)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 1200,
+              background: "rgba(16, 24, 40, 0.55)",
+              display: "grid",
+              placeItems: "center",
+              padding: "1rem",
+            }}
+          >
+            <div
+              className="card"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "min(640px, 100%)",
+                maxHeight: "90dvh",
+                overflowY: "auto",
+                borderRadius: "18px",
+                padding: "1.35rem",
+                display: "grid",
+                gap: "1rem",
+                boxShadow: "0 24px 60px rgba(16, 24, 40, 0.28)",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.75rem" }}>
+                <div style={{ display: "grid", gap: "0.2rem" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <h2 id="pb-detail-title" style={{ margin: 0, fontSize: "1.2rem", color: "var(--primary-dark)" }}>
+                      {srv.title}
+                    </h2>
+                    {srv.rating_average != null ? (
+                      <span className="badge badge-gold">
+                        ★ {Number(srv.rating_average).toFixed(1)} ({srv.rating_count ?? 0})
+                      </span>
+                    ) : (
+                      <span className="badge">New</span>
+                    )}
+                  </div>
+                  <span className="ek-small text-muted">
+                    {srv.business_name} · {srv.category.name} · {detailData?.supplier?.city || srv.supplier_city || "India"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close details"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setDetailCard(null)}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {media.length > 0 && (
+                <div style={{ display: "grid", gridTemplateColumns: media.length > 1 ? "repeat(auto-fit, minmax(180px, 1fr))" : "1fr", gap: "0.6rem" }}>
+                  {media.slice(0, 4).map((m, idx) => (
+                    <img
+                      key={m.id ?? idx}
+                      src={m.file_url || undefined}
+                      alt={srv.title}
+                      style={{
+                        width: "100%",
+                        height: media.length === 1 ? "210px" : "140px",
+                        objectFit: "cover",
+                        borderRadius: "12px",
+                        border: "1px solid var(--border)",
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+
+              <div
+                style={{
+                  padding: "0.9rem 1rem",
+                  borderRadius: "12px",
+                  background: "var(--soft)",
+                  border: "1px solid var(--line)",
+                  display: "grid",
+                  gap: "0.3rem",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "baseline", gap: "0.45rem", flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: "1.15rem", color: "var(--primary)" }}>{formatINR(srv.price)}</strong>
+                  <span className="ek-small text-muted">{formatPriceUnit(srv.price_unit)}</span>
+                </div>
+                <div className="ek-small text-muted">
+                  {detailCard.est.amount !== null
+                    ? `Estimated for your event: ${formatINR(detailCard.est.amount)} (${detailCard.est.basis})`
+                    : detailCard.est.basis}
+                </div>
+              </div>
+
+              {detailLoading ? (
+                <p className="ek-small text-muted" style={{ margin: 0 }}>Loading full package details…</p>
+              ) : (
+                <div style={{ display: "grid", gap: "0.8rem" }}>
+                  {detailData?.description && (
+                    <div>
+                      <strong style={{ display: "block", fontSize: "0.88rem", marginBottom: "0.25rem", color: "var(--primary-dark)" }}>
+                        Package description
+                      </strong>
+                      <p className="ek-small" style={{ margin: 0, whiteSpace: "pre-line", lineHeight: 1.55 }}>
+                        {detailData.description}
+                      </p>
+                    </div>
+                  )}
+
+                  {eventTypes.length > 0 && (
+                    <div>
+                      <strong style={{ display: "block", fontSize: "0.88rem", marginBottom: "0.35rem", color: "var(--primary-dark)" }}>
+                        Suitable for events
+                      </strong>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+                        {eventTypes.map((ev) => (
+                          <span key={ev} className="badge">{ev}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {(detailData?.serves_all_cities || cities.length > 0) && (
+                    <div>
+                      <strong style={{ display: "block", fontSize: "0.88rem", marginBottom: "0.25rem", color: "var(--primary-dark)" }}>
+                        Service locations
+                      </strong>
+                      <p className="ek-small text-muted" style={{ margin: 0 }}>
+                        {detailData?.serves_all_cities ? "Available across all cities" : cities.join(", ")}
+                      </p>
+                    </div>
+                  )}
+
+                  {detailData?.supplier?.about && (
+                    <div>
+                      <strong style={{ display: "block", fontSize: "0.88rem", marginBottom: "0.25rem", color: "var(--primary-dark)" }}>
+                        About {detailData.supplier.business_name || srv.business_name}
+                      </strong>
+                      <p className="ek-small text-muted" style={{ margin: 0, lineHeight: 1.5 }}>
+                        {detailData.supplier.about}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.6rem", paddingTop: "0.5rem", borderTop: "1px solid var(--border)" }}>
+                <Link to={`/services/${srv.id}`} className="btn btn-secondary btn-sm">
+                  Open full page
+                </Link>
+                <div style={{ display: "flex", gap: "0.5rem" }}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDetailCard(null)}>
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${added ? "btn-secondary" : "btn-primary"}`}
+                    onClick={() => toggleListingInPackage(srv)}
+                  >
+                    {added ? "Remove from package" : "Add to package"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      <ConfirmModal
+        open={submitConfirmOpen}
+        title="Submit event request?"
+        message="For each service, we contact one supplier at a time in your chosen order. A decline, rejection or timeout moves to the next choice. Accepting a reply shares contact details."
+        confirmLabel="Yes, Submit Request"
+        onConfirm={() => {
+          setSubmitConfirmOpen(false);
+          void persistRequestOnBackend(true);
+        }}
+        onCancel={() => setSubmitConfirmOpen(false)}
+      />
+
+      <ConfirmModal
+        open={leaveConfirmOpen}
+        title="Leave the package builder?"
+        message="Your package is saved in this browser, so you can come back to it."
+        confirmLabel="Leave"
+        onConfirm={() => {
+          setLeaveConfirmOpen(false);
+          navigate("/services");
+        }}
+        onCancel={() => setLeaveConfirmOpen(false)}
+      />
+    </div>
+  );
+}
+
+export default PackageBuilderPage;

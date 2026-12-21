@@ -230,154 +230,51 @@ export function MediaLightbox({
   onClose: () => void;
 }) {
   const [index, setIndex] = useState(initialIndex);
-  const [zoomed, setZoomed] = useState(false);
+  const touchStartX = useRef<number | null>(null);
   const current = items[index];
 
   useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     function onKey(e: globalThis.KeyboardEvent) {
       if (e.key === "Escape") onClose();
-      if (e.key === "ArrowRight") setIndex((i) => (i + 1) % items.length);
-      if (e.key === "ArrowLeft")
-        setIndex((i) => (i - 1 + items.length) % items.length);
+      if (e.key === "ArrowRight") setIndex(i => (i + 1) % items.length);
+      if (e.key === "ArrowLeft") setIndex(i => (i - 1 + items.length) % items.length);
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [items.length, onClose]);
 
   if (!current) return null;
-
   return (
-    <div
-      className="ek-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Media preview lightbox"
-      onClick={onClose}
-    >
-      <div
-        className="ek-modal-dialog"
-        style={{ width: "min(100%, 58rem)", padding: "1rem" }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "0.5rem",
-            flexWrap: "wrap",
-            marginBottom: "0.75rem",
-          }}
-        >
-          <strong>
-            {index + 1} / {items.length}
-            {current.caption ? ` — ${current.caption}` : ""}
-          </strong>
-          <div style={{ display: "flex", gap: "0.45rem" }}>
-            {current.type !== "VIDEO" && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setZoomed((z) => !z)}
-              >
-                {zoomed ? "Reset Zoom" : "🔍 Zoom"}
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={onClose}
-            >
-              Close ✕
-            </button>
-          </div>
+    <div className="ek-modal-backdrop ek-media-lightbox" role="dialog" aria-modal="true"
+      aria-label="Media preview lightbox" onClick={onClose}>
+      <div className="ek-media-lightbox-dialog" onClick={e => e.stopPropagation()}
+        onTouchStart={event => { touchStartX.current = event.touches[0]?.clientX ?? null; }}
+        onTouchEnd={event => {
+          if (touchStartX.current === null || items.length < 2) return;
+          const delta = event.changedTouches[0].clientX - touchStartX.current;
+          if (Math.abs(delta) > 45) setIndex(i => (i + (delta < 0 ? 1 : -1) + items.length) % items.length);
+          touchStartX.current = null;
+        }}>
+        <button type="button" className="ek-media-close" onClick={onClose} aria-label="Close photo viewer">&times;</button>
+        {items.length > 1 && <button type="button" className="ek-media-arrow ek-media-prev" aria-label="Previous photo"
+          onClick={() => setIndex(i => (i - 1 + items.length) % items.length)}>&lsaquo;</button>}
+        <div className="ek-media-stage">
+          {current.type === "VIDEO"
+            ? <video src={current.url} controls autoPlay />
+            : <img src={current.url} alt={current.caption || "Gallery preview"} />}
+        </div>
+        {items.length > 1 && <button type="button" className="ek-media-arrow ek-media-next" aria-label="Next photo"
+          onClick={() => setIndex(i => (i + 1) % items.length)}>&rsaquo;</button>}
+        <div className="ek-media-caption">
+          <span>{current.caption}</span>
+          {items.length > 1 && <strong>{index + 1} / {items.length}</strong>}
         </div>
 
-        <div
-          style={{
-            background: "#1f1b2e",
-            borderRadius: "12px",
-            overflow: "auto",
-            display: "grid",
-            placeItems: "center",
-            minHeight: "20rem",
-            maxHeight: "62dvh",
-          }}
-        >
-          {current.type === "VIDEO" ? (
-            <video
-              src={current.url}
-              controls
-              autoPlay
-              style={{ maxWidth: "100%", maxHeight: "62dvh" }}
-            />
-          ) : (
-            <img
-              src={current.url}
-              alt={current.caption || "Gallery preview"}
-              style={{
-                maxWidth: zoomed ? "none" : "100%",
-                maxHeight: zoomed ? "none" : "62dvh",
-                transform: zoomed ? "scale(1.45)" : "none",
-                transformOrigin: "center",
-                transition: "transform 200ms ease-out",
-                objectFit: "contain",
-              }}
-            />
-          )}
-        </div>
-
-        {items.length > 1 && (
-          <div style={{ display: "grid", gap: "0.65rem", marginTop: "0.75rem" }}>
-            <div style={{ display: "flex", gap: "0.45rem", overflowX: "auto", paddingBottom: "0.2rem" }}>
-              {items.map((item, idx) => (
-                <button
-                  key={`${item.url}-${idx}`}
-                  type="button"
-                  onClick={() => setIndex(idx)}
-                  style={{
-                    width: "4.25rem",
-                    height: "3rem",
-                    padding: 0,
-                    borderRadius: "8px",
-                    overflow: "hidden",
-                    border:
-                      idx === index
-                        ? "2px solid var(--primary)"
-                        : "1px solid var(--border)",
-                    cursor: "pointer",
-                    flexShrink: 0,
-                  }}
-                >
-                  <img
-                    src={item.url}
-                    alt=""
-                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                  />
-                </button>
-              ))}
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() =>
-                  setIndex((i) => (i - 1 + items.length) % items.length)
-                }
-              >
-                ← Previous
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setIndex((i) => (i + 1) % items.length)}
-              >
-                Next →
-              </button>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

@@ -213,6 +213,9 @@ export function SupplierPortalPage({ section }: { section: Section }) {
   const [mediaProgress, setMediaProgress] = useState("");
   const [listingMediaFiles, setListingMediaFiles] = useState<File[]>([]);
   const [listingFormError, setListingFormError] = useState("");
+  const [listingStep, setListingStep] = useState(0);
+  const [confirmSubmitListing, setConfirmSubmitListing] = useState(false);
+  const [openListingMenuId, setOpenListingMenuId] = useState<number | null>(null);
 
   // Leads (Page 13)
   const [leadError, setLeadError] = useState(false);
@@ -423,7 +426,12 @@ export function SupplierPortalPage({ section }: { section: Section }) {
       setSelectedLead(result);
       setQuotePriceInput(result.quoted_price ?? "");
       setQuoteMessageInput(result.supplier_message ?? "");
-      setLeads((previous) => previous.map((item) => item.id === result.id ? { ...item, status: result.status } : item));
+      setLeads((previous) => {
+        const exists = previous.some((item) => item.id === result.id);
+        return exists
+          ? previous.map((item) => item.id === result.id ? { ...item, ...result } : item)
+          : [result, ...previous];
+      });
     }).catch((error) => {
       if (active) setLeadDetailError(error instanceof Error ? error.message : "Could not load this lead.");
     });
@@ -707,70 +715,113 @@ export function SupplierPortalPage({ section }: { section: Section }) {
   });
 
   function listingActions(item: SupplierListingCard) {
-    return <div className="inventory-actions">
-      <Link className="btn btn-secondary btn-sm" to={`/supplier/listings/${item.id}`}>View details</Link>
-      {canPost && item.status !== "PENDING_APPROVAL" && (
-        <Link className="btn btn-secondary btn-sm" to={`/supplier/listings/${item.id}/edit`}>
-          Edit / Media
-        </Link>
-      )}
-      {canPost && (item.status === "DRAFT" || item.status === "REJECTED") && (
+    const isOpen = openListingMenuId === item.id;
+    return (
+      <div style={{ position: "relative", display: "inline-block" }}>
         <button
           type="button"
-          className="btn btn-primary btn-sm"
-          onClick={async () => {
-            try {
-              if (isVenueCategory(item.category.name)) {
-                const draft = await getSupplierListingDetail(item.id);
-                if (!venueReady(readVenue(draft.description ?? "").venue)) {
-                  navigate(`/supplier/listings/${item.id}/edit`);
-                  showToast("Complete the venue details before submitting.", { tone: "info" });
-                  return;
-                }
-              }
-              await submitSupplierListing(item.id);
-              showToast("Submitted for approval!", { tone: "success" });
-              await refreshSupplierData();
-            } catch (err) {
-              showToast(err instanceof Error ? err.message : "Cannot submit.", { tone: "error" });
-            }
+          aria-label="Listing options"
+          aria-expanded={isOpen}
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpenListingMenuId(isOpen ? null : item.id);
+          }}
+          style={{
+            width: "2rem",
+            height: "2rem",
+            borderRadius: "999px",
+            border: "1px solid var(--border)",
+            background: "var(--surface)",
+            color: "var(--text)",
+            display: "grid",
+            placeItems: "center",
+            cursor: "pointer",
+            fontSize: "1.1rem",
+            lineHeight: 1,
+            boxShadow: "var(--shadow)",
           }}
         >
-          Submit for Approval
+          ⋮
         </button>
-      )}
-      {item.status === "APPROVED" && (
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={async () => {
-            await pauseSupplierListing(item.id);
-            await refreshSupplierData();
-          }}
-        >
-          Pause
-        </button>
-      )}
-      {canPost && item.status === "PAUSED" && (
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          onClick={async () => {
-            try {
-              await resumeSupplierListing(item.id);
-              await refreshSupplierData();
-            } catch (err) {
-              showToast(err instanceof Error ? err.message : "Cannot resume.", { tone: "error" });
-            }
-          }}
-        >
-          Resume
-        </button>
-      )}
-      <button type="button" className="btn btn-ghost btn-sm" style={{ color: "var(--error)" }} onClick={() => setDeleteListingId(item.id)}>
-        Delete
-      </button>
-    </div>;
+        {isOpen && (
+          <div
+            role="menu"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: "absolute",
+              top: "2.35rem",
+              right: 0,
+              minWidth: "10.5rem",
+              background: "var(--surface)",
+              border: "1px solid var(--border)",
+              borderRadius: "12px",
+              boxShadow: "var(--shadow-hover, 0 12px 28px rgba(0,0,0,0.12))",
+              padding: "0.35rem",
+              display: "grid",
+              gap: "0.2rem",
+              zIndex: 20,
+            }}
+          >
+            <Link
+              className="btn btn-ghost btn-sm"
+              style={{ justifyContent: "flex-start" }}
+              to={`/supplier/listings/${item.id}`}
+              onClick={() => setOpenListingMenuId(null)}
+            >
+              View details
+            </Link>
+            {canPost && item.status !== "PENDING_APPROVAL" && (
+              <Link
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: "flex-start" }}
+                to={`/supplier/listings/${item.id}/edit`}
+                onClick={() => setOpenListingMenuId(null)}
+              >
+                Edit / Media
+              </Link>
+            )}
+            {canPost && (item.status === "DRAFT" || item.status === "REJECTED") && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: "flex-start", color: "var(--primary)" }}
+                onClick={async () => {
+                  setOpenListingMenuId(null);
+                  try {
+                    if (isVenueCategory(item.category.name)) {
+                      const draft = await getSupplierListingDetail(item.id);
+                      if (!venueReady(readVenue(draft.description ?? "").venue)) {
+                        navigate(`/supplier/listings/${item.id}/edit`);
+                        showToast("Complete the venue details before submitting.", { tone: "info" });
+                        return;
+                      }
+                    }
+                    await submitSupplierListing(item.id);
+                    showToast("Submitted for approval!", { tone: "success" });
+                    await refreshSupplierData();
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : "Cannot submit.", { tone: "error" });
+                  }
+                }}
+              >
+                Submit for Approval
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ justifyContent: "flex-start", color: "var(--error)" }}
+              onClick={() => {
+                setOpenListingMenuId(null);
+                setDeleteListingId(item.id);
+              }}
+            >
+              Delete
+            </button>
+          </div>
+        )}
+      </div>
+    );
   }
 
   const matchingLeads = leads.filter((l) => {
@@ -1049,6 +1100,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     </form>
                     )}
                   </section>
+                  <KycDocuments key={profile.id} profile={profile} docs={kycDocs} update={setKycDocs} setProfile={setProfile} approved />
                   </div>
                 ) : (
                   <KycDocuments key={profile.id} profile={profile} docs={kycDocs} update={setKycDocs} setProfile={setProfile} approved />
@@ -1192,7 +1244,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                 <div className="alert alert-info" role="status">{paymentMessage}</div>
               )}
 
-              {showingPlans && (visiblePlans.length === 0 ? (
+              {showingPlans && !subStatus?.has_active_plan && (visiblePlans.length === 0 ? (
                 <div className="card text-muted">{plans.length ? "No matching plans." : "No subscription plans available yet."}</div>
               ) : (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))", gap: ".85rem" }}>
@@ -1342,36 +1394,131 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       {canPost && <Link className="btn btn-primary btn-sm" to="/supplier/listings/create">Create your first listing</Link>}
                     </div>
                   ) : (
-                    listingView === "table" ? (
+                    <>
+                      <style>{`
+                        .inventory-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+                        .inventory-table { width: 100%; border-collapse: collapse; min-width: 34rem; }
+                        .inventory-grid {
+                          display: grid;
+                          grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+                          gap: 1rem;
+                        }
+                        .inventory-grid > article {
+                          min-height: 19rem;
+                          display: flex;
+                          flex-direction: column;
+                        }
+                        .inventory-grid > article img,
+                        .inventory-grid > article .inventory-placeholder {
+                          height: 13rem;
+                          object-fit: cover;
+                        }
+                        .inventory-grid > article .inventory-info {
+                          padding: 1rem;
+                          flex: 1;
+                          display: grid;
+                          gap: 0.45rem;
+                          align-content: start;
+                        }
+                        @media (max-width: 760px) {
+                          .inventory-table { min-width: 0; }
+                          .inventory-table thead { display: none; }
+                          .inventory-table tbody, .inventory-table tr, .inventory-table td, .inventory-table th {
+                            display: block;
+                            width: 100%;
+                          }
+                          .inventory-table tr {
+                            border: 1px solid var(--border);
+                            border-radius: 12px;
+                            padding: 0.85rem;
+                            margin-bottom: 0.75rem;
+                            background: var(--surface);
+                          }
+                          .inventory-table th, .inventory-table td {
+                            padding: 0.3rem 0;
+                            border: none;
+                          }
+                        }
+                      `}</style>
+                    {listingView === "table" ? (
                       <div className="inventory-scroll" tabIndex={0} role="region" aria-label="Your listings">
                         <table className="inventory-table">
                           <thead><tr><th>Listing</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead>
-                          <tbody>{filteredListings.map(item => <tr key={item.id}>
-                            <th scope="row"><Link to={`/supplier/listings/${item.id}`}>{item.title}</Link><small>{item.category.name}</small></th>
+                          <tbody>{filteredListings.map(item => <tr key={item.id} onClick={() => navigate(`/supplier/listings/${item.id}`)} style={{ cursor: "pointer" }}>
+                            <th scope="row"><Link to={`/supplier/listings/${item.id}`} onClick={(e) => e.stopPropagation()}>{item.title}</Link><small>{item.category.name}</small></th>
                             <td><strong>{formatINR(item.price)}</strong><small>{formatPriceUnit(item.price_unit)}</small></td>
                             <td><StatusBadge status={item.status} /></td>
-                            <td>{listingActions(item)}</td>
+                            <td onClick={(e) => e.stopPropagation()}>{listingActions(item)}</td>
                           </tr>)}</tbody>
                         </table>
                       </div>
                     ) : (
                       <div className="inventory-grid">
-                        {filteredListings.map(item => <article key={item.id}>
+                        {filteredListings.map(item => <article key={item.id} onClick={() => navigate(`/supplier/listings/${item.id}`)} style={{ cursor: "pointer", position: "relative" }}>
+                          <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", top: "0.6rem", right: "0.6rem", zIndex: 5 }}>
+                            {listingActions(item)}
+                          </div>
                           {item.cover?.file_url ? <img src={item.cover.file_url} alt="" /> :
                             <div className="inventory-placeholder">{item.category.name}</div>}
                           <div className="inventory-info">
                             <div><small>{item.category.name}</small><StatusBadge status={item.status} /></div>
-                            <Link to={`/supplier/listings/${item.id}`}>{item.title}</Link>
+                            <Link to={`/supplier/listings/${item.id}`} onClick={(e) => e.stopPropagation()}>{item.title}</Link>
                             <span><strong>{formatINR(item.price)}</strong> {formatPriceUnit(item.price_unit)}</span>
                           </div>
-                          {listingActions(item)}
                         </article>)}
                       </div>
-                    )
+                    )}
+                    </>
                   )}
                 </section>
               ) : canPost && (
-                <section className="card listing-editor">
+                <div style={{ display: "grid", gap: "1rem" }}>
+                  {/* Top Stepper Bar */}
+                  <div className="card" style={{ display: "grid", gap: "0.75rem", padding: "1rem 1.25rem", borderRadius: "16px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
+                      <strong style={{ fontSize: "0.95rem" }}>
+                        Step {listingStep + 1} of 3: {["Details & Location", "Pricing & Description", "Photos & Submit"][listingStep]}
+                      </strong>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
+                        <span className="ek-small text-muted">
+                          {[Boolean(lTitle.trim()), Boolean(lPrice.trim()), listingMediaFiles.length > 0 || (editingListing?.media?.length ?? 0) > 0].filter(Boolean).length}/3 required done
+                        </span>
+                        <span className="badge badge-gold">Review</span>
+                      </div>
+                    </div>
+                    <div style={{ height: "5px", background: "var(--border)", borderRadius: "999px", overflow: "hidden" }}>
+                      <div style={{ height: "100%", width: `${((listingStep + 1) / 3) * 100}%`, background: "var(--primary)", borderRadius: "999px", transition: "width 220ms ease" }} />
+                    </div>
+                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                      {[
+                        { label: "Details & Location", done: Boolean(lTitle.trim()) },
+                        { label: "Pricing & Description", done: Boolean(lPrice.trim()) },
+                        { label: "Photos & Submit", done: listingMediaFiles.length > 0 || (editingListing?.media?.length ?? 0) > 0 },
+                      ].map((s, idx) => {
+                        const active = listingStep === idx;
+                        return (
+                          <button
+                            key={s.label}
+                            type="button"
+                            onClick={() => setListingStep(idx)}
+                            className={`btn btn-sm ${active ? "btn-primary" : s.done ? "btn-secondary" : "btn-secondary"}`}
+                            style={{
+                              borderRadius: "10px",
+                              background: active ? "var(--primary)" : s.done ? "#dcfce7" : "var(--page)",
+                              color: active ? "#fff" : s.done ? "#166534" : "var(--muted)",
+                              borderColor: active ? "var(--primary)" : s.done ? "#bbf7d0" : "var(--border)",
+                            }}
+                          >
+                            {s.done && !active ? "✓ " : `${idx + 1}. `}{s.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Two-column layout: Form on left, Summary on right */}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))", gap: "1rem", alignItems: "start" }}>
+                <section className="card listing-editor" style={{ gridColumn: "span 1" }}>
                   <div className="listing-heading">
                     <h2>
                       {editingListing ? `Edit Listing #${editingListing.id}` : "Listing details"}
@@ -1386,6 +1533,8 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       <strong>Rejected Reason:</strong> {editingListing.status_reason}
                     </div>
                   )}
+                  {listingStep === 0 && (
+                    <>
                   <div className="ek-grid-2">
                     <label className="field">
                       <span>Category *</span>
@@ -1495,10 +1644,11 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                         </div>
                       </details>
                     </fieldset>
-                  ) : <div className="ek-grid-2">
+                  ) : (
+                    <div className="ek-grid-2">
                     <label className="field">
                       <span>Price (₹) *</span>
-                      <input type="number" min="0" value={lPrice} onChange={(e) => setLPrice(e.target.value)} placeholder="25000" />
+                      <input type="text" inputMode="numeric" value={lPrice} onChange={(e) => setLPrice(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="25000" />
                     </label>
                     <label className="field">
                       <span>Price Unit</span>
@@ -1511,7 +1661,17 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                         <option value="PER_PACKAGE">Per Package</option>
                       </SearchableSelect>
                     </label>
-                  </div>}
+                  </div>
+                  )}
+                  <div style={{ display: "flex", justifyContent: "flex-end", paddingTop: "0.5rem" }}>
+                    <button type="button" className="btn btn-primary" onClick={() => setListingStep(1)}>
+                      Next: Pricing & Description →
+                    </button>
+                  </div>
+                  </>
+                  )}
+                  {listingStep === 1 && (
+                    <>
 
                   <fieldset className="venue-fields listing-menus location-rates">
                     <legend>Venue pricing (optional)</legend>
@@ -1546,8 +1706,16 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                   </fieldset>
                   {allowPerPlate && <ListingMenus menus={menus} change={setMenus} />}
                   <label className="field">
-                    <span>Description</span>
-                    <textarea rows={3} placeholder={venueListing ? "Describe dining options, parking, rooms and amenities." : "Describe the service, what is included and any extra charges."} value={lDesc} onChange={(e) => setLDesc(e.target.value)} />
+                    <span>What's included in this price &amp; business details *</span>
+                    <textarea
+                      rows={5}
+                      placeholder={venueListing
+                        ? "List everything included in this amount: hall capacity, dining options, parking, rooms, decor/sound rules, and any extra charges."
+                        : "Explain in detail what you provide in this amount: deliverables, hours/days covered, team size, equipment/materials included, and any extra charges."}
+                      value={lDesc}
+                      onChange={(e) => setLDesc(e.target.value)}
+                    />
+                    <small className="text-muted">Be specific about what the customer gets for {lPrice.trim() ? formatINR(Number(lPrice)) : "this price"} so they can compare and book faster.</small>
                   </label>
 
                   <h3>Events</h3>
@@ -1555,6 +1723,18 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     options={eventTypes} selected={listingEvents} onChange={setListingEvents} />
 
                   <small className="text-muted">Select multiple options or type a missing name and choose “Add manually”. Manual entries appear in the listing description.</small>
+                    <div style={{ display: "flex", justifyContent: "space-between", paddingTop: "0.5rem" }}>
+                      <button type="button" className="btn btn-secondary" onClick={() => setListingStep(0)}>
+                        ← Back
+                      </button>
+                      <button type="button" className="btn btn-primary" onClick={() => setListingStep(2)}>
+                        Next: Photos & Submit →
+                      </button>
+                    </div>
+                    </>
+                  )}
+                  {listingStep === 2 && (
+                    <>
                   <div style={{ display: "grid", gap: "0.75rem", borderTop: "1px solid var(--border)", paddingTop: "1rem" }}>
                     <ListingMediaPicker
                       saved={editingListing?.media ?? []}
@@ -1622,14 +1802,70 @@ export function SupplierPortalPage({ section }: { section: Section }) {
 
                   <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.65rem", borderTop: "1px solid var(--border)", paddingTop: "1rem" }}>
                     {listingFormError && <p className="alert alert-error" role="alert" style={{ width: "100%", margin: 0 }}>{listingFormError}</p>}
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setListingStep(1)}>
+                      ← Back
+                    </button>
                     <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void handleSaveOrSubmitListing(false)}>
                       Save Draft
                     </button>
-                    <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void handleSaveOrSubmitListing(true)}>
+                    <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setConfirmSubmitListing(true)}>
                       {busy ? "Saving…" : "Submit for Approval ✓"}
                     </button>
                   </div>
+                    </>
+                  )}
                 </section>
+
+                {/* Right-hand Summary Card */}
+                <aside className="card" style={{ display: "grid", gap: "0.85rem", borderRadius: "16px", padding: "1.25rem", position: "sticky", top: "5.5rem" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <h3 style={{ margin: 0, fontSize: "1.05rem" }}>Listing Summary</h3>
+                    <span className="badge badge-gold">
+                      {[Boolean(lTitle.trim()), Boolean(lPrice.trim()), listingMediaFiles.length > 0 || (editingListing?.media?.length ?? 0) > 0].filter(Boolean).length}/3 required
+                    </span>
+                  </div>
+                  <div style={{ display: "grid", gap: "0.6rem", fontSize: "0.88rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", paddingBottom: "0.45rem", borderBottom: "1px solid var(--border)" }}>
+                      <span className="text-muted">Category</span>
+                      <strong>{categories.find(c => c.id === lCatId)?.name || "Not selected"}</strong>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", paddingBottom: "0.45rem", borderBottom: "1px solid var(--border)" }}>
+                      <span className="text-muted">Title</span>
+                      <strong>{lTitle.trim() || "Not added"}</strong>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", paddingBottom: "0.45rem", borderBottom: "1px solid var(--border)" }}>
+                      <span className="text-muted">Coverage</span>
+                      <strong>{nationwide ? "Pan India" : `${listingCities.length} ${listingCities.length === 1 ? "city" : "cities"}`}</strong>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", paddingBottom: "0.45rem", borderBottom: "1px solid var(--border)" }}>
+                      <span className="text-muted">Price</span>
+                      <strong>{lPrice.trim() ? formatINR(Number(lPrice)) : "Not added"}</strong>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", paddingBottom: "0.45rem", borderBottom: "1px solid var(--border)" }}>
+                      <span className="text-muted">Photos</span>
+                      <strong>{listingMediaFiles.length + (editingListing?.media?.length ?? 0)} added</strong>
+                    </div>
+                  </div>
+                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setConfirmSubmitListing(true)}>
+                    {busy ? "Saving…" : "Submit for Approval →"}
+                  </button>
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={resetListingForm}>
+                    Reset form
+                  </button>
+                </aside>
+                  </div>
+                  <ConfirmModal
+                    open={confirmSubmitListing}
+                    title="Submit listing for approval?"
+                    message="Are you sure you want to submit this listing for approval?"
+                    confirmLabel="Yes, submit"
+                    onConfirm={() => {
+                      setConfirmSubmitListing(false);
+                      void handleSaveOrSubmitListing(true);
+                    }}
+                    onCancel={() => setConfirmSubmitListing(false)}
+                  />
+                </div>
               )}
             </div>
           )}

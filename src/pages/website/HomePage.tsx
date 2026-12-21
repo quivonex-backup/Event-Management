@@ -244,6 +244,8 @@ export function HomePage() {
   } = usePackage();
 
   const [heroCategoryId, setHeroCategoryId] = useState("");
+  const [heroSearch, setHeroSearch] = useState("");
+  const [heroCatOpen, setHeroCatOpen] = useState(false);
   const [cityId, setCityId] = useState(
     location.city_id ? String(location.city_id) : "",
   );
@@ -418,6 +420,7 @@ export function HomePage() {
     });
 
     const params = new URLSearchParams();
+    if (heroSearch.trim()) params.set("q", heroSearch.trim());
     if (heroCategoryId) params.set("category", heroCategoryId);
     if (chosenCity) {
       params.set("city_id", String(chosenCity.id));
@@ -728,46 +731,32 @@ export function HomePage() {
         .ek-pillar {
           position: relative;
           overflow: hidden;
-          padding: 1.45rem 1.35rem;
-          min-height: 11.5rem;
-          border-radius: 1.25rem;
+          padding: 1.25rem 1.3rem;
+          border-radius: 16px;
           background: linear-gradient(155deg, var(--surface) 0%, var(--soft) 100%);
           border: 1px solid var(--border);
           display: flex;
           flex-direction: row;
           align-items: flex-start;
-          gap: 1rem;
+          gap: 0.95rem;
           box-shadow: var(--shadow);
           transition: transform 220ms cubic-bezier(.22, 1, .36, 1), border-color 220ms ease, box-shadow 220ms ease;
-        }
-        .ek-pillar::after {
-          content: "";
-          position: absolute;
-          top: 0;
-          left: 0;
-          width: 0;
-          height: 3px;
-          background: linear-gradient(90deg, var(--primary), var(--plum));
-          transition: width 260ms ease;
         }
         .ek-pillar:hover {
           transform: translateY(-4px);
           border-color: var(--primary);
           box-shadow: var(--shadow-hover);
         }
-        .ek-pillar:hover::after {
-          width: 100%;
-        }
         .ek-pillar-icon {
-          width: 3rem;
-          height: 3rem;
-          border-radius: 14px;
+          width: 2.85rem;
+          height: 2.85rem;
+          border-radius: 12px;
           background: linear-gradient(135deg, var(--primary), var(--plum));
           color: #fff;
           display: grid;
           place-items: center;
           font-weight: 800;
-          font-size: 1.3rem;
+          font-size: 1.2rem;
           flex-shrink: 0;
           box-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 24%, transparent);
           transition: transform 220ms ease;
@@ -973,28 +962,45 @@ export function HomePage() {
           background: #ba8a47;
         }
         .ek-featured-controls {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 0.5rem;
+          display: inline-flex;
+          flex-direction: row;
+          flex-wrap: nowrap;
+          align-items: center;
+          gap: 0.45rem;
           max-width: 100%;
           background: var(--surface);
-          padding: .45rem;
-          border-radius: 1.1rem;
+          padding: .4rem;
+          border-radius: 1rem;
           border: 1px solid var(--border);
           box-shadow: var(--shadow);
         }
-        .ek-featured-controls select {
+        .ek-featured-controls .ek-sselect {
+          flex: 0 0 auto;
           width: auto;
-          min-width: 0;
-          min-height: 3rem;
-          font-size: .9rem;
+          min-width: 10rem;
+        }
+        @media (max-width: 760px) {
+          .ek-featured-controls {
+            display: flex;
+            flex-wrap: wrap;
+            width: 100%;
+          }
+          .ek-featured-controls .ek-sselect {
+            flex: 1 1 9.5rem;
+          }
+        }
+        .ek-featured-controls .ek-sselect-trigger {
+          width: 100%;
+          min-height: 2.65rem;
+          padding: 0.45rem 0.75rem;
+          font-size: .88rem;
           font-weight: 600;
           background-color: var(--page);
           border: 1px solid transparent;
           border-radius: .75rem;
           cursor: pointer;
         }
-        .ek-featured-controls select:is(:hover,:focus-visible) { border-color: var(--primary); }
+        .ek-featured-controls .ek-sselect-trigger:is(:hover,:focus-visible) { border-color: var(--primary); }
         .ek-vendor-grid {
           display: grid;
           grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1459,9 +1465,9 @@ export function HomePage() {
           to { scale: 1; }
         }
 
-        .ek-home .ek-pillar { border-radius: .85rem 2.25rem .85rem .85rem; }
+        .ek-home .ek-pillar { border-radius: 16px; }
         .ek-home .ek-pillar:nth-child(even) { background: var(--home-tint); }
-        .ek-home .ek-pillar-icon { border-radius: 50% 50% 42% 14%; }
+        .ek-home .ek-pillar-icon { border-radius: 12px; }
         .ek-home .ek-occasion-box { border-radius: clamp(1.25rem, 5vw, 4rem) 1.15rem 1.15rem 1.15rem; }
         .ek-occasion-panel {
           padding: clamp(.85rem, 2vw, 1.4rem);
@@ -1702,9 +1708,24 @@ export function HomePage() {
           .ek-app-preview { padding-top: 2rem; }
         }
         @media (max-width: 560px) {
-          .ek-search-tiles { gap: .6rem; }
-          .ek-search-tiles a { flex-direction: column; text-align: center; padding: .75rem .4rem; gap: .5rem; font-size: .85rem; }
-          .ek-search-tiles span { display: none; }
+          .ek-search-tiles { grid-template-columns: minmax(0, 1fr); gap: .65rem; }
+          .ek-search-tiles a {
+            flex-direction: row;
+            align-items: center;
+            justify-content: flex-start;
+            text-align: left;
+            padding: .75rem .9rem;
+            min-height: 4.25rem;
+            gap: .85rem;
+            font-size: .92rem;
+            font-weight: 600;
+            border-radius: 14px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            box-shadow: var(--shadow);
+          }
+          .ek-search-tiles img { width: 3rem; height: 3rem; flex-shrink: 0; object-fit: cover; border-radius: 10px; }
+          .ek-search-tiles span { display: inline-flex; margin-left: auto; color: var(--primary); font-weight: 700; }
         }
 
         .ek-invite-grid {
@@ -1839,19 +1860,73 @@ export function HomePage() {
               onSubmit={handleSearch}
               aria-label="Find event vendors"
             >
-              <label className="ek-search-field">
+              <label className="ek-search-field" style={{ position: "relative" }}>
                 <span>Service category</span>
-                <SearchableSelect
-                  value={heroCategoryId}
-                  onChange={(e) => setHeroCategoryId(e.target.value)}
-                >
-                  <option value="">All services</option>
-                  {categories.slice(0, 10).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </SearchableSelect>
+                <input
+                  type="search"
+                  role="combobox"
+                  aria-expanded={heroCatOpen}
+                  autoComplete="off"
+                  value={heroSearch}
+                  placeholder="All services or type to search…"
+                  onFocus={() => setHeroCatOpen(true)}
+                  onBlur={() => window.setTimeout(() => setHeroCatOpen(false), 150)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setHeroSearch(val);
+                    setHeroCategoryId("");
+                    setHeroCatOpen(val.trim().length >= 1);
+                  }}
+                />
+                {heroCatOpen && heroSearch.trim().length >= 1 && (
+                  <div
+                    role="listbox"
+                    style={{
+                      position: "absolute",
+                      top: "100%",
+                      left: 0,
+                      right: 0,
+                      marginTop: "0.35rem",
+                      background: "var(--surface, #fff)",
+                      border: "1px solid var(--border, #d8ced4)",
+                      borderRadius: "12px",
+                      boxShadow: "var(--shadow-hover, 0 12px 28px rgba(0,0,0,0.12))",
+                      maxHeight: "14rem",
+                      overflowY: "auto",
+                      zIndex: 30,
+                      padding: "0.3rem",
+                      display: "grid",
+                      gap: "0.15rem",
+                    }}
+                  >
+                    {categories
+                      .filter((c) => c.name.toLowerCase().includes(heroSearch.trim().toLowerCase()))
+                      .slice(0, 10)
+                      .map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          role="option"
+                          aria-selected={heroCategoryId === String(c.id)}
+                          className="btn btn-ghost btn-sm"
+                          style={{ justifyContent: "flex-start", textAlign: "left" }}
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setHeroCategoryId(String(c.id));
+                            setHeroSearch(c.name);
+                            setHeroCatOpen(false);
+                          }}
+                        >
+                          {c.name}
+                        </button>
+                      ))}
+                    {categories.filter((c) => c.name.toLowerCase().includes(heroSearch.trim().toLowerCase())).length === 0 && (
+                      <span className="ek-small text-muted" style={{ padding: "0.4rem 0.6rem" }}>
+                        Press Find Services to search “{heroSearch.trim()}”
+                      </span>
+                    )}
+                  </div>
+                )}
               </label>
 
               <label className="ek-search-field">

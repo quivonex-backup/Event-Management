@@ -41,6 +41,35 @@ export default function LocationFields({
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [noMatch, setNoMatch] = useState(false);
+  const [placeSearch, setPlaceSearch] = useState("");
+  const [searchedPlaces, setSearchedPlaces] = useState<CatalogPlace[]>([]);
+  const [searchingPlaces, setSearchingPlaces] = useState(false);
+  const [placeOpen, setPlaceOpen] = useState(false);
+
+  // Allow people who do not know their district or taluka to find a place by name.
+  useEffect(() => {
+    const query = placeSearch.trim();
+    if (query.length < 1) {
+      setSearchedPlaces([]);
+      setSearchingPlaces(false);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      setSearchingPlaces(true);
+      searchCities({ ...(stateId ? { state_id: Number(stateId) } : {}), search: query, page_size: 50 })
+        .then(result => {
+          if (!active) return;
+          setSearchedPlaces(result.results.map(row => ({
+            id: row.id, name: row.name, pincode: "",
+            state: { id: row.state_id, name: row.state },
+          })));
+        })
+        .catch(() => { if (active) setSearchedPlaces([]); })
+        .finally(() => { if (active) setSearchingPlaces(false); });
+    }, 250);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [placeSearch, stateId]);
 
   function change(state: Id, city: CatalogPlace | undefined, nextPin: string) {
     setLocalPin(nextPin);
@@ -117,6 +146,7 @@ export default function LocationFields({
   const needDistrict = parents.length > 0 && !districtId;
   const options = matched ? activeTalukas(matches.talukas, Number(stateId), districtId || undefined) : talukas;
   const towns = matched ? matches.places.filter(p => p.state.id === stateId && (!districtId || p.district?.id === districtId) && (!talukaId || p.taluka?.id === talukaId)) : places;
+  const townOptions = placeSearch.trim().length >= 2 ? searchedPlaces : towns;
   const waiting = code && !matched && !noMatch && !error;
   const star = required ? " *" : "";
   return (
@@ -176,17 +206,53 @@ export default function LocationFields({
       </label>
       <label className="field">
         <span>City / Village{star}</span>
-        <SearchableSelect required={required} value={cityId} disabled={disabled || loading || !towns.length} onChange={e => {
-          const city = towns.find(p => p.id === Number(e.target.value));
-          if (city?.district) setDistrictId(city.district.id);
-          if (city?.taluka) setTalukaId(city.taluka.id);
-          if (!matched) setManualPin(city?.pincode ?? "");
-          change(stateId, city, matched ? pin : city?.pincode || (noMatch ? pin : ""));
-        }}>
-          <option value="">{loading ? "Loading..." : options.length && !talukaId && !matched ? "Select taluka first" : "Select city / village"}</option>
-          {cityId && !towns.some(p => p.id === cityId) && <option value={cityId}>{cityName || "Saved city"}</option>}
-          {towns.map(p => <option key={p.id} value={p.id}>{p.name}{p.pincode ? " (" + p.pincode + ")" : ""}</option>)}
-        </SearchableSelect>
+        <div className="location-place-combo">
+          <input type="search" role="combobox" aria-autocomplete="list" aria-expanded={placeOpen}
+            aria-controls="location-place-options" required={required} disabled={disabled}
+            value={placeSearch || (cityId ? cityName || "" : "")}
+            placeholder="Type a city or village" autoComplete="off"
+            onFocus={() => setPlaceOpen(true)}
+            onChange={e => {
+              const value = e.target.value;
+              setPlaceSearch(value);
+              setPlaceOpen(true);
+              if (cityId) change(stateId, undefined, matched || noMatch ? pin : "");
+            }}
+            onKeyDown={e => {
+              if (e.key === "Escape") setPlaceOpen(false);
+              if (e.key === "Enter" && placeOpen && townOptions.length) {
+                e.preventDefault();
+                const city = townOptions[0];
+                setPlaceSearch(city.name);
+                setPlaceOpen(false);
+                const nextState = city.state?.id ?? stateId;
+                if (city.district) setDistrictId(city.district.id);
+                if (city.taluka) setTalukaId(city.taluka.id);
+                if (!matched) setManualPin(city.pincode ?? "");
+                change(nextState, city, matched ? pin : city.pincode || (noMatch ? pin : ""));
+              }
+            }} />
+          {placeOpen && placeSearch.trim().length >= 1 && (
+            <div id="location-place-options" className="location-place-options" role="listbox">
+              {searchingPlaces ? <div className="location-place-empty">Searching places…</div>
+                : townOptions.length ? townOptions.slice(0, 50).map(city => (
+                  <button key={city.id} type="button" role="option" aria-selected={city.id === cityId}
+                    onMouseDown={event => event.preventDefault()}
+                    onClick={() => {
+                      setPlaceSearch(city.name);
+                      setPlaceOpen(false);
+                      const nextState = city.state?.id ?? stateId;
+                      if (city.district) setDistrictId(city.district.id);
+                      if (city.taluka) setTalukaId(city.taluka.id);
+                      if (!matched) setManualPin(city.pincode ?? "");
+                      change(nextState, city, matched ? pin : city.pincode || (noMatch ? pin : ""));
+                    }}>
+                    {city.name}{city.state?.name ? `, ${city.state.name}` : ""}
+                  </button>
+                )) : <div className="location-place-empty">No matching city or village</div>}
+            </div>
+          )}
+        </div>
       </label>
       {waiting && <small role="status">Checking pincode...</small>}
       {noMatch && <small role="status">No match for this pincode. Choose your location manually.</small>}

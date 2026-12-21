@@ -88,6 +88,10 @@ export type PublicListingDetail = PublicListingCard & {
     business_name: string;
     city?: string | null;
     state?: string | null;
+    phone?: string | null;
+    phone_number?: string | null;
+    mobile?: string | null;
+    whatsapp_number?: string | null;
     about?: string;
     photo?: string | null;
     photo_url?: string | null;

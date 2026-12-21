@@ -180,17 +180,30 @@ export function ServiceDetailsPage() {
     readChoices(venueInfo?.description ?? locationInfo.description).cities[0]?.name
   );
   const city = venueCity || [listing?.supplier?.city || listing?.supplier_city, listing?.supplier?.state].filter(Boolean).join(", ");
+  const supplierPhone = listing?.supplier?.whatsapp_number || listing?.supplier?.phone || listing?.supplier?.phone_number || listing?.supplier?.mobile || "";
+  const supplierPhoneDigits = supplierPhone.replace(/\D/g, "");
+  const whatsappNumber = supplierPhoneDigits.length === 10 ? `91${supplierPhoneDigits}` : supplierPhoneDigits;
+  const dialNumber = supplierPhoneDigits.length === 10 ? `+91${supplierPhoneDigits}` : `+${supplierPhoneDigits}`;
+  const contactMessage = encodeURIComponent(`Hi ${name || listing?.title || "there"}, I’m interested in your event service.`);
   const rating = reviewSummary?.average ?? listing?.rating_average;
   const count = reviewSummary?.count ?? listing?.rating_count ?? reviews.length;
   const unit = formatPriceUnit(listing?.price_unit);
   const otherRates = venueRates.filter(([key]) => venue?.[key]);
-  const showVideos = videoMedia.length > 0 && (videos || !imageMedia.length);
-  const mediaCount = showVideos ? videoMedia.length : imageMedia.length;
+  const portfolioImages = imageMedia;
+  const showVideos = videoMedia.length > 0 && (videos || !portfolioImages.length);
+  const mediaCount = showVideos ? videoMedia.length : portfolioImages.length;
+  const hasPricing = menuInfo.menus.length > 0 || locationInfo.rates.length > 0;
+  const navItems: [string, string][] = [
+    ["projects", "Portfolio"],
+    ["about", "About"],
+    ...(hasPricing ? [["menus", "Menus"] as [string, string]] : []),
+    ["reviews", "Reviews"],
+  ];
 
   useEffect(() => {
     if (!listing || loading) return;
     function trackSection() {
-      const current = ["reviews", "about"].find(id => {
+      const current = ["reviews", "menus", "about"].find(id => {
         const element = document.getElementById(id);
         return element && element.getBoundingClientRect().top <= 210;
       });
@@ -211,8 +224,7 @@ export function ServiceDetailsPage() {
   }
 
   return (
-    <div className="container ek-page service-profile">
-
+    <div className="container ek-page sd-page">
       <Breadcrumbs
         items={[
           { label: "Home", to: "/" },
@@ -242,268 +254,261 @@ export function ServiceDetailsPage() {
           </Link>
         </div>
       ) : (
-        <article className="sp-body">
-          <header className="sp-intro">
-            {imageMedia.length ? (
-              <button className="sp-cover" onClick={() => setLightboxIndex(0)}>
-                <img src={imageMedia[0].url} alt={imageMedia[0].caption} style={{ maxHeight: "360px", width: "100%", objectFit: "cover" }} />
-              </button>
-            ) : videoMedia.length ? (
-              <video className="sp-cover" controls src={videoMedia[0].file_url!} style={{ maxHeight: "360px", width: "100%", objectFit: "cover" }} />
-            ) : <div className="sp-cover sp-sample">
-              <img src={sampleImage(listing.category.name)} alt="" style={{ maxHeight: "360px", width: "100%", objectFit: "cover" }} />
-              <span>Illustrative photo</span>
-            </div>}
-            <div className="sp-box sp-identity">
-              <div className="sp-row">
-                <div>
-                  <div className="sp-badges">
-                    <span className="sp-category">{listing.category.name}</span>
-                    <span className="sp-verified-pill">✓ KYC Verified</span>
-                  </div>
-                  <h1>{name || listing.title}</h1>
-                  {city && <a href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(city)} target="_blank" rel="noreferrer" style={{ color: "var(--muted)", fontSize: "0.92rem" }}>📍 {city} · View map ↗</a>}
-                </div>
-                <a href="#reviews" className="sp-rating">
-                  {rating != null ? <strong>★ {Number(rating).toFixed(1)}</strong> : <span>New Vendor</span>}
-                  <span>{count} {count === 1 ? "review" : "reviews"}</span>
+        <article>
+          {/* Identity card */}
+          <header className="sd-ident">
+            <div>
+              <span className="sd-pill">{listing.category.name}</span>
+              <span className="sd-pill sd-ok">✓ KYC Verified</span>
+              <h1>{name || listing.title}</h1>
+              {city && (
+                <a href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(city)} target="_blank" rel="noreferrer">
+                  📍 {city} · View map ↗
                 </a>
-              </div>
-              <div className="sp-actions">
-                {(imageMedia.length > 0 || videoMedia.length > 0) && <a href="#projects">{imageMedia.length ? `📷 ${imageMedia.length} Photos` : "🎬 Videos"}</a>}
-                <button aria-pressed={saved} onClick={() => toggleShortlist(listing.id, listing.business_name)}>{saved ? "♥ Saved" : "♡ Shortlist"}</button>
-                <a href="#reviews">★ Reviews</a>
-                <button onClick={share}>↗ Share</button>
-              </div>
+              )}
+            </div>
+            <div className="sd-ident-side">
+              <button type="button" className="sd-btn" aria-pressed={saved} onClick={() => toggleShortlist(listing.id, listing.business_name)}>
+                {saved ? "♥ Saved" : "♡ Shortlist"}
+              </button>
+              <button type="button" className="sd-btn" onClick={share}>↗ Share</button>
+              <a href="#reviews" className="sd-score">
+                {rating != null ? <b>★ {Number(rating).toFixed(1)}</b> : <b>New</b>}
+                <small>{rating != null ? `${count} ${count === 1 ? "review" : "reviews"}` : "Vendor"}</small>
+              </a>
+            </div>
+            <div className="sd-ident-contact" aria-label="Contact this supplier">
+              <a className="sd-message-action" href="#enquiry">Message</a>
+              {supplierPhoneDigits && <>
+                <a className="sd-whatsapp-action" href={`https://wa.me/${whatsappNumber}?text=${contactMessage}`} target="_blank" rel="noreferrer">WhatsApp</a>
+                <a href={`sms:${dialNumber}?body=${contactMessage}`}>SMS</a>
+                <a href={`tel:${dialNumber}`}>Call</a>
+              </>}
             </div>
           </header>
 
-          <aside className="sp-side" id="enquiry">
-            <section className="sp-box sp-price">
-              <details>
-                <summary>Price estimate <span>Pricing info ⌄</span></summary>
-                <p>{formatINR(listing.price)} × {quantity} = <b>{formatINR(Number(listing.price) * quantity)}</b>. Confirm inclusions and any additional costs with the supplier.</p>
-              </details>
-              <div className="sp-row">
-                <div><small>{venue ? venueUnits[listing.price_unit] : listing.category.name}</small><h3>{listing.title}</h3></div>
-                <div><strong>{formatINR(listing.price)}</strong><small>{unit}</small></div>
-              </div>
-              <div className="sp-price-trust">
-                <span>✓ Zero booking fee</span>
-                <span>⚡ Quotes in 24h</span>
-              </div>
-              {venue && otherRates.length > 0 && (
-                <div className="sp-venue-rates">
-                  <small>Other rates · Not included in the package total</small>
-                  {otherRates.map(([key, label]) => <div key={key}>
-                    <span>{label}</span><b>{formatINR(venue[key])}</b>
-                  </div>)}
-                </div>
-              )}
-            </section>
-            {locationInfo.rates.length > 0 && <section className="sp-box sp-menus">
-              <h2>Venue pricing</h2>
-              {locationInfo.rates.map((rate, index) => <div key={index}>
-                <strong style={{ flexBasis: "100%" }}>{rate.name}</strong>
-                {rate.inside && <span>Inside · {formatINR(rate.inside)} {unit}</span>}
-                {rate.outside && <span>Outside · {formatINR(rate.outside)} {unit}</span>}
-              </div>)}
-            </section>}
-            {menuInfo.menus.length > 0 && <section className="sp-box sp-menus">
-              <h2>Menus &amp; pricing</h2>
-              {menuInfo.menus.map((menu, index) => <div key={index}>
-                <strong>{menu.name}</strong>
-                <b>{formatINR(menu.price)} per plate</b>
-                {menu.items && <small>{menu.items}</small>}
-              </div>)}
-            </section>}
-            <section className="sp-box sp-request">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                <h3>Plan your event</h3>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleAddToPackage}>+ Add to package</button>
-              </div>
-              <div className="sp-pair">
-                <label className="field">Event date
-                  <input id="event-date" type="date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} />
-                </label>
-                <label className="field">Quantity
-                  <input type="number" min="1" value={quantity} onChange={e => setQuantity(Math.max(1, Math.floor(Number(e.target.value)) || 1))} />
-                </label>
-              </div>
-              <label className="field">Event details
-                <textarea rows={3} value={bookingNotes} onChange={e => setBookingNotes(e.target.value)} placeholder="Guest count, venue and special requests" />
-              </label>
-              <button className="btn btn-primary" onClick={handleBuildWithListing}>Continue to package builder →</button>
-              <small>Review your request before sending. Contact details unlock once our team connects you.</small>
-              <div className="sp-compare"><CompareToggle listing={listing} /> <ComparisonLinks /></div>
-            </section>
-            <Link to="/contact">Report an issue</Link>
-          </aside>
-
-          <nav className="sp-box sp-nav" aria-label="Supplier sections">
-            {["projects", "about", "reviews"].map(id => (
-              <a key={id} href={"#" + id} aria-current={section === id ? "location" : undefined}>{id}</a>
+          {/* Sticky tabs */}
+          <nav className="sd-tabs" aria-label="Supplier sections">
+            {navItems.map(([id, label]) => (
+              <a key={id} href={"#" + id} aria-current={section === id ? "location" : undefined}>{label}</a>
             ))}
             <a href="#enquiry">Contact</a>
           </nav>
-          <section id="projects" className="sp-box sp-projects">
-            {mediaCount > 0 && <div className="sp-tabs">
-              <button aria-pressed={!showVideos} disabled={!imageMedia.length} onClick={() => { setVideos(false); setExpanded(false); }}>Portfolio ({imageMedia.length})</button>
-              <button aria-pressed={showVideos} disabled={!videoMedia.length} onClick={() => { setVideos(true); setExpanded(false); }}>Videos ({videoMedia.length})</button>
-            </div>}
-            {!mediaCount && <div className="sp-empty"><h3>Portfolio</h3><p>This supplier hasn’t added photos or videos yet.</p></div>}
-            <div className="sp-gallery">
-              {showVideos ? videoMedia.slice(0, expanded ? undefined : 12).map(m =>
-                <video key={m.id} src={m.file_url!} controls preload="metadata" aria-label={m.caption || listing.title} />
-              ) : imageMedia.slice(0, expanded ? undefined : 12).map((m,i) =>
-                <button key={i} onClick={() => setLightboxIndex(i)}><img loading="lazy" src={m.url} alt={m.caption} /></button>
-              )}
-            </div>
-            {mediaCount > 12 && <button className="btn btn-secondary" onClick={() => setExpanded(!expanded)}>{expanded ? "Show less" : "View " + (mediaCount - 12) + " more"}</button>}
-          </section>
-          <section id="about" className="sp-box sp-info">
-            <h2>About {name} · {listing.category.name}</h2>
-          <div>
-            <h3 style={{ marginTop: 0 }}>Service Overview</h3>
-            <p className="text-muted" style={{ margin: 0, whiteSpace: "pre-line" }}>
-              {locationInfo.description || "No detailed service description provided."}
-            </p>
-          </div>
 
-          {listing.supplier?.about && (
-            <div style={{ borderTop: "1px solid var(--border)", paddingTop: "0.9rem" }}>
-              <h4 style={{ margin: "0 0 0.35rem" }}>About {listing.supplier.business_name}</h4>
-              <p className="text-muted ek-small" style={{ margin: 0, whiteSpace: "pre-line" }}>
-                {listing.supplier.about}
-              </p>
-            </div>
-          )}
-
-          {listing.event_types && listing.event_types.length > 0 && (
-            <div style={{ borderTop: "1px solid var(--border)", paddingTop: "0.9rem" }}>
-              <h4 style={{ margin: "0 0 0.45rem" }}>Suitable Event Types</h4>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-                {listing.event_types.map((ev) => (
-                  <span key={ev.id} className="badge">
-                    {ev.name}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-          <h3 style={{ margin: 0 }}>Cities Served</h3>
-          {listing.serves_all_cities ? (
-            <span className="badge">All cities (Pan India)</span>
-          ) : !listing.cities || listing.cities.length === 0 ? (
-            <p className="text-muted" style={{ margin: 0 }}>
-              Primary location: {[listing.supplier?.city || listing.supplier_city, listing.supplier?.state].filter(Boolean).join(", ") || "Not specified"}
-            </p>
-          ) : (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-              {listing.cities.map((c) => (
-                <span key={c.id} className="badge">
-                  📍 {c.name}, {c.state_code}
-                </span>
-              ))}
-            </div>
-          )}
-          </section>
-          <section id="reviews" className="sp-box sp-info">
-          <h3 style={{ margin: 0 }}>Supplier Reviews</h3>
-          {reviewSummary && reviewSummary.count > 0 && (
-            <div className="ek-review-summary-grid">
-              <div style={{ textAlign: "center" }}>
-                <strong style={{ fontSize: "2.25rem", color: "var(--primary)" }}>
-                  {reviewSummary.average != null
-                    ? Number(reviewSummary.average).toFixed(1)
-                    : "—"}
-                </strong>
-                <div className="text-muted ek-caption">{reviewSummary.count} reviews</div>
-              </div>
-              <div style={{ display: "grid", gap: "0.3rem" }}>
-                {["5", "4", "3", "2", "1"].map((star) => {
-                  const c = reviewSummary.stars?.[star] ?? 0;
-                  const pct = reviewSummary.count
-                    ? Math.round((c / reviewSummary.count) * 100)
-                    : 0;
-                  return (
-                    <div key={star} style={{ display: "grid", gridTemplateColumns: "2.2rem 1fr 2.2rem", gap: "0.5rem", alignItems: "center", fontSize: "0.82rem" }}>
-                      <span>{star}★</span>
-                      <div style={{ height: "8px", borderRadius: "999px", background: "var(--soft)", overflow: "hidden" }}>
-                        <div style={{ width: `${pct}%`, height: "100%", background: "var(--primary)" }} />
-                      </div>
-                      <span className="text-muted">{c}</span>
+          <div className="sd-grid">
+            <main>
+              <section id="projects" className="sd-sec">
+                <h2>Portfolio</h2>
+                {mediaCount > 0 ? (
+                  <>
+                    <div className="sd-chips">
+                      <button type="button" className="sd-chip" aria-pressed={!showVideos} disabled={!portfolioImages.length}
+                        onClick={() => { setVideos(false); setExpanded(false); }}>Photos ({portfolioImages.length})</button>
+                      <button type="button" className="sd-chip" aria-pressed={showVideos} disabled={!videoMedia.length}
+                        onClick={() => { setVideos(true); setExpanded(false); }}>Videos ({videoMedia.length})</button>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+                    <div className="sd-gallery" data-count={Math.min(mediaCount, 12)}>
+                      {showVideos
+                        ? videoMedia.slice(0, expanded ? undefined : 12).map(media => (
+                            <video key={media.id} src={media.file_url!} controls preload="metadata"
+                              aria-label={media.caption || listing.title} />
+                          ))
+                        : portfolioImages.slice(0, expanded ? undefined : 12).map((media, index) => (
+                            <button key={index} type="button"
+                              className={index === 0 && portfolioImages.length >= 4 ? "sd-photo sd-photo-featured" : "sd-photo"}
+                              onClick={() => setLightboxIndex(index)} aria-label={`Open portfolio photo ${index + 1}`}>
+                              <img loading={index === 0 ? "eager" : "lazy"} src={media.url} alt={media.caption} />
+                              {index === 0 && <span className="sd-photo-label"><strong>Portfolio</strong>
+                                <small>{portfolioImages.length} photos &middot; tap to view</small></span>}
+                            </button>
+                          ))}
+                    </div>
+                    {mediaCount > 12 && (
+                      <button type="button" className="sd-btn" style={{ marginTop: ".8rem" }} onClick={() => setExpanded(!expanded)}>
+                        {expanded ? "Show less" : `View ${mediaCount - 12} more`}
+                      </button>
+                    )}
+                  </>
+                ) : <p>This supplier hasn&#39;t added photos or videos yet.</p>}
+              </section>
 
-          {reviewsFailed ? (
-            <div className="alert alert-error" role="alert">
-              Reviews could not be loaded.{" "}
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReviewAttempt((attempt) => attempt + 1)}>Retry</button>
-            </div>
-          ) : reviews.length === 0 ? (
-            <p className="text-muted" style={{ margin: 0 }}>
-              No verified customer reviews yet.
-            </p>
-          ) : (
-            reviews.map((rev) => (
-              <div key={rev.id} style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem", display: "grid", gap: "0.35rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.4rem" }}>
-                  <strong>{rev.customer_name} · ★ {rev.rating}/5</strong>
-                  <span className="badge">{rev.event_type} · {rev.service}</span>
-                </div>
-                {rev.comment && <p style={{ margin: 0 }}>{rev.comment}</p>}
-                {rev.supplier_reply && (
-                  <div className="card" style={{ background: "var(--soft)", padding: "0.65rem 0.85rem", fontSize: "0.88rem" }}>
-                    <strong>Supplier Reply:</strong> {rev.supplier_reply}
+              <section id="about" className="sd-sec">
+                <h2>About {name} &middot; {listing.category.name}</h2>
+                <p style={{ whiteSpace: "pre-line" }}>
+                  {locationInfo.description || "No detailed service description provided."}
+                </p>
+                {listing.supplier?.about && <>
+                  <h3>About {listing.supplier.business_name}</h3>
+                  <p style={{ whiteSpace: "pre-line" }}>{listing.supplier.about}</p>
+                </>}
+                {listing.event_types?.length ? <>
+                  <h3>Suitable event types</h3>
+                  <div className="sd-chips">
+                    {listing.event_types.map(event => <span key={event.id} className="sd-chip">{event.name}</span>)}
+                  </div>
+                </> : null}
+                <h3>Cities served</h3>
+                {listing.serves_all_cities ? (
+                  <div className="sd-chips"><span className="sd-chip">All cities (Pan India)</span></div>
+                ) : !listing.cities?.length ? (
+                  <p>Primary location: {[listing.supplier?.city || listing.supplier_city, listing.supplier?.state].filter(Boolean).join(", ") || "Not specified"}</p>
+                ) : (
+                  <div className="sd-chips">
+                    {listing.cities.map(place => <span key={place.id} className="sd-chip">{place.name}, {place.state_code}</span>)}
                   </div>
                 )}
-              </div>
-            ))
-          )}
-          </section>
-          {!!listing.similar?.length && (
-            <section className="sp-box sp-info">
-              <div className="sp-row">
-                <h2>Similar suppliers in {listing.category.name}</h2>
-                <Link to={"/services?category=" + listing.category.id}>View more</Link>
-              </div>
-              <div className="sp-similar">
-                {listing.similar.map(sim => (
-                  <Link key={sim.id} to={"/services/" + sim.id}>
-                    {sim.cover?.file_url && sim.cover.media_type !== "VIDEO" ?
-                      <img src={sim.cover.file_url} alt={sim.title} loading="lazy" /> :
-                      <img src={sampleImage(sim.category.name)} alt="" loading="lazy" />}
-                    <strong>{sim.business_name || sim.title}</strong>
-                    <small>{sim.supplier_city} {sim.rating_average != null && "★ " + Number(sim.rating_average).toFixed(1)}</small>
-                    <b>{formatINR(sim.price)} {formatPriceUnit(sim.price_unit)}</b>
-                  </Link>
-                ))}
-              </div>
-            </section>
-          )}
-        </article>
-      )}
+              </section>
 
-      {listing && (
-        <div className="ek-mobile-sticky-bar">
-          <div>
-            <div className="ek-caption text-muted">Price</div>
-            <strong style={{ color: "var(--primary)" }}>{formatINR(listing.price)}</strong>
+              {hasPricing && (
+                <section id="menus" className="sd-sec">
+                  {locationInfo.rates.length > 0 && (
+                    <>
+                      <h2>Venue pricing</h2>
+                      <div className="sd-tickets">
+                        {locationInfo.rates.map((rate, index) => (
+                          <div key={index} className="sd-ticket">
+                            <small>{rate.name}</small>
+                            {rate.inside && <b>Inside · {formatINR(rate.inside)} {unit}</b>}
+                            {rate.outside && <b>Outside · {formatINR(rate.outside)} {unit}</b>}
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  {menuInfo.menus.length > 0 && (
+                    <>
+                      <h2 style={locationInfo.rates.length ? { marginTop: "1.6rem" } : undefined}>Menus &amp; pricing</h2>
+                      <div className="sd-tickets">
+                        {menuInfo.menus.map((menu, index) => (
+                          <div key={index} className="sd-ticket">
+                            <small>{menu.name}</small>
+                            <b>{formatINR(menu.price)} per plate</b>
+                            {menu.items && <small>{menu.items}</small>}
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </section>
+              )}
+
+              <section id="reviews" className="sd-sec">
+                <h2>Supplier reviews</h2>
+                {reviewSummary && reviewSummary.count > 0 && (
+                  <div className="sd-rev">
+                    <div className="sd-big">
+                      {reviewSummary.average != null ? Number(reviewSummary.average).toFixed(1) : "—"}
+                      <small>{reviewSummary.count} reviews</small>
+                    </div>
+                    <div>
+                      {["5", "4", "3", "2", "1"].map((star) => {
+                        const c = reviewSummary.stars?.[star] ?? 0;
+                        const pct = reviewSummary.count ? Math.round((c / reviewSummary.count) * 100) : 0;
+                        return (
+                          <div key={star} className="sd-bar">
+                            <span>{star}★</span>
+                            <i><s style={{ width: `${pct}%` }} /></i>
+                            <span>{c}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {reviewsFailed ? (
+                  <div className="alert alert-error" role="alert">
+                    Reviews could not be loaded.{" "}
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReviewAttempt((attempt) => attempt + 1)}>Retry</button>
+                  </div>
+                ) : reviews.length === 0 ? (
+                  <p>No verified customer reviews yet.</p>
+                ) : (
+                  reviews.map((rev) => (
+                    <div key={rev.id} className="sd-quote">
+                      <div className="sd-quote-top">
+                        <strong>{rev.customer_name} · ★ {rev.rating}/5</strong>
+                        <span className="sd-pill">{rev.event_type} · {rev.service}</span>
+                      </div>
+                      {rev.comment && <p>{rev.comment}</p>}
+                      {rev.supplier_reply && (
+                        <div className="sd-reply"><b>Supplier reply:</b> {rev.supplier_reply}</div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </section>
+
+            </main>
+
+            {/* Booking card */}
+            <aside id="enquiry" className="sd-book">
+              <small>{venue ? venueUnits[listing.price_unit] : listing.title}</small>
+              <div className="sd-price">{formatINR(listing.price)} <small>{unit}</small></div>
+              <div className="sd-trust"><span>✓ Zero booking fee</span><span>⚡ Quotes in 24h</span></div>
+
+              {venue && otherRates.length > 0 && (
+                <div className="sd-rates">
+                  <small>Other rates · Not included in the package total</small>
+                  {otherRates.map(([key, label]) => (
+                    <div key={key}><span>{label}</span><b>{formatINR(venue[key])}</b></div>
+                  ))}
+                </div>
+              )}
+
+              <div className="sd-pair">
+                <label>Event date
+                  <input id="event-date" type="date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} />
+                </label>
+                <label>Quantity
+                  <input type="number" min="1" value={quantity} onChange={e => setQuantity(Math.max(1, Math.floor(Number(e.target.value)) || 1))} />
+                </label>
+              </div>
+              <label>Event details
+                <textarea rows={3} value={bookingNotes} onChange={e => setBookingNotes(e.target.value)} placeholder="Guest count, venue and special requests" />
+              </label>
+
+              <div className="sd-total">
+                <span>{formatINR(listing.price)} × {quantity}</span>
+                <b>{formatINR(Number(listing.price) * quantity)}</b>
+              </div>
+              <small className="sd-note">Estimate only. Confirm inclusions and any additional costs with the supplier.</small>
+
+              <button type="button" className="sd-go" onClick={handleBuildWithListing}>Continue to package builder →</button>
+              <button type="button" className="sd-go sd-alt" onClick={handleAddToPackage}>+ Add to package</button>
+              <small className="sd-note">Review your request before sending. {supplierPhoneDigits ? "You can also contact the supplier directly:" : "Contact details unlock once our team connects you."}</small>
+              {supplierPhoneDigits && (
+                <div className="sd-direct-contact" aria-label="Contact supplier directly">
+                  <a className="sd-contact-whatsapp" href={`https://wa.me/${whatsappNumber}?text=${contactMessage}`} target="_blank" rel="noreferrer">WhatsApp</a>
+                  <a href={`sms:${dialNumber}?body=${contactMessage}`}>SMS</a>
+                  <a href={`tel:${dialNumber}`}>Call</a>
+                </div>
+              )}
+              <div className="sd-compare"><CompareToggle listing={listing} /> <ComparisonLinks /></div>
+              <Link to="/contact" className="sd-report">Report an issue</Link>
+            </aside>
+              {!!listing.similar?.length && (
+                <section className="sd-sec sd-similar-section">
+                  <h2>Similar suppliers in {listing.category.name}</h2>
+                  <div className="sd-scroll">
+                    {listing.similar.map(sim => (
+                      <Link key={sim.id} to={"/services/" + sim.id} className="sd-sim">
+                        {sim.cover?.file_url && sim.cover.media_type !== "VIDEO"
+                          ? <img src={sim.cover.file_url} alt={sim.title} loading="lazy" />
+                          : <img src={sampleImage(sim.category.name)} alt="" loading="lazy" />}
+                        <p>
+                          <b>{sim.business_name || sim.title}</b>
+                          <small>{sim.supplier_city} {sim.rating_average != null && "★ " + Number(sim.rating_average).toFixed(1)}</small>
+                          {formatINR(sim.price)} {formatPriceUnit(sim.price_unit)}
+                        </p>
+                      </Link>
+                    ))}
+                  </div>
+                  <Link className="sd-more" to={"/services?category=" + listing.category.id}>View more suppliers</Link>
+                </section>
+              )}
           </div>
-          <div style={{ display: "flex", gap: "0.45rem" }}>
-            <button type="button" className="btn btn-primary btn-sm" onClick={handleAddToPackage}>
-              + Package
-            </button>
-            <button type="button" className="btn btn-accent btn-sm" onClick={handleBuildWithListing}>
-              Build Request
-            </button>
-          </div>
-        </div>
+        </article>
       )}
 
       {lightboxIndex !== null && (

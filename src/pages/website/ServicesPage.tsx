@@ -153,6 +153,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [categoryError, setCategoryError] = useState("");
   const [categoryReload, setCategoryReload] = useState(0);
+  const [categorySearch, setCategorySearch] = useState("");
   const [eventTypes, setEventTypes] = useState<EventTypeItem[]>([]);
   const [states, setStates] = useState<StateItem[]>([]);
   const [selectedPlace, setSelectedPlace] = useState<{ id: number; name: string }>();
@@ -325,36 +326,6 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           options={[{ value: "", label: "All venue types" }, { value: "hall", label: "Halls" },
             ...(venueTypes.length ? venueTypes : VENUE_SEARCH_TYPES.map(type => ({ value: type.search, label: type.label })))]}
           onChange={value => updateFilters({ venue_type: value })} />}
-        <LocationFields key={locationReset} states={states} stateId={Number(selectedStateId) || ""}
-          cityId={Number(selectedCityId) || ""} cityName={area || undefined}
-          onChange={value => {
-            setSelectedPlace(value.cityId ? { id: value.cityId, name: value.cityName } : undefined);
-            if (String(value.stateId) !== selectedStateId || String(value.cityId) !== selectedCityId)
-              updateFilters({ state_id: String(value.stateId), city_id: String(value.cityId) });
-          }} />
-        <div className="field ek-budget-field">
-          <span>Price Range (₹)</span>
-          <details name="supplier-filter" className="ek-budget-dropdown" onKeyDown={(event) => {
-            if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
-          }}>
-            <summary>{minPrice || maxPrice ? `₹${minPrice || "0"} – ${maxPrice ? `₹${maxPrice}` : "Any"}` : "Any budget"}</summary>
-            <div className="ek-budget-popover">
-              <label className="field"><span>Minimum price</span>
-                <input type="number" min="0" placeholder="Min ₹" value={minPrice}
-                  onChange={(e) => updateFilters({ min_price: e.target.value }, true)} />
-              </label>
-              <label className="field"><span>Maximum price</span>
-                <input type="number" min="0" placeholder="Max ₹" value={maxPrice}
-                  onChange={(e) => updateFilters({ max_price: e.target.value }, true)} />
-              </label>
-              <button type="button" className="btn btn-ghost btn-sm"
-                onClick={() => updateFilters({ min_price: "", max_price: "" })}>Reset budget</button>
-            </div>
-          </details>
-        </div>
-        <SupplierDropdown label="Event Type" value={selectedEventTypeId}
-          options={[{ value: "", label: "All Events" }, ...eventTypes.map((event) => ({ value: String(event.id), label: event.name }))]}
-          onChange={(value) => updateFilters({ event_type_id: value })} />
       </div>
     );
   }
@@ -524,21 +495,28 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         .service-details-link::after { content: ""; position: absolute; inset: 0; z-index: 1; }
         .ek-search-layout article.card-interactive :is(button,a:not(.service-details-link)) { position: relative; z-index: 2; }
         .ek-search-layout article:has(.service-details-link:focus-visible) { outline: 3px solid var(--primary); }
-        .ek-services .ek-compact-search { padding: .6rem .7rem; margin: .4rem 0 1rem; position: relative; z-index: 3; }
-        .ek-services .ek-compact-row { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: .8rem; align-items: end; }
+        .ek-services .ek-compact-search { padding: .55rem .65rem; margin: .35rem 0 .75rem; position: relative; z-index: 3; }
+        .ek-services .ek-compact-row { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: .55rem; align-items: end; }
         .ek-services .ek-compact-row .ek-horizontal-filters { display: contents; }
-        .ek-services .ek-compact-row .field { display: grid; gap: .25rem; margin: 0; min-width: 0; }
-        .ek-services .ek-compact-row .field > span { font-size: .78rem; line-height: 1.2; font-weight: 500; white-space: nowrap; }
-        .ek-services .ek-compact-row input, .ek-services .ek-compact-row select, .ek-budget-dropdown summary { box-sizing: border-box; width: 100%; min-width: 0; height: 2.6rem; min-height: 2.6rem; padding: .35rem .45rem; font-size: .75rem; border: 1px solid #ddd; border-radius: 5px; background: white; color: #444; }
-        .ek-services .ek-clear-filters { height: 2.6rem; min-height: 2.6rem; padding: 0 .35rem; white-space: nowrap; font-size: .72rem; }
+        .ek-services .ek-compact-row .field { display: grid; gap: .2rem; margin: 0; min-width: 0; }
+        .ek-services .ek-compact-row .field > span { font-size: .72rem; line-height: 1.15; font-weight: 550; white-space: nowrap; }
+        .ek-services .ek-compact-row input, .ek-services .ek-compact-row select, .ek-budget-dropdown summary { box-sizing: border-box; width: 100%; min-width: 0; height: 2.25rem; min-height: 2.25rem; padding: .3rem .55rem; font-size: .78rem; border: 1px solid #ddd; border-radius: 6px; background: white; color: #444; }
+        .ek-services .ek-clear-filters { height: 2.25rem; min-height: 2.25rem; padding: 0 .4rem; white-space: nowrap; font-size: .75rem; }
         .ek-budget-dropdown { position: relative; min-width: 0; }
         .ek-budget-dropdown summary { cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.35rem; }
         .ek-budget-dropdown summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
         .ek-budget-popover { position: absolute; top: calc(100% + .4rem); left: 0; width: min(17rem,75vw); padding: .8rem; display: grid; gap: .7rem; background: white; border: 1px solid var(--border); border-radius: 7px; box-shadow: 0 8px 24px #00000018; z-index: 5; }
         .ek-services.ek-venues .ek-compact-query { grid-column: span 3; }
         .ek-services:not(.ek-venues) .ek-compact-query { grid-column: span 4; }
+        .ek-services .ek-compact-row .location-fields { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .55rem; }
+        .ek-services .ek-compact-row .location-fields .field { gap: .2rem; }
+        .ek-services .ek-compact-row .location-fields input,
+        .ek-services .ek-compact-row .location-fields select { height: 2.25rem; min-height: 2.25rem; padding: .3rem .55rem; font-size: .78rem; }
+        .ek-services .ek-compact-row .location-fields .ek-sselect-trigger { height: 2.25rem; min-height: 2.25rem; padding: .3rem .55rem; font-size: .78rem; }
         @media (max-width: 48rem) {
           .ek-services .ek-compact-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+          .ek-services .ek-compact-row .location-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+          .ek-services .ek-compact-row .location-fields .field > span { white-space: normal; }
           .ek-services .ek-compact-row > .ek-compact-query { grid-column: 1 / -1; }
           .ek-services .ek-clear-filters { grid-column: 1 / -1; justify-self: start; }
         }
@@ -578,11 +556,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
 
       <div className="ek-page-header" style={{ marginBottom: "0.85rem" }}>
         <div>
-          <span className="ek-directory-eyebrow">PLAN SOMETHING SPECIAL</span>
-          <h1>{isVenueView ? "Wedding & event venues" + (area ? " in " + area : "") : "Find your perfect event team"}</h1>
-          <p className="text-muted" style={{ margin: "0.25rem 0 0" }}>
-            {isVenueView ? "Browse venues and suppliers with inside and outside rates. Open a listing to see venue pricing." : "Browse verified suppliers and add services to your event package."}
-          </p>
+          <h1>{isVenueView ? "Venues" + (area ? " in " + area : "") : "Find suppliers"}</h1>
         </div>
 
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
@@ -600,7 +574,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
             className="btn btn-accent btn-sm"
             onClick={() => setMiniCartOpen(true)}
           >
-            ✨ Your Package ({packageItems.length})
+            Your Package ({packageItems.length})
           </button>
         </div>
       </div>
@@ -632,13 +606,31 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         <section className="ek-category-section" aria-labelledby="ek-category-heading">
           <div className="ek-section-heading">
             <div>
-              <h2 id="ek-category-heading">Browse service categories</h2>
-              <p className="text-muted">Everything you need, all in one place.</p>
+              <h2 id="ek-category-heading">Categories</h2>
             </div>
-
+            <input
+              type="search"
+              value={categorySearch}
+              onChange={(e) => setCategorySearch(e.target.value)}
+              placeholder="Search categories…"
+              aria-label="Search categories"
+              style={{
+                width: "min(100%, 260px)",
+                minHeight: "38px",
+                padding: "0.4rem 0.75rem",
+                border: "1px solid var(--border)",
+                borderRadius: "8px",
+                background: "var(--surface)",
+                color: "var(--text)",
+                font: "inherit",
+                fontSize: "0.9rem",
+              }}
+            />
           </div>
           <div className="ek-category-grid" id="ek-category-grid">
-            {categories.map((category, index) => {
+            {categories
+              .filter((c) => !categorySearch.trim() || c.name.toLowerCase().includes(categorySearch.trim().toLowerCase()))
+              .map((category, index) => {
               return (
                 <button key={category.id} type="button"
                   className={`ek-category-tile ek-category-tone-${index % 6}`}
