@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 
 export function Breadcrumbs({
@@ -537,7 +538,7 @@ export function ConfirmModal({
   onCancel: () => void;
 }) {
   if (!open) return null;
-  return (
+  return createPortal(
     <div className="ek-modal-backdrop" role="dialog" aria-modal="true" onClick={onCancel}>
       <div className="ek-modal-dialog" style={{ maxWidth: "28rem" }} onClick={(e) => e.stopPropagation()}>
         <h3 style={{ margin: "0 0 0.5rem" }}>{title}</h3>
@@ -558,7 +559,7 @@ export function ConfirmModal({
         </div>
       </div>
     </div>
-  );
+  , document.body);
 }
 
 export function BackToTopButton() {

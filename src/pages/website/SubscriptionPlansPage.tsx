@@ -4,7 +4,9 @@ import { Link } from "react-router-dom";
 import {
   fetchSubscriptionPlans,
   formatINR,
+  getSupplierSubscription,
   type SubscriptionPlan,
+  type SupplierSubscriptionStatus,
 } from "../../api/platform";
 import { Breadcrumbs, SkeletonCardGrid } from "../../components/ui/PlatformUI";
 import { useAuth } from "../../context/AuthContext";
@@ -15,13 +17,27 @@ export function SubscriptionPlansPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [subStatus, setSubStatus] = useState<SupplierSubscriptionStatus | null>(null);
+
+  useEffect(() => {
+    if (!isApprovedSupplier) {
+      setSubStatus(null);
+      return;
+    }
+    getSupplierSubscription()
+      .then(setSubStatus)
+      .catch(() => setSubStatus(null));
+  }, [isApprovedSupplier]);
 
   async function loadPlans() {
     setLoading(true);
     setError("");
     try {
       const res = await fetchSubscriptionPlans();
-      setPlans(Array.isArray(res) ? res : []);
+      const list = Array.isArray(res)
+        ? res
+        : ((res as { results?: SubscriptionPlan[] })?.results ?? []);
+      setPlans(list);
     } catch (err) {
       setError(
         err instanceof Error
@@ -59,6 +75,29 @@ export function SubscriptionPlansPage() {
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void loadPlans()}>
             Retry
           </button>
+        </div>
+      )}
+
+      {subStatus?.has_active_plan && subStatus.current && (
+        <div
+          className="alert alert-success"
+          role="status"
+          style={{
+            marginBottom: "1.25rem",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "0.75rem",
+            flexWrap: "wrap",
+          }}
+        >
+          <span>
+            <strong>✓ Active Plan: {subStatus.current.plan_name}</strong> — Valid until{" "}
+            {new Date(subStatus.current.expires_at).toLocaleDateString()}. You can choose a new plan once it finishes.
+          </span>
+          <Link className="btn btn-primary btn-sm" to="/supplier/subscription">
+            Manage Subscription →
+          </Link>
         </div>
       )}
 

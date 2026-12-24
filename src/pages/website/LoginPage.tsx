@@ -1,11 +1,13 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Link,
   Navigate,
+  useNavigate,
   useSearchParams,
 } from "react-router-dom";
 
 import { login } from "../../api/auth";
+import { activateAccount, sendActivateAccountOtp } from "../../api/platform";
 import { extractFieldErrors } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
@@ -47,7 +49,21 @@ function getSafeRedirect(value: string | null): string | null {
 
 export default function LoginPage() {
 
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const [loginDeletionMs, setLoginDeletionMs] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!loginDeletionMs) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [loginDeletionMs]);
+
+  const remainingMs = loginDeletionMs ? Math.max(0, loginDeletionMs - nowMs) : 0;
+  const remDays = Math.floor(remainingMs / 86400000);
+  const remHours = Math.floor((remainingMs % 86400000) / 3600000);
+  const remMins = Math.floor((remainingMs % 3600000) / 60000);
+  const remSecs = Math.floor((remainingMs % 60000) / 1000);
   const { user, loading, checkingSupplier, isApprovedSupplier, setAuthenticatedSession } = useAuth();
   const { showToast } = usePackage();
 
@@ -58,6 +74,10 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [deactivatedMessage, setDeactivatedMessage] = useState("");
+  const [activating, setActivating] = useState(false);
+  const [activateOtpSent, setActivateOtpSent] = useState(false);
+  const [activateOtp, setActivateOtp] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const redirectTo = getSafeRedirect(searchParams.get("redirect"));
@@ -73,6 +93,9 @@ export default function LoginPage() {
     pending.current = true;
     setIsSubmitting(true);
     setError("");
+    setDeactivatedMessage("");
+    setActivateOtpSent(false);
+    setActivateOtp("");
     setFieldErrors({});
 
     try {
@@ -94,6 +117,21 @@ export default function LoginPage() {
 
 
     } catch (requestError) {
+      const apiErr = requestError as { status?: number; data?: { code?: string; deletion_scheduled_at?: string | null } } | null;
+      if (apiErr?.status === 403 && apiErr?.data?.code === "account_deactivated") {
+        navigate("/activate-account", {
+          state: {
+            email: email.trim(),
+            password,
+            message:
+              requestError instanceof Error
+                ? requestError.message
+                : "Your account is deactivated. If you want to activate it, click on the Activate button.",
+            deletion_scheduled_at: apiErr.data.deletion_scheduled_at ?? null,
+          },
+        });
+        return;
+      }
       setFieldErrors(extractFieldErrors(requestError));
       setError(
         requestError instanceof Error
@@ -431,15 +469,124 @@ export default function LoginPage() {
           )}
 
           {error && (
-            <p
+            <div
               id="ek-login-error"
               className="alert alert-error ek-login-alert"
               role="alert"
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "0.75rem",
+                flexWrap: "wrap",
+              }}
             >
-              {error}
-            </p>
+              <span>{error}</span>
+              {/deactivated/i.test(error) && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  style={{ whiteSpace: "nowrap" }}
+                  onClick={() =>
+                    navigate("/activate-account", {
+                      state: { email: email.trim(), password, message: error },
+                    })
+                  }
+                >
+                  Activate Account
+                </button>
+              )}
+            </div>
           )}
 
+          {deactivatedMessage && (
+            <div className="alert alert-info" role="alert" style={{ marginBottom: "0.9rem", display: "grid", gap: "0.6rem" }}>
+              <span>{deactivatedMessage}</span>
+              {loginDeletionMs && (
+                <strong>
+                  Time remaining: {remDays}d {remHours}h {remMins}m {remSecs}s
+                </strong>
+              )}
+              {!activateOtpSent ? (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={activating}
+                  onClick={async () => {
+                    setActivating(true);
+                    setError("");
+                    try {
+                      await sendActivateAccountOtp({
+                        email: email.trim(),
+                        password,
+                      });
+                      setActivateOtpSent(true);
+                      showToast("Activation OTP sent to your email.", { tone: "success" });
+                    } catch (err) {
+                      setError(
+                        err instanceof Error
+                          ? err.message
+                          : "Could not send activation OTP.",
+                      );
+                    } finally {
+                      setActivating(false);
+                    }
+                  }}
+                >
+                  {activating ? "Sending OTP…" : loginDeletionMs ? "Cancel Account Deletion" : "Send Activation OTP"}
+                </button>
+              ) : (
+                <div style={{ display: "grid", gap: "0.5rem" }}>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Enter 6-digit activation OTP"
+                    value={activateOtp}
+                    onChange={(e) => setActivateOtp(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={activating || !activateOtp.trim()}
+                    onClick={async () => {
+                      setActivating(true);
+                      setError("");
+                      try {
+                        const session = await activateAccount({
+                          email: email.trim(),
+                          password,
+                          otp: activateOtp.trim(),
+                        });
+                        setAuthenticatedSession(session);
+                        setDeactivatedMessage("");
+                        setLoginDeletionMs(null);
+                        setActivateOtpSent(false);
+                        setActivateOtp("");
+                        showToast(
+                          loginDeletionMs ? "Account deletion cancelled and signed in!" : "Account activated and signed in!",
+                          { tone: "success" },
+                        );
+                      } catch (err) {
+                        setError(
+                          err instanceof Error
+                            ? err.message
+                            : "Invalid or expired activation OTP.",
+                        );
+                      } finally {
+                        setActivating(false);
+                      }
+                    }}
+                  >
+                    {activating
+                      ? "Processing…"
+                      : loginDeletionMs
+                        ? "Verify OTP & Cancel Deletion"
+                        : "Verify OTP & Activate Account"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           <form
             className="ek-login-form"
             onSubmit={handleSubmit}
@@ -547,10 +694,6 @@ export default function LoginPage() {
               Create an account
             </Link>
           </div>
-
-          <p className="ek-login-account-note">
-            Account deactivated? <a href="mailto:support@eventkarya.in?subject=Account%20reactivation%20request">Request reactivation by email</a>.
-          </p>
           <p className="ek-login-account-note">
             Customers and suppliers use the same sign-in.
             Supplier access depends on your account permissions and

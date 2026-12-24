@@ -26,6 +26,7 @@ const AccountPage = lazy(() => import("./pages/website/AccountPage"));
 const CustomerPortalPage = lazy(() => import("./pages/website/CustomerPortalPage"));
 import HomePage from "./pages/website/HomePage";
 const LoginPage = lazy(() => import("./pages/website/LoginPage"));
+const ActivateAccountPage = lazy(() => import("./pages/website/ActivateAccountPage"));
 const RegisterPage = lazy(() => import("./pages/website/RegisterPage"));
 const ServiceDetailsPage = lazy(() => import("./pages/website/ServiceDetailsPage"));
 const ServicesPage = lazy(() => import("./pages/website/ServicesPage"));
@@ -115,6 +116,7 @@ export default function App() {
               <Route path="/invitations" element={<InvitationPage />} />
               <Route path="/about" element={<AboutPage />} />
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/activate-account" element={<ActivateAccountPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />

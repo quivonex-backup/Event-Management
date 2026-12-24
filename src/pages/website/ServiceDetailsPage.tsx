@@ -179,7 +179,10 @@ export function ServiceDetailsPage() {
     listing?.cities?.find(c => c.id === cityId)?.name || listing?.cities?.[0]?.name ||
     readChoices(venueInfo?.description ?? locationInfo.description).cities[0]?.name
   );
-  const city = venueCity || [listing?.supplier?.city || listing?.supplier_city, listing?.supplier?.state].filter(Boolean).join(", ");
+  const listingCity = listing?.cities?.length
+    ? [listing.cities[0].name, listing.cities[0].state].filter(Boolean).join(", ")
+    : "";
+  const city = venueCity || listingCity || [listing?.supplier?.city || listing?.supplier_city, listing?.supplier?.state].filter(Boolean).join(", ");
   const supplierPhone = listing?.supplier?.whatsapp_number || listing?.supplier?.phone || listing?.supplier?.phone_number || listing?.supplier?.mobile || "";
   const supplierPhoneDigits = supplierPhone.replace(/\D/g, "");
   const whatsappNumber = supplierPhoneDigits.length === 10 ? `91${supplierPhoneDigits}` : supplierPhoneDigits;
@@ -215,16 +218,37 @@ export function ServiceDetailsPage() {
   }, [listing, loading]);
 
   async function share() {
+    const url = window.location.href;
+    const title = name || listing?.business_name || listing?.title || "Event Karya supplier";
+    const text = listing
+      ? `Take a look at ${title} on Event Karya.`
+      : "Take a look at this supplier on Event Karya.";
+
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text, url });
+        return;
+      } catch (error) {
+        // Closing the native share sheet is a normal user action.
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
+    }
+
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(url);
       showToast("Listing link copied!", { tone: "info" });
     } catch {
-      window.prompt("Copy the listing link", window.location.href);
+      window.prompt("Copy the listing link", url);
     }
   }
 
   return (
     <div className="container ek-page sd-page">
+      <div style={{ marginBottom: "0.55rem" }}>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(-1)}>
+          ← Back
+        </button>
+      </div>
       <Breadcrumbs
         items={[
           { label: "Home", to: "/" },
@@ -461,7 +485,15 @@ export function ServiceDetailsPage() {
                   <input id="event-date" type="date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} />
                 </label>
                 <label>Quantity
-                  <input type="number" min="1" value={quantity} onChange={e => setQuantity(Math.max(1, Math.floor(Number(e.target.value)) || 1))} />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={quantity}
+                    onChange={e => {
+                      const digits = e.target.value.replace(/\D/g, "");
+                      setQuantity(digits ? Math.max(1, parseInt(digits, 10)) : 1);
+                    }}
+                  />
                 </label>
               </div>
               <label>Event details
@@ -481,11 +513,11 @@ export function ServiceDetailsPage() {
                 <div className="sd-direct-contact" aria-label="Contact supplier directly">
                   <a className="sd-contact-whatsapp" href={`https://wa.me/${whatsappNumber}?text=${contactMessage}`} target="_blank" rel="noreferrer">WhatsApp</a>
                   <a href={`sms:${dialNumber}?body=${contactMessage}`}>SMS</a>
-                  <a href={`tel:${dialNumber}`}>Call</a>
+                  <a href={`tel:${dialNumber}`}>Call </a>
                 </div>
               )}
               <div className="sd-compare"><CompareToggle listing={listing} /> <ComparisonLinks /></div>
-              <Link to="/contact" className="sd-report">Report an issue</Link>
+              <Link to="/contact" className="sd-report">Report an existing issue during the payment process</Link>
             </aside>
               {!!listing.similar?.length && (
                 <section className="sd-sec sd-similar-section">
@@ -504,7 +536,7 @@ export function ServiceDetailsPage() {
                       </Link>
                     ))}
                   </div>
-                  <Link className="sd-more" to={"/services?category=" + listing.category.id}>View more suppliers</Link>
+                  <Link className="sd-more" to={"/services?category=" + listing.category.id}>View more suppliers are present or not.</Link>
                 </section>
               )}
           </div>

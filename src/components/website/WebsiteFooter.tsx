@@ -85,11 +85,33 @@ export function WebsiteFooter() {
   return (
     <footer className="ek-footer">
       <style>{`
+        @keyframes ekFooterUp {
+          from { opacity: 0; transform: translateY(14px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
         .ek-footer {
           margin-top: auto;
           background: var(--surface);
           color: var(--text);
           border-top: 1px solid var(--border);
+        }
+        .ek-footer-main > * {
+          animation: ekFooterUp 460ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+        }
+        .ek-footer-main > *:nth-child(2) { animation-delay: 50ms; }
+        .ek-footer-main > *:nth-child(3) { animation-delay: 100ms; }
+        .ek-footer-main > *:nth-child(4) { animation-delay: 150ms; }
+        .ek-footer-main > *:nth-child(5) { animation-delay: 200ms; }
+        .ek-footer-main > *:nth-child(6) { animation-delay: 250ms; }
+        .ek-social-row a {
+          transition: transform 180ms ease, background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+        }
+        .ek-social-row a:hover {
+          transform: translateY(-3px);
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .ek-footer-main > * { animation: none; }
+          .ek-social-row a { transition: none; }
         }
 
         .ek-footer-main {

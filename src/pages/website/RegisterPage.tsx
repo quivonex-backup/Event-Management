@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
   login,
@@ -73,6 +73,7 @@ const stepContent = {
 };
 
 export default function RegisterPage() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, loading, portalView, dismissWelcome, openWelcome, setAuthenticatedSession } = useAuth();
   const { showToast } = usePackage();
@@ -249,15 +250,14 @@ export default function RegisterPage() {
       );
 
       setAuthenticatedSession(session);
-      openWelcome();
-      dismissWelcome();
+      localStorage.setItem("ek_first_time_welcome", "1");
       setPassword("");
       setConfirmPassword("");
-      setStep("complete");
 
-      showToast("Your account is ready.", {
+      showToast("Your account is ready! Complete your profile to get started.", {
         tone: "success",
       });
+      navigate("/account/profile", { replace: true });
     } catch (requestError) {
       if (created) {
         setPassword("");

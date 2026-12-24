@@ -40,11 +40,9 @@ import {
   getSupplierSubscription,
   getSupplierSubscriptionHistory,
   markSupplierLeadDone,
-  pauseSupplierListing,
   quoteSupplierLead,
   reorderListingMedia,
   replySupplierReview,
-  resumeSupplierListing,
   searchSupplierLeads,
   searchSupplierListings,
   searchSupplierPayments,
@@ -902,11 +900,11 @@ export function SupplierPortalPage({ section }: { section: Section }) {
     const item = editingListing?.id === Number(listingId) ? editingListing : null;
     return (
       <PortalWorkspace mode="supplier" links={supplierLinks} title={gallery ? "Listing media" : "Listing details"}
-        description={item?.title ?? "Your service listing"}
-        action={<Link className="btn btn-secondary" to="/supplier/listings">Back to listings</Link>}>
+        description={item?.title ?? "Your service listing"}>
         {recordError ? <p role="alert">{recordError}</p> : !item ? <p role="status">Loading listing...</p> : (
           <section className="card" style={{ display: "grid", gap: "1rem" }}>
             <div className="ek-portal-item-actions">
+              <Link className="btn btn-secondary" to="/supplier/listings">← Back to listings</Link>
               <Link className="btn btn-secondary" to={`/supplier/listings/${item.id}${gallery ? "" : "/media"}`}>{gallery ? "Listing details" : "View media"}</Link>
               {canPost && item.status !== "PENDING_APPROVAL" && <Link className="btn btn-primary" to={`/supplier/listings/${item.id}/edit`}>Edit listing & media</Link>}
             </div>
@@ -1241,7 +1239,43 @@ export function SupplierPortalPage({ section }: { section: Section }) {
               )}
 
               {paymentMessage && (
-                <div className="alert alert-info" role="status">{paymentMessage}</div>
+                <div
+                  className={`alert ${paymentMessage.toLowerCase().includes("confirmed") ? "alert-success" : "alert-info"}`}
+                  role="status"
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "0.75rem",
+                    flexWrap: "wrap",
+                    padding: "1rem 1.25rem",
+                    borderRadius: "14px",
+                  }}
+                >
+                  <span>
+                    {paymentMessage.toLowerCase().includes("confirmed") ? "✓ " : ""}
+                    <strong>{paymentMessage}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setPaymentMessage("")}
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+
+              {showingPlans && subStatus?.has_active_plan && subStatus.current && (
+                <div className="card" style={{ display: "grid", gap: "0.5rem", padding: "1.35rem", borderRadius: "16px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
+                    <h3 style={{ margin: 0 }}>Active Plan: {subStatus.current.plan_name}</h3>
+                    <span className="badge badge-gold">Active</span>
+                  </div>
+                  <p className="text-muted ek-small" style={{ margin: 0 }}>
+                    Your current plan is active until <strong>{new Date(subStatus.current.expires_at).toLocaleDateString()}</strong>. You can choose a new plan once your current plan finishes.
+                  </p>
+                </div>
               )}
 
               {showingPlans && !subStatus?.has_active_plan && (visiblePlans.length === 0 ? (
@@ -1398,6 +1432,8 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       <style>{`
                         .inventory-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
                         .inventory-table { width: 100%; border-collapse: collapse; min-width: 34rem; }
+                        .inventory-table th:last-child,
+                        .inventory-table td:last-child { width: 1%; white-space: nowrap; text-align: right; }
                         .inventory-grid {
                           display: grid;
                           grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
@@ -1553,13 +1589,15 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     {listings.filter(item => isVenueCategory(item.category.name)).map(item => <option key={item.id} value={item.title} />)}
                   </datalist>}
                   {!venueListing && (
-                    <label>
+                    <label className="field">
                       <span>Service coverage</span>
-                      <SearchableSelect value={nationwide ? "all" : "selected"}
-                        onChange={event => setAllCitiesSelected(event.target.value === "all")}>
+                      <select
+                        value={nationwide ? "all" : "selected"}
+                        onChange={event => setAllCitiesSelected(event.target.value === "all")}
+                      >
                         <option value="selected">Selected cities</option>
                         <option value="all">All cities (Pan India)</option>
-                      </SearchableSelect>
+                      </select>
                     </label>
                   )}
                   {nationwide ? (
@@ -1718,7 +1756,25 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     <small className="text-muted">Be specific about what the customer gets for {lPrice.trim() ? formatINR(Number(lPrice)) : "this price"} so they can compare and book faster.</small>
                   </label>
 
-                  <h3>Events</h3>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                    <h3 style={{ margin: 0 }}>Events</h3>
+                    {eventTypes.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          const allSelected = eventTypes.every((et) =>
+                            listingEvents.some((sel) => sel.id === et.id),
+                          );
+                          setListingEvents(allSelected ? [] : eventTypes.map((et) => ({ id: et.id, name: et.name })));
+                        }}
+                      >
+                        {eventTypes.every((et) => listingEvents.some((sel) => sel.id === et.id))
+                          ? "Clear all"
+                          : "Select all"}
+                      </button>
+                    )}
+                  </div>
                   <ListingPicker label="Event types served" placeholder="Search or add an event type"
                     options={eventTypes} selected={listingEvents} onChange={setListingEvents} />
 

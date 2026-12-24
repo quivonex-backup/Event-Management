@@ -1,4 +1,3 @@
-import LocationFields from "../../components/website/LocationFields";
 import { sampleImage } from "../../lib/serviceImage";
 import { CompareToggle } from "../../components/website/ComparisonControls";
 import { isVenueCategory, VENUE_SEARCH_TYPES } from "../../lib/venue";
@@ -14,6 +13,7 @@ import {
   formatINR,
   formatPriceUnit,
   searchBrowseListings,
+  searchCities,
   type CategoryItem,
   type EventTypeItem,
   type PublicListingCard,
@@ -157,6 +157,10 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const [eventTypes, setEventTypes] = useState<EventTypeItem[]>([]);
   const [states, setStates] = useState<StateItem[]>([]);
   const [selectedPlace, setSelectedPlace] = useState<{ id: number; name: string }>();
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [locQuery, setLocQuery] = useState("");
+  const [locResults, setLocResults] = useState<Array<{ id: number; name: string; state_id: number; state: string }>>([]);
+  const [locLoading, setLocLoading] = useState(false);
 
   // Filter states matching BrowseSearchInputSerializer
   const selectedCategoryId = categoryFromUrl;
@@ -168,6 +172,32 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const cityFromUrl = searchParams.get("city_id");
   const selectedStateId = searchParams.get("state_id") ?? "";
   const selectedCityId = cityFromUrl ?? "";
+  useEffect(() => {
+    const q = locQuery.trim();
+    if (!locationOpen || q.length < 1) {
+      setLocResults([]);
+      setLocLoading(false);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      setLocLoading(true);
+      searchCities({ ...(selectedStateId ? { state_id: Number(selectedStateId) } : {}), search: q, page_size: 30 })
+        .then((res) => {
+          if (active) setLocResults(res.results ?? []);
+        })
+        .catch(() => {
+          if (active) setLocResults([]);
+        })
+        .finally(() => {
+          if (active) setLocLoading(false);
+        });
+    }, 200);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [locQuery, selectedStateId, locationOpen]);
   const venueType = venueOnly ? searchParams.get("venue_type") ?? "" : "";
   const [venueTypes, setVenueTypes] = useState<FilterOption[]>([]);
   useEffect(() => {
@@ -295,7 +325,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
     };
   }, [showResults, venueOnly, venueType, legacyIds, activeCategoryId, selectedStateId, selectedCityId, selectedEventTypeId, minPrice, maxPrice, searchText, sort, page, searchKey]);
 
-  const [locationReset, setLocationReset] = useState(0);
+  const [, setLocationReset] = useState(0);
   function clearAll() {
     setLocationReset(n => n + 1);
     setSearchParams({ state_id: "", city_id: "" });
@@ -596,6 +626,73 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           <SupplierDropdown label="View" value={viewMode}
             options={[{ value: "grid", label: "Grid" }, { value: "list", label: "List" }]}
             onChange={(value) => setViewMode(value as typeof viewMode)} />
+          <label className="field" style={{ position: "relative", minWidth: "13rem" }}>
+            <span>Location</span>
+            <input
+              type="search"
+              autoComplete="off"
+              placeholder="Search city or village…"
+              value={locQuery}
+              onFocus={() => setLocationOpen(true)}
+              onBlur={() => window.setTimeout(() => setLocationOpen(false), 150)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setLocQuery(val);
+                setLocationOpen(true);
+                if (!val.trim()) {
+                  updateFilters({ state_id: "", city_id: "" });
+                }
+              }}
+            />
+            {locationOpen && locQuery.trim().length >= 1 && (
+              <div
+                role="listbox"
+                style={{
+                  position: "absolute",
+                  top: "100%",
+                  left: 0,
+                  right: 0,
+                  marginTop: "0.35rem",
+                  maxHeight: "14rem",
+                  overflowY: "auto",
+                  border: "1px solid var(--border)",
+                  borderRadius: "10px",
+                  background: "var(--surface)",
+                  boxShadow: "0 12px 28px rgba(0,0,0,0.12)",
+                  padding: "0.25rem",
+                  display: "grid",
+                  gap: "0.15rem",
+                  zIndex: 30,
+                }}
+              >
+                {locLoading ? (
+                  <span className="ek-small text-muted" style={{ padding: "0.4rem 0.6rem" }}>Searching…</span>
+                ) : locResults.length === 0 ? (
+                  <span className="ek-small text-muted" style={{ padding: "0.4rem 0.6rem" }}>No matching cities found</span>
+                ) : (
+                  locResults.map((city) => (
+                    <button
+                      key={city.id}
+                      type="button"
+                      role="option"
+                      className="btn btn-ghost btn-sm"
+                      style={{ justifyContent: "space-between", textAlign: "left" }}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setSelectedPlace({ id: city.id, name: city.name });
+                        setLocQuery(city.name);
+                        updateFilters({ state_id: String(city.state_id), city_id: String(city.id) });
+                        setLocationOpen(false);
+                      }}
+                    >
+                      <span>{city.name}</span>
+                      <small className="text-muted">{city.state}</small>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </label>
           <button type="button" className="btn btn-ghost btn-sm ek-clear-filters" onClick={clearAll}>Clear all</button>
         </div>
       </section>

@@ -75,6 +75,8 @@ export type PublicListingCard = {
   cover?: MediaItem | null;
   rating_average?: number | null;
   rating_count?: number;
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 export type PublicListingDetail = PublicListingCard & {
@@ -235,6 +237,9 @@ export function searchBrowseListings(payload: {
   max_price?: string;
   search?: string;
   sort?: "newest" | "price_low" | "price_high";
+  lat?: number;
+  lng?: number;
+  radius_km?: number;
   page?: number;
   page_size?: number;
 }): Promise<Paginated<PublicListingCard>> {
@@ -1543,4 +1548,58 @@ export async function fetchPincodePlaces(pincode: string) {
   return legacy.results.map(row => ({
     id: row.city_id, name: row.city, pincode, state: { id: row.state_id, name: row.state },
   } as CatalogPlace));
+}
+
+export function sendDeactivateAccountOtp(): Promise<{ detail?: string; message?: string }> {
+  return apiRequest("account/deactivate/otp/send/", { method: "POST", body: {}, session: "user" });
+}
+
+export function confirmDeactivateAccount(otp: string): Promise<{ detail?: string; message?: string }> {
+  return apiRequest("account/deactivate/confirm/", { method: "POST", body: { otp }, session: "user" });
+}
+
+export function sendDeleteAccountOtp(): Promise<{ detail?: string; message?: string }> {
+  return apiRequest("account/delete/otp/send/", { method: "POST", body: {}, session: "user" });
+}
+
+export function confirmDeleteAccount(otp: string): Promise<{ detail?: string; message?: string; deletion_scheduled_at?: string }> {
+  return apiRequest("account/delete/confirm/", { method: "POST", body: { otp }, session: "user" });
+}
+
+export function sendActivateAccountOtp(payload: {
+  email: string;
+  password: string;
+}): Promise<{ detail?: string; message?: string }> {
+  return apiRequest("account/activate/otp/send/", { method: "POST", body: payload });
+}
+
+export function activateAccount(payload: {
+  email: string;
+  password: string;
+  otp: string;
+}): Promise<{ access: string; refresh: string; user: AuthUser }> {
+  return apiRequest("account/activate/", { method: "POST", body: payload });
+}
+
+export function createSubmissionFeeOrder(
+  requestId: number,
+): Promise<{ order_id: string; amount: number; currency: string; key_id: string }> {
+  return apiRequest("customer/requests/fee/create-order/", {
+    method: "POST",
+    body: { id: requestId },
+    session: "user",
+  });
+}
+
+export function verifySubmissionFeePayment(payload: {
+  id: number;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}): Promise<{ is_fee_paid?: boolean; status?: string }> {
+  return apiRequest("customer/requests/fee/verify/", {
+    method: "POST",
+    body: payload,
+    session: "user",
+  });
 }

@@ -49,7 +49,7 @@ export default function LocationFields({
   // Allow people who do not know their district or taluka to find a place by name.
   useEffect(() => {
     const query = placeSearch.trim();
-    if (query.length < 1) {
+    if (query.length < 1 && !placeOpen) {
       setSearchedPlaces([]);
       setSearchingPlaces(false);
       return;
@@ -57,19 +57,34 @@ export default function LocationFields({
     let active = true;
     const timer = window.setTimeout(() => {
       setSearchingPlaces(true);
-      searchCities({ ...(stateId ? { state_id: Number(stateId) } : {}), search: query, page_size: 50 })
+      searchCities({
+        ...(stateId ? { state_id: Number(stateId) } : {}),
+        ...(query ? { search: query } : {}),
+        page_size: 100,
+      })
         .then(result => {
           if (!active) return;
-          setSearchedPlaces(result.results.map(row => ({
-            id: row.id, name: row.name, pincode: "",
-            state: { id: row.state_id, name: row.state },
-          })));
+          setSearchedPlaces(result.results.map(row => {
+            const extra = row as typeof row & {
+              district_id?: number; district?: string;
+              taluka_id?: number; taluka?: string;
+              pincode?: string;
+            };
+            return {
+              id: row.id,
+              name: row.name,
+              pincode: extra.pincode ?? "",
+              state: { id: row.state_id, name: row.state },
+              ...(extra.district_id ? { district: { id: extra.district_id, name: extra.district ?? "" } } : {}),
+              ...(extra.taluka_id ? { taluka: { id: extra.taluka_id, name: extra.taluka ?? "" } } : {}),
+            };
+          }));
         })
         .catch(() => { if (active) setSearchedPlaces([]); })
         .finally(() => { if (active) setSearchingPlaces(false); });
     }, 250);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [placeSearch, stateId]);
+  }, [placeSearch, stateId, placeOpen]);
 
   function change(state: Id, city: CatalogPlace | undefined, nextPin: string) {
     setLocalPin(nextPin);
@@ -212,6 +227,7 @@ export default function LocationFields({
             value={placeSearch || (cityId ? cityName || "" : "")}
             placeholder="Type a city or village" autoComplete="off"
             onFocus={() => setPlaceOpen(true)}
+            onBlur={() => setPlaceOpen(false)}
             onChange={e => {
               const value = e.target.value;
               setPlaceSearch(value);
@@ -232,7 +248,7 @@ export default function LocationFields({
                 change(nextState, city, matched ? pin : city.pincode || (noMatch ? pin : ""));
               }
             }} />
-          {placeOpen && placeSearch.trim().length >= 1 && (
+          {placeOpen && (
             <div id="location-place-options" className="location-place-options" role="listbox">
               {searchingPlaces ? <div className="location-place-empty">Searching places…</div>
                 : townOptions.length ? townOptions.slice(0, 50).map(city => (
@@ -242,8 +258,14 @@ export default function LocationFields({
                       setPlaceSearch(city.name);
                       setPlaceOpen(false);
                       const nextState = city.state?.id ?? stateId;
-                      if (city.district) setDistrictId(city.district.id);
-                      if (city.taluka) setTalukaId(city.taluka.id);
+                      if (city.district) {
+                        setDistrictId(city.district.id);
+                        setDistricts(prev => prev.some(d => d.id === city.district!.id) ? prev : [...prev, { id: city.district!.id, name: city.district!.name, state_id: Number(nextState) }]);
+                      }
+                      if (city.taluka) {
+                        setTalukaId(city.taluka.id);
+                        setTalukas(prev => prev.some(t => t.id === city.taluka!.id) ? prev : [...prev, { id: city.taluka!.id, name: city.taluka!.name, state_id: Number(nextState), district_id: Number(city.district?.id ?? districtId) }]);
+                      }
                       if (!matched) setManualPin(city.pincode ?? "");
                       change(nextState, city, matched ? pin : city.pincode || (noMatch ? pin : ""));
                     }}>

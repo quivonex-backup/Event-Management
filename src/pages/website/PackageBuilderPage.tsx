@@ -1,6 +1,7 @@
 import LocationFields from "../../components/website/LocationFields";
 import SearchableSelect from "../../components/ui/SearchableSelect";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { firstUnavailable, listingFields, matchDraftItems, rankedListings } from "../../lib/requestItems";
 
@@ -9,6 +10,7 @@ import { describeTiming, periodAt, periods, readRequestNotes, requestNotes } fro
 import {
   addCustomerRequestItem,
   createCustomerRequest,
+  createSubmissionFeeOrder,
   fetchBrowseCategories,
   fetchBrowseListingDetail,
   fetchCatalogCategories,
@@ -23,6 +25,7 @@ import {
   submitCustomerRequest,
   updateCustomerRequest,
   updateCustomerRequestItem,
+  verifySubmissionFeePayment,
   type CategoryItem,
   type CustomerRequestDetail,
   type EventTypeItem,
@@ -308,6 +311,10 @@ export function PackageBuilderPage() {
   const [hasMoreListings, setHasMoreListings] = useState(false);
   const [pincodeChecking, setPincodeChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submissionFeePrompt, setSubmissionFeePrompt] = useState("");
+  const [pendingFeeRequestId, setPendingFeeRequestId] = useState<number | null>(null);
+  const [feeCheckoutBusy, setFeeCheckoutBusy] = useState(false);
+  const [successPopupOpen, setSuccessPopupOpen] = useState(false);
   const savingRequest = useRef(false);
   const [rejectedItem, setRejectedItem] = useState<{ id: string; backupId?: number } | null>(null);
   const [formError, setFormError] = useState("");
@@ -762,6 +769,7 @@ export function PackageBuilderPage() {
     setRejectedItem(null);
     savingRequest.current = true;
     setSubmitting(true);
+    setSubmissionFeePrompt("");
     try {
       const unavailable = await firstUnavailable(items, Number(details.cityId), async id => {
         try {
@@ -850,10 +858,16 @@ export function PackageBuilderPage() {
         working = await removeCustomerRequestItem(existing.id);
       }
 
-      const finalReq = submitImmediately ? await submitCustomerRequest(working.id) : working;
+      const finalReq = submitImmediately
+        ? await (() => {
+            setPendingFeeRequestId(working.id);
+            return submitCustomerRequest(working.id);
+          })()
+        : working;
 
       clearPackage();
       setSubmittedRequest(finalReq);
+      setSuccessPopupOpen(true);
       showToast(
         submitImmediately ? "Your request has been sent!" : "Draft saved to your account.",
         { tone: "success" },
@@ -867,10 +881,74 @@ export function PackageBuilderPage() {
         return;
       }
       setFieldErrors(errors);
-      setFormError(err instanceof Error ? err.message : "Could not save your request.");
+      if (errors.submission_fee) {
+        setSubmissionFeePrompt(errors.submission_fee);
+        setFormError(errors.submission_fee);
+        return;
+      }
+      const firstFieldMsg = Object.values(errors).find((v) => typeof v === "string" && v.trim());
+      setFormError(
+        firstFieldMsg ||
+          (err instanceof Error && err.message ? err.message : "Something went wrong while saving your request. Please check your details and try again."),
+      );
     } finally {
       savingRequest.current = false;
       setSubmitting(false);
+    }
+  }
+
+  async function startSubmissionFeeRazorpay() {
+    if (!pendingFeeRequestId || feeCheckoutBusy) return;
+    setFeeCheckoutBusy(true);
+    try {
+      const RazorpayCtor = (window as unknown as {
+        Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
+      }).Razorpay;
+      if (typeof RazorpayCtor !== "function") {
+        throw new Error("Could not load Razorpay. Check your connection and try again.");
+      }
+      const order = await createSubmissionFeeOrder(pendingFeeRequestId);
+      const checkout = new RazorpayCtor({
+        key: order.key_id,
+        amount: order.amount,
+        currency: order.currency,
+        order_id: order.order_id,
+        name: "Event Karya",
+        description: "Event Request Submission Fee (₹100)",
+        modal: {
+          ondismiss: () => {
+            setFeeCheckoutBusy(false);
+          },
+        },
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            await verifySubmissionFeePayment({
+              id: pendingFeeRequestId,
+              ...response,
+            });
+            const finalReq = await submitCustomerRequest(pendingFeeRequestId);
+            clearPackage();
+            setFormError("");
+            setSubmissionFeePrompt("");
+            setPendingFeeRequestId(null);
+            setSubmittedRequest(finalReq);
+            setSuccessPopupOpen(true);
+            showToast("₹100 fee paid and your request has been sent!", { tone: "success" });
+          } catch (err) {
+            setFormError(err instanceof Error ? err.message : "Could not verify payment. Please try again.");
+          } finally {
+            setFeeCheckoutBusy(false);
+          }
+        },
+      });
+      checkout.open();
+    } catch (err) {
+      setFeeCheckoutBusy(false);
+      setFormError(err instanceof Error ? err.message : "Could not start Razorpay checkout.");
     }
   }
 
@@ -910,6 +988,71 @@ export function PackageBuilderPage() {
     const isDraft = submittedRequest.status === "DRAFT";
     return (
       <div className="container ek-page" style={{ maxWidth: "46rem" }}>
+        {successPopupOpen && createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Submission confirmation"
+            onClick={() => setSuccessPopupOpen(false)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 9999,
+              background: "rgba(15, 23, 42, 0.6)",
+              display: "grid",
+              placeItems: "center",
+              padding: "1rem",
+            }}
+          >
+            <div
+              className="card"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "min(92vw, 26rem)",
+                padding: "1.5rem",
+                borderRadius: "16px",
+                textAlign: "center",
+                display: "grid",
+                gap: "0.85rem",
+              }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  justifySelf: "center",
+                  width: "3.25rem",
+                  height: "3.25rem",
+                  borderRadius: "999px",
+                  background: "var(--success)",
+                  color: "#fff",
+                  display: "grid",
+                  placeItems: "center",
+                  fontSize: "1.5rem",
+                  fontWeight: 800,
+                }}
+              >
+                ✓
+              </span>
+              <h3 style={{ margin: 0 }}>
+                {isDraft ? `Draft #${submittedRequest.id} Saved!` : `Request #${submittedRequest.id} Successfully Submitted!`}
+              </h3>
+              <p className="ek-small text-muted" style={{ margin: 0 }}>
+                {isDraft
+                  ? "Your draft has been saved to your account."
+                  : "Your event request has been submitted and suppliers have been notified."}
+              </p>
+              <div style={{ display: "flex", gap: "0.5rem", justifyContent: "center" }}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSuccessPopupOpen(false)}>
+                  View Summary
+                </button>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate(`/customer/requests/${submittedRequest.id}`)}>
+                  Track Request →
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
         <section
           className="card"
           style={{
@@ -957,13 +1100,13 @@ export function PackageBuilderPage() {
             <div className="ek-small" style={{ display: "grid", gap: "0.3rem" }}>
               <div>
                 <span className="text-muted">Event: </span>
-                <strong>{submittedRequest.event_type.name}</strong> on <strong>{submittedRequest.event_date}</strong>
+                <strong>{submittedRequest.event_type?.name || details.eventTypeName || "Event"}</strong> on <strong>{submittedRequest.event_date || details.eventDate}</strong>
                 {submittedRequest.notes && <div style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{submittedRequest.notes}</div>}
               </div>
               <div>
                 <span className="text-muted">City: </span>
                 <strong>
-                  {submittedRequest.city.name}, {submittedRequest.city.state_code}
+                  {[submittedRequest.city?.name || details.cityName, submittedRequest.city?.state_code].filter(Boolean).join(", ") || "Not specified"}
                 </strong>
                 {submittedRequest.guest_count ? (
                   <>
@@ -979,9 +1122,9 @@ export function PackageBuilderPage() {
                 </div>
               )}
               <div>
-                <span className="text-muted">Services ({submittedRequest.items.length}): </span>
-                {submittedRequest.items
-                  .map((it) => `${it.category.name}${it.preferred_listing ? ` (${it.preferred_listing.title})` : ""}`)
+                <span className="text-muted">Services ({(submittedRequest.items ?? []).length}): </span>
+                {(submittedRequest.items ?? [])
+                  .map((it) => `${it.category?.name || "Service"}${it.preferred_listing ? ` (${it.preferred_listing.title})` : ""}`)
                   .join(", ")}
               </div>
             </div>
@@ -1427,7 +1570,7 @@ export function PackageBuilderPage() {
 
         .pb-sum-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
         .pb-sum-head h3 { margin: 0; color: var(--primary-dark); }
-        .pb-sum-list { display: grid; gap: .55rem; max-height: 19rem; overflow-y: auto; }
+        .pb-sum-list { display: grid; gap: .55rem; }
         .pb-sum-item { padding: .6rem; border-radius: 10px; border: 1px solid var(--border); display: grid; gap: .35rem; }
         .pb-sum-item-top { display: flex; justify-content: space-between; gap: .4rem; }
         .pb-sum-item-bottom { display: flex; justify-content: space-between; align-items: center; gap: .4rem; flex-wrap: wrap; }
@@ -1525,6 +1668,98 @@ export function PackageBuilderPage() {
           </button>
         </div>
       )}
+
+      {formError && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Form notice"
+          onClick={() => setFormError("")}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            background: "rgba(15, 23, 42, 0.6)",
+            display: "grid",
+            placeItems: "center",
+            padding: "1rem",
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "min(92vw, 26rem)",
+              padding: "1.35rem",
+              borderRadius: "16px",
+              display: "grid",
+              gap: "0.85rem",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3 style={{ margin: 0, fontSize: "1.05rem", color: "var(--error, #b42318)" }}>
+                {submissionFeePrompt ? "₹100 Order Fee Required" : "Please Check Your Details"}
+              </h3>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFormError("")}>✕</button>
+            </div>
+            <p style={{ margin: 0, fontSize: "0.92rem", lineHeight: 1.55 }}>{formError}</p>
+            {(() => {
+              const activeErrors = { ...(attemptedStep0 ? step0Errors : {}), ...fieldErrors };
+              const entries = Object.entries(activeErrors).filter(([, msg]) => Boolean(msg));
+              if (!entries.length) return null;
+              const labels: Record<string, string> = {
+                event_type_id: "Event Type",
+                eventTypeId: "Event Type",
+                event_date: "Event Date",
+                eventDate: "Event Date",
+                city_id: "City / Village",
+                cityId: "City / Village",
+                city: "City / Village",
+                state_id: "State",
+                stateId: "State",
+                state: "State",
+                venue_pincode: "Venue Pincode",
+                venuePincode: "Venue Pincode",
+                pincode: "Venue Pincode",
+                guest_count: "Guests",
+                guestCount: "Guests",
+                guests: "Guests",
+                budget: "Budget",
+                title: "Event Title",
+                notes: "Notes",
+                submission_fee: "Order Fee",
+              };
+              return (
+                <ul style={{ margin: 0, paddingLeft: "1.15rem", display: "grid", gap: "0.3rem", fontSize: "0.86rem", color: "var(--error, #b42318)" }}>
+                  {entries.map(([key, msg]) => {
+                    const label = labels[key] || key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+                    return (
+                      <li key={key}>
+                        <strong>{label}:</strong> {msg}
+                      </li>
+                    );
+                  })}
+                </ul>
+              );
+            })()}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", flexWrap: "wrap" }}>
+              {submissionFeePrompt && pendingFeeRequestId && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={feeCheckoutBusy}
+                  onClick={() => void startSubmissionFeeRazorpay()}
+                >
+                  {feeCheckoutBusy ? "Opening Razorpay…" : "Pay ₹100 via Razorpay →"}
+                </button>
+              )}
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFormError("")}>
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      , document.body)}
 
       {formError && (
         <div className="alert alert-error pb-alert" tabIndex={-1} role="alert">
@@ -1935,7 +2170,46 @@ export function PackageBuilderPage() {
                   </div>
                 </details>
 
-                <div className="pb-actions">
+                <div
+                className="card"
+                style={{
+                  padding: "0.75rem 1rem",
+                  background: submissionFeePrompt ? "var(--soft, #fdf2f6)" : "var(--page)",
+                  borderColor: submissionFeePrompt ? "var(--primary)" : "var(--border)",
+                  display: "grid",
+                  gap: "0.35rem",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: "0.9rem" }}>Event order fee</strong>
+                  <span className="badge" style={{ fontSize: "0.78rem" }}>
+                    {submissionFeePrompt ? "₹100 required" : "Free (₹0) first order"}
+                  </span>
+                </div>
+                {submissionFeePrompt ? (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--primary-dark)" }}>
+                      {submissionFeePrompt}
+                    </p>
+                    {pendingFeeRequestId && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={feeCheckoutBusy}
+                        onClick={() => void startSubmissionFeeRazorpay()}
+                      >
+                        {feeCheckoutBusy ? "Opening Razorpay…" : "Pay ₹100 via Razorpay →"}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <small className="text-muted">
+                    Your first event order is Free (₹0). Subsequent event orders require a ₹100 submission fee.
+                  </small>
+                )}
+              </div>
+
+              <div className="pb-actions">
                   {hasServices ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => goStep(1)}>
                     Edit services ({items.length})
                   </button> : <span />}
@@ -2148,6 +2422,45 @@ export function PackageBuilderPage() {
                 </div>
               )}
 
+              <div
+                className="card"
+                style={{
+                  padding: "0.75rem 1rem",
+                  background: submissionFeePrompt ? "var(--soft, #fdf2f6)" : "var(--page)",
+                  borderColor: submissionFeePrompt ? "var(--primary)" : "var(--border)",
+                  display: "grid",
+                  gap: "0.35rem",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: "0.9rem" }}>Event order fee</strong>
+                  <span className="badge" style={{ fontSize: "0.78rem" }}>
+                    {submissionFeePrompt ? "₹100 required" : "Free (₹0) first order"}
+                  </span>
+                </div>
+                {submissionFeePrompt ? (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--primary-dark)" }}>
+                      {submissionFeePrompt}
+                    </p>
+                    {pendingFeeRequestId && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={feeCheckoutBusy}
+                        onClick={() => void startSubmissionFeeRazorpay()}
+                      >
+                        {feeCheckoutBusy ? "Opening Razorpay…" : "Pay ₹100 via Razorpay →"}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <small className="text-muted">
+                    Your first event order is Free (₹0). Subsequent event orders require a ₹100 submission fee.
+                  </small>
+                )}
+              </div>
+
               <div className="pb-actions">
                 <button type="button" className="btn btn-secondary" onClick={() => goStep(0)}>
                   Back
@@ -2292,6 +2605,45 @@ export function PackageBuilderPage() {
                 </Link>
                 .
               </p>
+
+              <div
+                className="card"
+                style={{
+                  padding: "0.75rem 1rem",
+                  background: submissionFeePrompt ? "var(--soft, #fdf2f6)" : "var(--page)",
+                  borderColor: submissionFeePrompt ? "var(--primary)" : "var(--border)",
+                  display: "grid",
+                  gap: "0.35rem",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: "0.9rem" }}>Event order fee</strong>
+                  <span className="badge" style={{ fontSize: "0.78rem" }}>
+                    {submissionFeePrompt ? "₹100 required" : "Free (₹0) first order"}
+                  </span>
+                </div>
+                {submissionFeePrompt ? (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--primary-dark)" }}>
+                      {submissionFeePrompt}
+                    </p>
+                    {pendingFeeRequestId && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={feeCheckoutBusy}
+                        onClick={() => void startSubmissionFeeRazorpay()}
+                      >
+                        {feeCheckoutBusy ? "Opening Razorpay…" : "Pay ₹100 via Razorpay →"}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <small className="text-muted">
+                    Your first event order is Free (₹0). Subsequent event orders require a ₹100 submission fee.
+                  </small>
+                )}
+              </div>
 
               <div className="pb-actions">
                 <button type="button" className="btn btn-secondary" onClick={() => goStep(skipSelection ? 0 : 1)}>

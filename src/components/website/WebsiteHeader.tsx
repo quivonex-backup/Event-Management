@@ -397,13 +397,13 @@ export function WebsiteHeader() {
     { label: "Venues", to: venueBase, icon: "venue" },
     { label: "Find vendors", to: "/services", icon: "search" },
     { label: "Packages", to: "/package-builder", icon: "plan" },
+    { label: "Plans", to: "/subscription-plans", icon: "plan" },
     { label: "E-invite", to: "/invitations", icon: "invite" },
     { label: "Compare suppliers", to: "/compare", icon: "search" },
     ...(user ? [
       { label: "Saved suppliers", to: "/customer/saved", icon: "saved" as const, count: shortlistIds.length },
       { label: "Notifications", to: notificationPath, icon: "bell" as const, count: unreadCount },
     ] : []),
-    ...(isSupplierAccount ? [{ label: "Subscription plans", to: "/supplier/subscription", icon: "plan" as const }] : []),
     ...(user ? [{ label: "Settings", to: "/account/settings", icon: "settings" as const }] : []),
     { label: "About Event Karya", to: "/about", icon: "info" },
     { label: "Contact us", to: "/contact", icon: "info" },
@@ -438,12 +438,27 @@ export function WebsiteHeader() {
       }}
     >
       <style>{`
+        @keyframes ekHeaderSlideDown {
+          from { opacity: 0; transform: translateY(-10px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes ekLogoFade {
+          from { opacity: 0; transform: scale(0.96); }
+          to { opacity: 1; transform: scale(1); }
+        }
         .ek-wmg-header {
           position: sticky;
           top: 0;
           z-index: 45;
           width: 100%;
+          animation: ekHeaderSlideDown 360ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
           transition: box-shadow 180ms ease-out;
+        }
+        .ek-wmg-brand {
+          animation: ekLogoFade 420ms cubic-bezier(0.22, 1, 0.36, 1) 80ms backwards;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .ek-wmg-header, .ek-wmg-brand { animation: none; }
         }
         .ek-wmg-header[data-scrolled="true"] {
           box-shadow: 0 8px 26px rgba(15, 23, 42, 0.16);
@@ -632,7 +647,7 @@ export function WebsiteHeader() {
           min-height: 2.25rem;
         }
         .ek-wmg-caret:is(:hover, :focus-visible, [aria-expanded="true"]) {
-          background: var(--plum-dark);
+          background: rgba(255, 255, 255, 0.14);
           border-radius: 6px;
           color: #ffffff;
         }
@@ -1279,33 +1294,49 @@ export function WebsiteHeader() {
           </div>
 
           <div className="ek-wmg-top-right">
-            <div
-              role="group"
+            <label
               className="notranslate"
-              aria-label="Language selector"
-              style={{ display: "inline-flex", alignItems: "center", gap: "0.2rem", background: "rgba(255,255,255,0.14)", padding: "0.15rem 0.25rem", borderRadius: "999px" }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.3rem",
+                background: "rgba(255,255,255,0.16)",
+                border: "1px solid rgba(255,255,255,0.28)",
+                padding: "0.18rem 0.55rem",
+                borderRadius: "999px",
+                color: "#ffffff",
+                fontSize: "0.78rem",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
             >
-              {(Object.keys(LANGUAGE_LABELS) as AppLanguage[]).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => setLang(code)}
-                  aria-pressed={lang === code}
-                  style={{
-                    border: "none",
-                    borderRadius: "999px",
-                    padding: "0.15rem 0.48rem",
-                    fontSize: "0.72rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    background: lang === code ? "#ffffff" : "transparent",
-                    color: lang === code ? "var(--primary-dark)" : "#ffffff",
-                  }}
-                >
-                  {LANGUAGE_LABELS[code]}
-                </button>
-              ))}
-            </div>
+              <span aria-hidden="true">🌐</span>
+              <select
+                aria-label="Select language"
+                value={lang}
+                onChange={(e) => setLang(e.target.value as AppLanguage)}
+                style={{
+                  width: "auto",
+                  minHeight: 0,
+                  height: "auto",
+                  padding: "0 0.2rem 0 0",
+                  lineHeight: 1.2,
+                  background: "transparent",
+                  border: "none",
+                  color: "#ffffff",
+                  font: "inherit",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  outline: "none",
+                }}
+              >
+                {(Object.keys(LANGUAGE_LABELS) as AppLanguage[]).map((code) => (
+                  <option key={code} value={code} style={{ color: "#1f1b24", background: "#ffffff" }}>
+                    {LANGUAGE_LABELS[code]}
+                  </option>
+                ))}
+              </select>
+            </label>
             <Link
               state={navbarState} to={user ? "/customer/reviews" : "/login?redirect=/customer/reviews"}
               className="ek-wmg-top-link"
@@ -1500,6 +1531,9 @@ export function WebsiteHeader() {
 
               <div className="ek-wmg-item">
                 <NavLink to="/package-builder" state={{ standaloneBuilder: true }} className="ek-wmg-link" onClick={closeMenus}>{t("nav.packages", "Packages")}</NavLink>
+              </div>
+              <div className="ek-wmg-item">
+                <NavLink to="/subscription-plans" className="ek-wmg-link" onClick={closeMenus}>{t("nav.plans", "Plans")}</NavLink>
               </div>
               {user && (
                 <div className="ek-wmg-item">

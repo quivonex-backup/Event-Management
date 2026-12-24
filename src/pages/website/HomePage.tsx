@@ -365,11 +365,12 @@ export function HomePage() {
     })
       .then((res) => {
         if (!active) return;
+        const allRows = res.results ?? [];
         const ownBiz = ownBusinessName?.trim().toLowerCase() || "";
-        const rows = (res.results ?? []).filter(
+        const filtered = allRows.filter(
           (row) => !ownBiz || row.business_name.trim().toLowerCase() !== ownBiz,
         );
-        setFeaturedListings(rows);
+        setFeaturedListings(filtered.length > 0 ? filtered : allRows);
       })
       .catch((err) => {
         if (active) {
@@ -538,11 +539,91 @@ export function HomePage() {
           from { opacity: 0; transform: translateY(18px) scale(0.98); }
           to { opacity: 1; transform: translateY(0) scale(1); }
         }
+        @keyframes ekSlideLeft {
+          from { opacity: 0; transform: translateX(-22px); }
+          to { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes ekSlideRight {
+          from { opacity: 0; transform: translateX(22px); }
+          to { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes ekScalePop {
+          from { opacity: 0; transform: scale(0.93); }
+          to { opacity: 1; transform: scale(1); }
+        }
+        @keyframes ekLineDraw {
+          from { transform: scaleX(0); transform-origin: left; }
+          to { transform: scaleX(1); transform-origin: left; }
+        }
+        @keyframes ekBannerGlow {
+          0%, 100% { filter: brightness(1); }
+          50% { filter: brightness(1.06); }
+        }
+        .ek-home [data-reveal]:not([data-visible="true"]) {
+          opacity: 0;
+        }
         .ek-home [data-reveal][data-visible="true"]:not(:focus-within) {
           animation: ekHeroIn 520ms cubic-bezier(.22, 1, .36, 1) backwards;
         }
-        .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-pillar, .ek-invite-card, .ek-step-card, .ek-search-tiles a) {
+        /* Hero staggered entrance */
+        .ek-home .ek-hero-title { animation: ekHeroIn 540ms cubic-bezier(.22, 1, .36, 1) backwards; }
+        .ek-home .ek-hero-sub { animation: ekHeroIn 560ms cubic-bezier(.22, 1, .36, 1) 110ms backwards; }
+        .ek-home .ek-search-card { animation: ekHeroIn 560ms cubic-bezier(.22, 1, .36, 1) 190ms backwards, ekGlowPulse 4s ease-in-out 800ms infinite; }
+        .ek-home .ek-popular-row { animation: ekHeroIn 560ms cubic-bezier(.22, 1, .36, 1) 260ms backwards; }
+        /* Categories & Featured Cards: staggered fade-up */
+        .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-invite-card, .ek-story-card) {
           animation: ekCardCascade 480ms cubic-bezier(.22, 1, .36, 1) backwards;
+        }
+        /* Search tiles: scale-in pop */
+        .ek-home [data-reveal][data-visible="true"] .ek-search-tiles a {
+          animation: ekScalePop 420ms cubic-bezier(.22, 1, .36, 1) backwards;
+        }
+        /* Value Pillars: alternating left & right slide */
+        .ek-home [data-reveal][data-visible="true"] .ek-pillar:nth-child(odd) {
+          animation: ekSlideLeft 480ms cubic-bezier(.22, 1, .36, 1) backwards;
+        }
+        .ek-home [data-reveal][data-visible="true"] .ek-pillar:nth-child(even) {
+          animation: ekSlideRight 480ms cubic-bezier(.22, 1, .36, 1) backwards;
+        }
+        /* How It Works: left-to-right sequential reveal & timeline line draw */
+        .ek-home #how-it-works[data-visible="true"] .ek-steps-grid::before {
+          animation: ekLineDraw 750ms cubic-bezier(.22, 1, .36, 1) 120ms backwards;
+        }
+        .ek-home #how-it-works[data-visible="true"] .ek-step-card {
+          animation: ekSlideLeft 440ms cubic-bezier(.22, 1, .36, 1) backwards;
+        }
+        .ek-home .ek-workflow-number {
+          transition: transform 240ms cubic-bezier(.22, 1, .36, 1);
+        }
+        .ek-home .ek-step-card:is(:hover, [aria-pressed="true"]) .ek-workflow-number {
+          transform: scale(1.1) rotate(-4deg);
+        }
+        /* FAQ Split: left & right entrance */
+        .ek-home [data-reveal][data-visible="true"] .ek-faq-list {
+          animation: ekSlideLeft 500ms cubic-bezier(.22, 1, .36, 1) backwards;
+        }
+        .ek-home [data-reveal][data-visible="true"] .ek-concierge {
+          animation: ekSlideRight 500ms cubic-bezier(.22, 1, .36, 1) 100ms backwards;
+        }
+        /* Supplier CTA Banner */
+        .ek-home [data-reveal][data-visible="true"] .ek-supplier-banner {
+          animation: ekScalePop 520ms cubic-bezier(.22, 1, .36, 1) backwards, ekBannerGlow 6s ease-in-out infinite;
+        }
+        .ek-home .ek-cat-badge {
+          transition: transform 240ms cubic-bezier(.22, 1, .36, 1);
+        }
+        .ek-home .ek-cat-card:hover .ek-cat-badge {
+          transform: scale(1.1) rotate(6deg);
+        }
+        @media (max-width: 64rem) {
+          .ek-home [data-reveal][data-visible="true"] * { animation-duration: 380ms; }
+        }
+        @media (max-width: 48rem) {
+          .ek-home .ek-search-card { animation: ekHeroIn 400ms ease backwards; }
+          .ek-home [data-reveal][data-visible="true"] .ek-supplier-banner { animation: ekHeroIn 400ms ease backwards; }
+          .ek-home [data-reveal][data-visible="true"] :is(.ek-pillar, .ek-faq-list, .ek-concierge) {
+            animation: ekHeroIn 380ms ease backwards;
+          }
         }
         .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-pillar, .ek-invite-card, .ek-step-card, .ek-search-tiles a):nth-child(2) { animation-delay: 60ms; }
         .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-pillar, .ek-invite-card, .ek-step-card, .ek-search-tiles a):nth-child(3) { animation-delay: 120ms; }
@@ -550,25 +631,66 @@ export function HomePage() {
         .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-invite-card, .ek-search-tiles a):nth-child(5) { animation-delay: 240ms; }
         .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-invite-card, .ek-search-tiles a):nth-child(6) { animation-delay: 300ms; }
         .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-invite-card, .ek-search-tiles a):nth-child(n+7) { animation-delay: 340ms; }
-        .ek-home .ek-search-bar {
+        .ek-home .ek-search-card {
           animation: ekGlowPulse 4s ease-in-out infinite;
-          transition: transform 240ms ease, box-shadow 240ms ease;
-        }
-        .ek-home .ek-search-bar:focus-within {
-          transform: translateY(-2px);
-        }
-        .ek-home :is(.ek-cat-card, .ek-occasion-card, .ek-vendor-card, .ek-step-card, .ek-benefit-card) {
           transition: transform 240ms cubic-bezier(.22, 1, .36, 1), box-shadow 240ms ease, border-color 240ms ease;
         }
-        .ek-home :is(.ek-cat-card, .ek-occasion-card, .ek-vendor-card, .ek-step-card, .ek-benefit-card):hover {
-          transform: translateY(-5px);
+        .ek-home .ek-search-card:focus-within {
+          transform: translateY(-3px);
+          border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+          box-shadow: 0 18px 42px color-mix(in srgb, var(--primary) 16%, transparent);
+        }
+        .ek-home .ek-search-btn {
+          position: relative;
+          overflow: hidden;
+        }
+        .ek-home .ek-search-btn::after {
+          content: "";
+          position: absolute;
+          inset: 0;
+          width: 45%;
+          background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+          transform: translateX(-140%) skewX(-18deg);
+          pointer-events: none;
+        }
+        .ek-home .ek-search-btn:hover::after {
+          animation: ekSheenSweep 700ms ease;
+        }
+        .ek-home .ek-popular-row a {
+          transition: transform 180ms ease, background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+        }
+        .ek-home .ek-popular-row a:hover {
+          transform: translateY(-2px);
+          box-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 14%, transparent);
+        }
+        .ek-home :is(.ek-cat-card, .ek-occasion-card, .ek-vendor-card, .ek-step-card, .ek-benefit-card, .ek-pillar) {
+          transition: transform 260ms cubic-bezier(.22, 1, .36, 1), box-shadow 260ms ease, border-color 260ms ease;
+        }
+        .ek-home :is(.ek-cat-card, .ek-occasion-card, .ek-vendor-card, .ek-step-card, .ek-benefit-card, .ek-pillar):hover {
+          transform: translateY(-6px);
+          border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
           box-shadow: var(--shadow-hover);
         }
+        .ek-home .ek-cat-card:hover .ek-cat-arrow {
+          transform: translateX(4px);
+        }
+        .ek-home .ek-cat-arrow {
+          transition: transform 220ms cubic-bezier(.22, 1, .36, 1);
+        }
+        .ek-home .ek-pillar-icon {
+          transition: transform 260ms cubic-bezier(.22, 1, .36, 1);
+        }
+        .ek-home .ek-pillar:hover .ek-pillar-icon {
+          transform: scale(1.12) rotate(-5deg);
+        }
+        .ek-home .ek-sec-link:hover {
+          transform: translateX(4px);
+        }
         .ek-home :is(.ek-cat-card, .ek-occasion-card, .ek-vendor-card) img {
-          transition: transform 420ms cubic-bezier(.22, 1, .36, 1);
+          transition: transform 460ms cubic-bezier(.22, 1, .36, 1);
         }
         .ek-home :is(.ek-cat-card, .ek-occasion-card, .ek-vendor-card):hover img {
-          transform: scale(1.06);
+          transform: scale(1.07);
         }
         .ek-home .btn {
           transition: transform 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
@@ -576,10 +698,22 @@ export function HomePage() {
         .ek-home .btn:active {
           transform: scale(0.97);
         }
+        @media (prefers-reduced-motion: reduce) {
+          .ek-home *, .ek-home *::before, .ek-home *::after {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+          }
+        }
 
         .ek-hero {
+          position: relative;
+          overflow: hidden;
           padding-block: clamp(2.25rem, 5vw, 5.5rem);
-          background: linear-gradient(120deg, var(--home-cream), var(--home-tint));
+          background:
+            radial-gradient(60rem 30rem at 85% 15%, color-mix(in srgb, var(--primary) 10%, transparent), transparent 65%),
+            radial-gradient(45rem 25rem at 10% 85%, color-mix(in srgb, var(--accent, #ba8a47) 12%, transparent), transparent 65%),
+            linear-gradient(120deg, var(--home-cream), var(--home-tint));
           border-bottom: 1px solid var(--border);
         }
         .ek-hero-grid {
@@ -1836,6 +1970,70 @@ export function HomePage() {
           .ek-invite-grid { grid-template-columns: minmax(0, 1fr); }
         }
 
+        /* Distinct section surfaces and small interaction cues across the homepage. */
+        .ek-home [data-reveal] { position: relative; }
+        .ek-home .ek-home-categories .ek-sec-head h2::after,
+        .ek-home .ek-home-featured .ek-sec-head h2::after,
+        .ek-home .ek-home-invites .ek-sec-head h2::after {
+          display: block;
+          width: 3.5rem;
+          height: 3px;
+          margin-top: .65rem;
+          border-radius: 99px;
+          background: linear-gradient(90deg, var(--primary), color-mix(in srgb, var(--primary) 10%, transparent));
+          content: "";
+        }
+        .ek-home .ek-home-venues > .ek-occasion-box {
+          position: relative;
+          overflow: hidden;
+          border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--border));
+          background: radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--primary) 11%, transparent), transparent 34%), var(--home-tint);
+          box-shadow: var(--shadow);
+        }
+        .ek-home .ek-home-venues .ek-search-tiles a { border-radius: 1rem 1rem 2.5rem 1rem; }
+        .ek-home .ek-home-venues .ek-search-tiles a:hover { transform: translateY(-5px) rotate(-.4deg); }
+        .ek-home .ek-home-pillars .ek-pillar {
+          min-height: 150px;
+          border: 1px solid var(--border);
+          box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 5%, transparent);
+          transition: transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
+        }
+        .ek-home .ek-home-pillars .ek-pillar:hover { transform: translateY(-5px); border-color: color-mix(in srgb, var(--primary) 32%, var(--border)); box-shadow: var(--shadow-hover); }
+        .ek-home .ek-home-pillars .ek-pillar-icon { transition: transform 220ms ease; }
+        .ek-home .ek-home-pillars .ek-pillar:hover .ek-pillar-icon { transform: rotate(-7deg) scale(1.08); }
+        .ek-home .ek-home-featured {
+          padding-block: clamp(1.5rem, 3.2vw, 2.75rem);
+          border-block: 1px solid color-mix(in srgb, var(--primary) 13%, var(--border));
+          background: linear-gradient(110deg, color-mix(in srgb, var(--primary) 4%, var(--page)), var(--page) 48%, color-mix(in srgb, var(--primary) 3%, var(--page)));
+        }
+        .ek-home .ek-vendor-card { transition: transform 240ms cubic-bezier(.22, 1, .36, 1), box-shadow 240ms ease, border-color 240ms ease; }
+        .ek-home .ek-vendor-card:hover { transform: translateY(-6px); box-shadow: var(--shadow-hover); }
+        .ek-home .ek-vendor-card .ek-vendor-cover img { transition: transform 450ms cubic-bezier(.22, 1, .36, 1); }
+        .ek-home .ek-vendor-card:hover .ek-vendor-cover img { transform: scale(1.055); }
+        .ek-home .ek-home-occasion .ek-occasion-box {
+          border: 1px solid color-mix(in srgb, var(--primary) 16%, var(--border));
+          background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 8%, var(--surface)), var(--surface) 58%, color-mix(in srgb, var(--soft-gold, #f4ead2) 35%, var(--surface)));
+        }
+        .ek-home .ek-occasion-tab { transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease; }
+        .ek-home .ek-occasion-tab:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+        .ek-home .ek-home-invites .ek-invite-card { transition: transform 230ms ease, box-shadow 230ms ease; }
+        .ek-home .ek-home-invites .ek-invite-card:hover { transform: translateY(-6px) rotate(.35deg); box-shadow: var(--shadow-hover); }
+        .ek-home .ek-home-popular .ek-search-tiles a { border-top-color: var(--plum-dark); border-radius: 1rem 1rem 1rem 2.6rem; }
+        .ek-home .ek-home-popular .ek-search-tiles a:hover { transform: translateY(-5px); border-top-color: var(--primary); }
+        .ek-home .ek-home-app { overflow: hidden; border: 1px solid color-mix(in srgb, var(--primary) 16%, var(--border)); border-radius: 1.5rem; }
+        .ek-home .ek-home-workflow .ek-flow-wrap { border: 1px solid color-mix(in srgb, var(--primary) 17%, var(--border)); background: radial-gradient(circle at 0 100%, color-mix(in srgb, var(--primary) 8%, transparent), transparent 30%), var(--surface); box-shadow: var(--shadow); }
+        .ek-home .ek-step-card { transition: transform 190ms ease, box-shadow 190ms ease, border-color 190ms ease; }
+        .ek-home .ek-step-card:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
+        .ek-home .ek-step-card[aria-pressed="true"] { border-color: color-mix(in srgb, var(--primary) 50%, var(--border)); box-shadow: 0 8px 24px color-mix(in srgb, var(--primary) 10%, transparent); }
+        .ek-home .ek-home-stories .ek-story-card { transition: transform 220ms ease, border-color 220ms ease, box-shadow 220ms ease; }
+        .ek-home .ek-home-stories .ek-story-card:nth-child(2) { border-radius: 1rem 2rem 1rem 2rem; }
+        .ek-home .ek-home-stories .ek-story-card:hover { transform: translateY(-5px); border-color: color-mix(in srgb, var(--primary) 32%, var(--border)); box-shadow: var(--shadow-hover); }
+        .ek-home .ek-home-faq .ek-faq-item { transition: transform 180ms ease, box-shadow 180ms ease; }
+        .ek-home .ek-home-faq .ek-faq-item[data-open="true"] { box-shadow: var(--shadow); }
+        .ek-home .ek-home-faq .ek-faq-btn:hover { color: var(--primary-dark); }
+        .ek-home .ek-home-supplier .ek-supplier-banner { transition: transform 220ms ease, box-shadow 220ms ease; }
+        .ek-home .ek-home-supplier .ek-supplier-banner:hover { transform: translateY(-3px); box-shadow: 0 20px 48px color-mix(in srgb, var(--primary) 24%, transparent); }
+
         @media (prefers-reduced-motion: reduce) {
           .ek-home * { animation: none !important; transition-duration: 0.01ms !important; }
           .ek-home :is(a, button, article):hover,
@@ -2011,7 +2209,7 @@ export function HomePage() {
       )}
 
       {/* 2. CATEGORIES & LIVE CITIES EXPLORER */}
-      <section className="container" data-reveal>
+      <section className="container ek-home-categories" data-reveal>
         <div className="ek-sec-head">
           <div>
             <h2>Browse by Service Category</h2>
@@ -2041,7 +2239,7 @@ export function HomePage() {
                   className="ek-cat-card"
                 >
                   <div className="ek-cat-media">
-                    <img src={photo} alt="" loading="lazy" />
+                    <img src={photo} alt="" loading="eager" decoding="async" />
                     <span className="ek-cat-badge" aria-hidden="true">
                       <CategoryGlyph name={cat.icon || cat.name} size={19} />
                     </span>
@@ -2105,7 +2303,7 @@ export function HomePage() {
         })()}
       </section>
 
-      <section className="container" data-reveal aria-labelledby="home-venues-heading">
+      <section className="container ek-home-venues" data-reveal aria-labelledby="home-venues-heading">
         <div className="ek-occasion-box">
           <div className="ek-sec-head" style={{ marginBottom: 0 }}>
             <div>
@@ -2131,7 +2329,7 @@ export function HomePage() {
       </section>
 
       {/* 3. VALUE PILLARS */}
-      <section className="container" data-reveal>
+      <section className="container ek-home-pillars" data-reveal>
         <div className="ek-pillars-grid">
           {VALUE_PILLARS.map((p) => (
             <div key={p.title} className="ek-pillar">
@@ -2148,7 +2346,7 @@ export function HomePage() {
       </section>
 
       {/* 4. FEATURED SERVICES */}
-      <section className="container ek-featured" data-reveal aria-labelledby="featured-services">
+      <section className="container ek-featured ek-home-featured" data-reveal aria-labelledby="featured-services">
         <div className="ek-sec-head">
           <div>
             <h2 id="featured-services">Featured Services in <em>{placeHeading}</em></h2>
@@ -2162,7 +2360,7 @@ export function HomePage() {
               onChange={(e) => setFeaturedCatId(e.target.value)}
             >
               <option value="">All categories</option>
-              {categories.slice(0, 10).map((c) => (
+              {categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
@@ -2304,7 +2502,7 @@ export function HomePage() {
 
       {/* 5. INTERACTIVE PLAN BY OCCASION */}
       {eventTypes.length > 0 && (
-        <section className="container" data-reveal>
+        <section className="container ek-home-occasion" data-reveal>
           <div className="ek-occasion-box">
             <div className="ek-sec-head" style={{ marginBottom: 0 }}>
               <div>
@@ -2369,7 +2567,7 @@ export function HomePage() {
       )}
 
       {/* 5B. E-INVITES SECTION */}
-      <section className="container" data-reveal>
+      <section className="container ek-home-invites" data-reveal>
         <div className="ek-sec-head">
           <div>
             <h2>Digital Wedding E-Invites</h2>
@@ -2419,7 +2617,7 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="container" data-reveal aria-labelledby="popular-searches">
+      <section className="container ek-home-popular" data-reveal aria-labelledby="popular-searches">
         <div className="ek-sec-head">
           <h2 id="popular-searches">Popular Searches</h2>
           <Link className="ek-browse-services" to="/services">Browse all <span aria-hidden="true">→</span></Link>
@@ -2444,7 +2642,7 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="container ek-app-promo" data-reveal aria-labelledby="app-heading">
+      <section className="container ek-app-promo ek-home-app" data-reveal aria-labelledby="app-heading">
         <div>
           <span className="ek-app-status">Coming soon on iOS &amp; Android</span>
           <h2 id="app-heading">Plan on the go with the <em>Event Karya App</em></h2>
@@ -2480,7 +2678,7 @@ export function HomePage() {
       </section>
 
       {/* 6. INTERACTIVE HOW IT WORKS TIMELINE */}
-      <section id="how-it-works" className="container" data-reveal>
+      <section id="how-it-works" className="container ek-home-workflow" data-reveal>
         <div className="ek-flow-wrap">
           <div className="ek-sec-head" style={{ marginBottom: 0 }}>
             <div>
@@ -2533,7 +2731,7 @@ export function HomePage() {
       </section>
 
       {/* 6B. LIVE PLATFORM HIGHLIGHTS */}
-      <section className="container" data-reveal>
+      <section className="container ek-home-stories" data-reveal>
         <div className="ek-sec-head">
           <div>
             <h2>Built for Every Indian Celebration</h2>
@@ -2574,7 +2772,7 @@ export function HomePage() {
       </section>
 
       {/* 7. FAQ + QUICK BRIEF CTA */}
-      <section className="container" data-reveal>
+      <section className="container ek-home-faq" data-reveal>
         <div className="ek-sec-head">
           <div>
             <h2>Frequently Asked Questions</h2>
@@ -2625,7 +2823,7 @@ export function HomePage() {
       </section>
 
       {/* 8. SUPPLIER BANNER */}
-      <section className="container" data-reveal>
+      <section className="container ek-home-supplier" data-reveal>
         <div className="ek-supplier-banner">
           <div>
             <h2>Bring your business to the celebration</h2>

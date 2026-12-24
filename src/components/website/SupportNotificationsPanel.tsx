@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import SearchableSelect from "../ui/SearchableSelect";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import {
   closeSupportTicket,
@@ -110,6 +110,7 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
   const [notificationLoading, setNotificationLoading] = useState(true);
   const [notificationError, setNotificationError] = useState("");
   const [notificationBusy, setNotificationBusy] = useState(false);
+  const [openNotifMenuId, setOpenNotifMenuId] = useState<number | null>(null);
   const [notificationAttempt, setNotificationAttempt] = useState(0);
 
   const [tickets, setTickets] = useState<SupportTicketSummary[]>([]);
@@ -343,16 +344,16 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
         .sn-notice{border-left-color:var(--success,#15803d)}
         .sn-group{display:grid;gap:0;margin-top:16px;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface)}
         .sn-group-title{margin:0;padding:8px 14px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em;background:var(--page);border-bottom:1px solid var(--border)}
-        .sn-notification{display:grid;gap:4px;padding:10px 14px;border-bottom:1px solid var(--border);min-width:0;transition:background 150ms ease}
+        .sn-notification{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);min-width:0;transition:background 150ms ease}
         .sn-notification:hover{background:var(--page)}
         .sn-notification:last-child{border-bottom:none}
         .sn-notification[data-unread="true"]{background:var(--soft,var(--surface));border-left:3px solid var(--primary)}
-        .sn-open-notification{display:grid;gap:7px;width:100%;min-width:0;border:0;padding:4px 0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
+        .sn-open-notification{display:grid;gap:2px;flex:1;width:100%;min-width:0;border:0;padding:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
         .sn-open-notification strong{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
         .sn-body{margin:0;font-size:13px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
-        .sn-ticket-grid{display:grid;grid-template-columns:minmax(230px,.75fr) minmax(0,1.25fr);gap:16px;align-items:start}
-        .sn-ticket-list{display:grid;gap:8px;margin-top:14px}
-        .sn-ticket-option{display:grid;gap:6px;width:100%;min-height:48px;padding:12px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);font:inherit;text-align:left;cursor:pointer}
+        .sn-ticket-grid{display:grid;grid-template-columns:minmax(230px,.75fr) minmax(0,1.25fr);gap:12px;align-items:start}
+        .sn-ticket-list{display:grid;gap:6px;margin-top:10px}
+        .sn-ticket-option{display:grid;gap:3px;width:100%;min-height:0;padding:9px 11px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);font:inherit;text-align:left;cursor:pointer}
         .sn-ticket-option[aria-pressed="true"]{border-color:var(--primary);background:var(--soft,var(--surface))}
         .sn-ticket-option strong{font-size:13px;line-height:1.6;overflow-wrap:anywhere}
         .sn-status{font-size:11px;color:var(--primary);font-weight:700}
@@ -375,21 +376,35 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
         @media(hover:hover){.sn-ticket-option:hover{border-color:var(--primary)}.sn-open-notification:hover strong{text-decoration:underline}}
       `}</style>
 
-      {tab === "notifications" && isApprovedSupplier && (
-        <nav className="sn-tabs" aria-label="Notification inboxes">
-          {(["customer","supplier"] as const).map(role => (
-            <Link key={role} to={`/${role}/notifications`} aria-current={role === scope ? "page" : undefined}
-              className={`btn ${role === scope ? "btn-primary" : "btn-secondary"}`}>
-              {role === "customer" ? "Customer" : "Supplier"}
-            </Link>
-          ))}
-        </nav>
-      )}
       {tab === "notifications" ? (
         <section className="sn-panel" aria-label="Notifications" aria-busy={notificationLoading || notificationBusy}>
           <div className="sn-toolbar">
             <h2>Inbox · {unread} unread</h2>
             <div className="sn-actions">
+              {isApprovedSupplier && (
+                <select
+                  aria-label="Notification inbox"
+                  value={scope}
+                  onChange={(e) => navigate(`/${e.target.value}/notifications`)}
+                  style={{
+                    width: "auto",
+                    minWidth: "9rem",
+                    minHeight: "36px",
+                    padding: "6px 10px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--border)",
+                    background: "var(--surface)",
+                    color: "var(--text)",
+                    font: "inherit",
+                    fontSize: "13px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  <option value="customer">As Customer</option>
+                  <option value="supplier">As Supplier</option>
+                </select>
+              )}
               <button type="button" className="btn btn-secondary" disabled={notificationBusy}
                 aria-pressed={unreadOnly} onClick={() => { setUnreadOnly((value) => !value); setNotificationPage(1); }}>
                 {unreadOnly ? "Show all" : "Unread only"}
@@ -418,16 +433,82 @@ function SupportWorkspace({ scope }: { scope: Scope }) {
                         <span className="sn-body">{item.body}</span>
                         <span className="sn-muted">{dateLabel(item.created_at)}</span>
                       </button>
-                      <div className="sn-actions">
-                        {!item.is_read && <button type="button" className="btn btn-secondary" disabled={notificationBusy}
-                          onClick={() => void notificationAction(() => markNotificationsRead(scope, { ids: [item.id] }))}>Mark read</button>}
-                        <button type="button" className="btn btn-secondary" disabled={notificationBusy}
-                          aria-label={`Delete notification: ${item.title}`}
-                          onClick={() => {
-                            if (window.confirm("Delete this notification?")) {
-                              void notificationAction(() => deleteNotifications(scope, { ids: [item.id] }));
-                            }
-                          }}>Delete</button>
+                      <div style={{ position: "relative", flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          aria-label={`Notification options for ${item.title}`}
+                          aria-expanded={openNotifMenuId === item.id}
+                          disabled={notificationBusy}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenNotifMenuId(openNotifMenuId === item.id ? null : item.id);
+                          }}
+                          style={{
+                            width: "1.85rem",
+                            height: "1.85rem",
+                            borderRadius: "999px",
+                            border: "1px solid var(--border)",
+                            background: "var(--surface)",
+                            color: "var(--text)",
+                            display: "grid",
+                            placeItems: "center",
+                            cursor: "pointer",
+                            fontSize: "1rem",
+                            lineHeight: 1,
+                          }}
+                        >
+                          ⋮
+                        </button>
+                        {openNotifMenuId === item.id && (
+                          <div
+                            role="menu"
+                            onClick={(e) => e.stopPropagation()}
+                            style={{
+                              position: "absolute",
+                              top: "2.1rem",
+                              right: 0,
+                              minWidth: "8.5rem",
+                              background: "var(--surface)",
+                              border: "1px solid var(--border)",
+                              borderRadius: "10px",
+                              boxShadow: "0 10px 24px rgba(0,0,0,0.12)",
+                              padding: "0.3rem",
+                              display: "grid",
+                              gap: "0.15rem",
+                              zIndex: 20,
+                            }}
+                          >
+                            {!item.is_read && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                style={{ justifyContent: "flex-start", minHeight: "32px" }}
+                                disabled={notificationBusy}
+                                onClick={() => {
+                                  setOpenNotifMenuId(null);
+                                  void notificationAction(() => markNotificationsRead(scope, { ids: [item.id] }));
+                                }}
+                              >
+                                Mark read
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ justifyContent: "flex-start", minHeight: "32px", color: "var(--error, #b42318)" }}
+                              disabled={notificationBusy}
+                              aria-label={`Delete notification: ${item.title}`}
+                              onClick={() => {
+                                setOpenNotifMenuId(null);
+                                if (window.confirm("Delete this notification?")) {
+                                  void notificationAction(() => deleteNotifications(scope, { ids: [item.id] }));
+                                }
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </article>
                   ))}

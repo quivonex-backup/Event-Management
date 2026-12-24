@@ -1,6 +1,6 @@
 import LocationFields from "../../components/website/LocationFields";
+import { createPortal } from "react-dom";
 import ProfileSummary from "../../components/website/ProfileSummary";
-import AccountControls from "../../components/website/AccountControls";
 import { CompareToggle } from "../../components/website/ComparisonControls";
 import ThemeSwitcher from "../../components/ThemeSwitcher";
 import SupplierApplicationPanel from "../../components/website/SupplierApplicationPanel";
@@ -30,7 +30,11 @@ import { extractFieldErrors } from "../../api/client";
 import {
   fetchBrowseListingDetail,
   fetchStates,
+  confirmDeactivateAccount,
+  confirmDeleteAccount,
   formatINR,
+  sendDeactivateAccountOtp,
+  sendDeleteAccountOtp,
   formatPriceUnit,
   getCustomerProfile,
   updateCustomerProfile,
@@ -85,6 +89,28 @@ export function AccountPage({
     updateUserAndTokens,
     logout,
   } = useAuth();
+  const [openSavedMenuId, setOpenSavedMenuId] = useState<number | null>(null);
+  const [showFirstTimeWelcome, setShowFirstTimeWelcome] = useState(
+    () => localStorage.getItem("ek_first_time_welcome") === "1",
+  );
+  const [accountActionMode, setAccountActionMode] = useState<"deactivate" | "delete" | null>(null);
+  const [accountActionStep, setAccountActionStep] = useState<"confirm" | "otp">("confirm");
+  const [accountActionOtp, setAccountActionOtp] = useState("");
+  const [accountOtpCooldown, setAccountOtpCooldown] = useState(0);
+  const [accountActionBusy, setAccountActionBusy] = useState(false);
+  const [accountActionError, setAccountActionError] = useState("");
+
+  useEffect(() => {
+    if (accountOtpCooldown <= 0) return;
+    const id = window.setInterval(() => setAccountOtpCooldown((c) => (c > 0 ? c - 1 : 0)), 1000);
+    return () => window.clearInterval(id);
+  }, [accountOtpCooldown]);
+  useEffect(() => {
+    if (openSavedMenuId === null) return;
+    const close = () => setOpenSavedMenuId(null);
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [openSavedMenuId]);
 
   const {
     shortlistIds,
@@ -365,12 +391,16 @@ export function AccountPage({
     setPhotoError("");
 
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      setPhotoError("Choose a JPG, PNG or WebP image.");
+      const msg = "Choose a JPG, PNG or WebP image.";
+      setPhotoError(msg);
+      showToast(msg, { tone: "error" });
       return;
     }
 
     if (file.size > 2 * 1024 * 1024) {
-      setPhotoError("Choose an image smaller than 2 MB.");
+      const msg = "Choose an image smaller than 2 MB.";
+      setPhotoError(msg);
+      showToast(msg, { tone: "error" });
       return;
     }
 
@@ -382,11 +412,12 @@ export function AccountPage({
       updateUserAndTokens(account);
       showToast("Profile photo updated.", { tone: "success" });
     } catch (requestError) {
-      setPhotoError(
+      const msg =
         requestError instanceof Error
           ? requestError.message
-          : "Could not upload your photo.",
-      );
+          : "Could not upload your photo.";
+      setPhotoError(msg);
+      showToast(msg, { tone: "error" });
     } finally {
       photoPending.current = false;
       setPhotoBusy(false);
@@ -512,7 +543,7 @@ export function AccountPage({
   )}`;
 
   return (
-    <div className="account-page" style={panelTab ? {padding: 0} : settings ? {maxWidth: "760px"} : undefined}>
+    <div className={settings ? "account-page account-settings-page" : "account-page"} style={panelTab ? {padding: 0} : settings ? {maxWidth: "920px"} : undefined}>
       <style>{`
         .account-page {
           width: 100%;
@@ -540,6 +571,64 @@ export function AccountPage({
 
         .account-page-header {
           margin-bottom: 20px;
+        }
+
+        .account-settings-page .account-page-header {
+          position: relative;
+          display: flex;
+          align-items: center;
+          min-height: 150px;
+          padding: clamp(1.35rem, 4vw, 2.4rem);
+          margin-bottom: 1.15rem;
+          overflow: hidden;
+          border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--border));
+          border-radius: 22px;
+          background: linear-gradient(125deg, color-mix(in srgb, var(--primary) 12%, var(--surface)), var(--surface) 68%);
+          box-shadow: var(--shadow);
+        }
+
+        .account-settings-page .account-page-header::after {
+          position: absolute;
+          right: -42px;
+          top: -78px;
+          width: 230px;
+          height: 230px;
+          border: 1px solid color-mix(in srgb, var(--primary) 18%, transparent);
+          border-radius: 50%;
+          box-shadow: 0 0 0 28px color-mix(in srgb, var(--primary) 5%, transparent), 0 0 0 58px color-mix(in srgb, var(--primary) 4%, transparent);
+          content: "";
+          pointer-events: none;
+        }
+
+        .settings-heading { position: relative; z-index: 1; }
+        .settings-eyebrow {
+          display: inline-flex;
+          align-items: center;
+          gap: .45rem;
+          margin-bottom: .55rem;
+          color: var(--primary);
+          font-size: .7rem;
+          font-weight: 800;
+          letter-spacing: .12em;
+          text-transform: uppercase;
+        }
+        .settings-eyebrow::before { width: 7px; height: 7px; border-radius: 50%; background: currentColor; content: ""; }
+        .account-settings-page .account-page-header h1 { font-size: clamp(1.8rem, 4vw, 2.45rem); letter-spacing: -.04em; }
+        .account-settings-page .account-description { max-width: 42rem; font-size: .9rem; }
+        .settings-header-badge {
+          position: relative;
+          z-index: 1;
+          display: inline-flex;
+          align-items: center;
+          gap: .5rem;
+          flex: 0 0 auto;
+          padding: .62rem .85rem;
+          border: 1px solid var(--border);
+          border-radius: 999px;
+          background: color-mix(in srgb, var(--surface) 88%, transparent);
+          color: var(--text);
+          font-size: .75rem;
+          font-weight: 700;
         }
 
         .account-page h1 {
@@ -847,13 +936,31 @@ export function AccountPage({
           box-shadow: var(--shadow);
         }
         .account-security {
-          max-width: 680px;
+          max-width: none;
           padding: 1.35rem 1.45rem;
           border-radius: 16px;
           border: 1px solid var(--border);
           background: var(--surface);
           box-shadow: var(--shadow);
         }
+
+        .account-settings-page .account-security-grid { gap: 1rem !important; }
+        .account-settings-page .account-sec-stat { min-height: 112px; background: linear-gradient(145deg, var(--surface), var(--page)); }
+        .account-settings-page .account-security { position: relative; overflow: hidden; }
+        .account-settings-page .account-security h2 { letter-spacing: -.02em; }
+        .account-settings-page .settings-action-card {
+          position: relative;
+          min-height: 170px;
+          padding: 1.35rem 1.45rem !important;
+          border-radius: 18px !important;
+          background: linear-gradient(145deg, var(--surface), var(--page)) !important;
+          box-shadow: var(--shadow);
+          transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+        }
+        .account-settings-page .settings-action-card:hover { transform: translateY(-3px); box-shadow: 0 12px 28px color-mix(in srgb, var(--text) 9%, transparent); }
+        .account-settings-page .settings-action-card h3 { letter-spacing: -.02em; }
+        .account-settings-page .settings-action-card p { max-width: 35rem; line-height: 1.65; }
+        .account-settings-page .settings-action-card:last-child { background: linear-gradient(145deg, color-mix(in srgb, var(--error, #b42318) 5%, var(--surface)), var(--surface)) !important; }
 
         .account-password {
           position: relative;
@@ -951,11 +1058,12 @@ export function AccountPage({
       ) : (
         <>
           {!panelTab && <header className="account-page-header">
-            <div>
-              <h1>{settings ? "Settings" : "My account"}</h1>
-              <p className="account-description">{user.email}</p>
+            <div className={settings ? "settings-heading" : undefined}>
+              {settings && <span className="settings-eyebrow">Your account</span>}
+              <h1>{settings ? "Account settings" : "My account"}</h1>
+              <p className="account-description">{settings ? `Manage your security and account preferences. Signed in as ${user.email}` : user.email}</p>
             </div>
-
+            {settings && <span className="settings-header-badge" aria-label="Account is active">● <span>Account active</span></span>}
           </header>}
 
           {!user.is_verified && (
@@ -1062,6 +1170,115 @@ export function AccountPage({
               )}
               {tab === "profile" && !showApplication && (
                 <section id="personal-profile" className="account-panel" tabIndex={-1} style={{ scrollMarginTop: "10rem" }}>
+                  {showFirstTimeWelcome && createPortal(
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Welcome to Event Karya"
+                      onClick={() => {
+                        localStorage.removeItem("ek_first_time_welcome");
+                        setShowFirstTimeWelcome(false);
+                      }}
+                      style={{
+                        position: "fixed",
+                        inset: 0,
+                        zIndex: 9999,
+                        background: "rgba(15, 23, 42, 0.65)",
+                        display: "grid",
+                        placeItems: "center",
+                        padding: "1rem",
+                      }}
+                    >
+                      <div
+                        className="card"
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          width: "min(92vw, 28rem)",
+                          padding: "1.5rem",
+                          borderRadius: "16px",
+                          display: "grid",
+                          gap: "0.85rem",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <h3 style={{ margin: 0, fontSize: "1.15rem", color: "var(--primary-dark)" }}>
+                            🎉 Welcome to Event Karya!
+                          </h3>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => {
+                              localStorage.removeItem("ek_first_time_welcome");
+                              setShowFirstTimeWelcome(false);
+                            }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                        <p className="ek-small" style={{ margin: 0, lineHeight: 1.55 }}>
+                          Here&apos;s how to get started:
+                        </p>
+                        <ul style={{ margin: 0, paddingLeft: "1.15rem", display: "grid", gap: "0.4rem", fontSize: "0.88rem" }}>
+                          <li><strong>1. Complete your profile:</strong> Fill in your name, phone, and city below.</li>
+                          <li><strong>2. Plan an event:</strong> Browse verified vendors or build a custom package.</li>
+                          <li><strong>3. Offering services?</strong> Apply as a supplier from your profile to list your business.</li>
+                        </ul>
+                        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => {
+                              localStorage.removeItem("ek_first_time_welcome");
+                              setShowFirstTimeWelcome(false);
+                            }}
+                          >
+                            Got it, let&apos;s start!
+                          </button>
+                        </div>
+                      </div>
+                    </div>,
+                    document.body,
+                  )}
+                  {(() => {
+                    const checks = [
+                      Boolean(user.first_name?.trim()),
+                      Boolean(user.last_name?.trim()),
+                      Boolean(user.phone?.trim()),
+                      Boolean(user.email?.trim()),
+                      Boolean(user.city_id || user.city_name || (user as { city?: string }).city),
+                    ];
+                    const doneCount = checks.filter(Boolean).length;
+                    const pct = Math.round((doneCount / checks.length) * 100);
+                    return (
+                      <div
+                        className="card"
+                        style={{
+                          padding: "0.9rem 1.1rem",
+                          marginBottom: "1rem",
+                          borderRadius: "14px",
+                          background: "var(--page)",
+                          display: "grid",
+                          gap: "0.45rem",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.9rem" }}>
+                          <strong>Profile completion</strong>
+                          <strong style={{ color: pct === 100 ? "var(--success)" : "var(--primary)" }}>{pct}%</strong>
+                        </div>
+                        <div style={{ height: "7px", borderRadius: "999px", background: "var(--border)", overflow: "hidden" }}>
+                          <div
+                            style={{
+                              height: "100%",
+                              width: `${pct}%`,
+                              background: pct === 100 ? "var(--success)" : "var(--primary)",
+                              borderRadius: "999px",
+                              transition: "width 240ms ease",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {applying && profileReady && !complete && (
                     <div className="alert alert-info" role="status">
                       <strong>Step 1 of 2 · Complete your profile</strong>
@@ -1298,7 +1515,180 @@ export function AccountPage({
                       </form>
                     </>
                   )}
+                  <div style={{ marginTop: "1rem", display: "flex", justifyContent: "flex-end" }}>
+                    <Link className="btn btn-secondary btn-sm" to="/account/settings">
+                      ⚙️ Account Settings →
+                    </Link>
+                  </div>
                 </section>
+              )}
+
+              {accountActionMode && (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={accountActionMode === "deactivate" ? "Deactivate Account" : "Delete Account"}
+                  style={{
+                    position: "fixed",
+                    inset: 0,
+                    zIndex: 9999,
+                    background: "rgba(15, 23, 42, 0.65)",
+                    display: "grid",
+                    placeItems: "center",
+                    padding: "1rem",
+                  }}
+                >
+                  <div className="card" style={{ width: "min(92vw, 28rem)", padding: "1.35rem", display: "grid", gap: "0.85rem", borderRadius: "16px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <h3 style={{ margin: 0 }}>
+                        {accountActionMode === "deactivate" ? "Deactivate Account" : "Delete Account (7-Day Soft Delete)"}
+                      </h3>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={accountActionBusy}
+                        onClick={() => setAccountActionMode(null)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    {accountActionStep === "confirm" ? (
+                      <>
+                        <p className="ek-small" style={{ margin: 0, lineHeight: 1.55 }}>
+                          {accountActionMode === "deactivate"
+                            ? "Your account and listings will be hidden. You can reactivate your account anytime simply by logging back in."
+                            : "Your account will be scheduled for permanent deletion in 7 days. Logging back in before 7 days will automatically cancel the deletion."}
+                        </p>
+                        {accountActionError && <p className="alert alert-error" role="alert" style={{ margin: 0 }}>{accountActionError}</p>}
+                        <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+                          <button type="button" className="btn btn-secondary btn-sm" disabled={accountActionBusy} onClick={() => setAccountActionMode(null)}>
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={accountActionBusy}
+                            onClick={async () => {
+                              setAccountActionBusy(true);
+                              setAccountActionError("");
+                              try {
+                                if (accountActionMode === "deactivate") {
+                                  await sendDeactivateAccountOtp();
+                                } else {
+                                  await sendDeleteAccountOtp();
+                                }
+                                setAccountActionStep("otp");
+                                setAccountOtpCooldown(60);
+                                showToast("OTP sent to your email.", { tone: "success" });
+                              } catch (err) {
+                                setAccountActionError(err instanceof Error ? err.message : "Could not send OTP.");
+                              } finally {
+                                setAccountActionBusy(false);
+                              }
+                            }}
+                          >
+                            {accountActionBusy ? "Sending OTP…" : "Send Email OTP"}
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <p className="ek-small text-muted" style={{ margin: 0 }}>
+                          Enter the OTP sent to your email to confirm.
+                        </p>
+                        <label className="field">
+                          <span>Email OTP *</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="Enter OTP"
+                            value={accountActionOtp}
+                            onChange={(e) => setAccountActionOtp(e.target.value)}
+                          />
+                        </label>
+                        {accountActionError && <p className="alert alert-error" role="alert" style={{ margin: 0 }}>{accountActionError}</p>}
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            disabled={accountActionBusy || accountOtpCooldown > 0}
+                            onClick={async () => {
+                              setAccountActionBusy(true);
+                              setAccountActionError("");
+                              try {
+                                if (accountActionMode === "deactivate") {
+                                  await sendDeactivateAccountOtp();
+                                } else {
+                                  await sendDeleteAccountOtp();
+                                }
+                                setAccountOtpCooldown(60);
+                                showToast("OTP sent to your email.", { tone: "success" });
+                              } catch (err) {
+                                setAccountActionError(err instanceof Error ? err.message : "Could not resend OTP.");
+                              } finally {
+                                setAccountActionBusy(false);
+                              }
+                            }}
+                          >
+                            {accountOtpCooldown > 0 ? `Resend OTP (${accountOtpCooldown}s)` : "Resend OTP"}
+                          </button>
+                          <div style={{ display: "flex", gap: "0.5rem" }}>
+                            <button type="button" className="btn btn-secondary btn-sm" disabled={accountActionBusy} onClick={() => setAccountActionMode(null)}>
+                              Cancel
+                            </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{
+                              background: accountActionMode === "delete" ? "var(--error, #b42318)" : "var(--primary)",
+                              color: "#fff",
+                            }}
+                            disabled={accountActionBusy || !accountActionOtp.trim()}
+                            onClick={async () => {
+                              setAccountActionBusy(true);
+                              setAccountActionError("");
+                              try {
+                                if (accountActionMode === "deactivate") {
+                                  await confirmDeactivateAccount(accountActionOtp.trim());
+                                  localStorage.removeItem("ek_pending_deletion_at");
+                                  await logout();
+                                  showToast("Your account has been deactivated. Log in anytime to reactivate.", { tone: "info" });
+                                  navigate("/login", {
+                                    replace: true,
+                                    state: { notice: "Your account has been deactivated. Log in anytime to reactivate." },
+                                  });
+                                } else {
+                                  const res = await confirmDeleteAccount(accountActionOtp.trim());
+                                  const scheduledAt = res?.deletion_scheduled_at || new Date(Date.now() + 7 * 86400000).toISOString();
+                                  const userEmail = user?.email ?? "";
+                                  localStorage.setItem("ek_pending_deletion_at", scheduledAt);
+                                  await logout();
+                                  showToast("Account scheduled for permanent deletion in 7 days. Log in before then to cancel.", { tone: "info" });
+                                  navigate("/activate-account", {
+                                    replace: true,
+                                    state: {
+                                      email: userEmail,
+                                      message: res?.message || "Your account is scheduled for permanent deletion in 7 days. Log in before then to cancel.",
+                                      deletion_scheduled_at: scheduledAt,
+                                    },
+                                  });
+                                }
+                              } catch (err) {
+                                setAccountActionError(err instanceof Error ? err.message : "Invalid or expired OTP.");
+                              } finally {
+                                setAccountActionBusy(false);
+                              }
+                            }}
+                          >
+                            {accountActionBusy ? "Confirming…" : accountActionMode === "deactivate" ? "Confirm Deactivate" : "Confirm Delete"}
+                          </button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
               )}
 
               {tab === "saved" && (
@@ -1353,8 +1743,90 @@ export function AccountPage({
                             <article
                               key={listing.id}
                               className="account-saved-card"
-                              style={{ padding: 0, overflow: "hidden", borderRadius: "14px", display: "grid", gridTemplateRows: "auto 1fr" }}
+                              style={{ position: "relative", padding: 0, overflow: "visible", borderRadius: "14px", display: "grid", gridTemplateRows: "auto 1fr" }}
                             >
+                              <div
+                                style={{ position: "absolute", top: "0.75rem", right: "0.75rem", zIndex: 10 }}
+                                onMouseDown={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  aria-label={`Options for ${listing.title}`}
+                                  aria-expanded={openSavedMenuId === listing.id}
+                                  onClick={() => setOpenSavedMenuId(openSavedMenuId === listing.id ? null : listing.id)}
+                                  style={{
+                                    width: "2rem",
+                                    height: "2rem",
+                                    borderRadius: "999px",
+                                    border: "1px solid var(--border)",
+                                    background: "var(--surface)",
+                                    color: "var(--text)",
+                                    display: "grid",
+                                    placeItems: "center",
+                                    cursor: "pointer",
+                                    fontSize: "1.1rem",
+                                    lineHeight: 1,
+                                    boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+                                  }}
+                                >
+                                  ⋮
+                                </button>
+                                {openSavedMenuId === listing.id && (
+                                  <div
+                                    role="menu"
+                                    className="account-saved-menu"
+                                    style={{
+                                      position: "absolute",
+                                      top: "2.2rem",
+                                      right: 0,
+                                      minWidth: "9.5rem",
+                                      background: "var(--surface)",
+                                      border: "1px solid var(--border)",
+                                      borderRadius: "10px",
+                                      boxShadow: "0 10px 24px rgba(0,0,0,0.12)",
+                                      padding: "0.3rem",
+                                      display: "grid",
+                                      gap: "0.15rem",
+                                      fontSize: "0.85rem",
+                                      zIndex: 20,
+                                    }}
+                                  >
+                                    <CompareToggle listing={listing} />
+                                    <style>{`
+                                      .account-saved-menu .btn {
+                                        min-height: 28px;
+                                        padding: 0.2rem 0.5rem;
+                                        font-size: 0.8rem;
+                                        width: 100%;
+                                        justify-content: flex-start;
+                                      }
+                                    `}</style>
+                                    <Link
+                                      className="btn btn-ghost btn-sm"
+                                      style={{ justifyContent: "flex-start", minHeight: "30px", padding: "0.25rem 0.5rem" }}
+                                      to={`/services/${listing.id}`}
+                                      onClick={() => setOpenSavedMenuId(null)}
+                                    >
+                                      View details
+                                    </Link>
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm"
+                                      style={{ justifyContent: "flex-start", minHeight: "30px", padding: "0.25rem 0.5rem", color: "var(--error, #b42318)" }}
+                                      aria-label={`Remove ${listing.title} from saved services`}
+                                      onClick={() => {
+                                        setOpenSavedMenuId(null);
+                                        toggleShortlist(
+                                          listing.id,
+                                          listing.business_name,
+                                        );
+                                      }}
+                                    >
+                                      Remove
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
                               {listing.cover?.file_url && (
                                 <div style={{ aspectRatio: "16 / 10", overflow: "hidden", background: "var(--soft)" }}>
                                   <img
@@ -1366,7 +1838,7 @@ export function AccountPage({
                                 </div>
                               )}
                               <div style={{ padding: "1rem", display: "grid", gap: "0.55rem", alignContent: "space-between" }}>
-                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem", paddingRight: "2.5rem" }}>
                                 <strong>{listing.title}</strong>
                                 {listing.category?.name && (
                                   <span className="badge" style={{ fontSize: "0.72rem", flexShrink: 0 }}>
@@ -1386,30 +1858,6 @@ export function AccountPage({
                                 {formatINR(listing.price)}{" "}
                                 {formatPriceUnit(listing.price_unit)}
                               </strong>
-
-                              <div className="account-saved-actions" style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", alignItems: "center", paddingTop: "0.4rem", borderTop: "1px solid var(--border)" }}>
-                                <CompareToggle listing={listing} />
-                                <Link
-                                  className="btn btn-primary btn-sm"
-                                  to={`/services/${listing.id}`}
-                                >
-                                  View details
-                                </Link>
-
-                                <button
-                                  type="button"
-                                  className="btn btn-ghost btn-sm"
-                                  aria-label={`Remove ${listing.title} from saved services`}
-                                  onClick={() =>
-                                    toggleShortlist(
-                                      listing.id,
-                                      listing.business_name,
-                                    )
-                                  }
-                                >
-                                  Remove
-                                </button>
-                              </div>
                               </div>
                             </article>
                           ))}
@@ -1421,50 +1869,106 @@ export function AccountPage({
               )}
 
               {tab === "security" && (
-                <section className="account-panel account-security-grid">
-                  <div className="account-security-cards">
-                    <div className="account-sec-stat">
+                <section className="account-panel account-security-grid" style={{ display: "grid", gap: "1.15rem" }}>
+                  <div
+                    className="account-security-cards"
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 14rem), 1fr))",
+                      gap: "0.85rem",
+                    }}
+                  >
+                    <div className="account-sec-stat" style={{ display: "grid", gap: "0.35rem", alignContent: "center", minHeight: 0, padding: "0.9rem 1.1rem", borderRadius: "14px", background: "var(--page)", border: "1px solid var(--border)" }}>
                       <span className="ek-caption text-muted">Account status</span>
-                      <strong style={{ color: "var(--success)" }}>✓ Active &amp; Verified</strong>
+                      <strong style={{ color: "var(--success)", fontSize: "0.96rem" }}>✓ Active &amp; Verified</strong>
                     </div>
-                    <div className="account-sec-stat">
+                    <div className="account-sec-stat" style={{ display: "grid", gap: "0.35rem", alignContent: "center", minHeight: 0, padding: "0.9rem 1.1rem", borderRadius: "14px", background: "var(--page)", border: "1px solid var(--border)" }}>
                       <span className="ek-caption text-muted">Signed in email</span>
-                      <strong style={{ overflowWrap: "anywhere" }}>{user.email}</strong>
+                      <strong style={{ overflowWrap: "anywhere", fontSize: "0.94rem" }}>{user.email}</strong>
                     </div>
-                    <div className="account-sec-stat">
+                    <div className="account-sec-stat" style={{ display: "grid", gap: "0.45rem", alignContent: "center", minHeight: 0, padding: "0.9rem 1.1rem", borderRadius: "14px", background: "var(--page)", border: "1px solid var(--border)" }}>
                       <span className="ek-caption text-muted">Quick actions</span>
-                      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.15rem" }}>
-                        <Link className="btn btn-secondary btn-sm" to="/account/profile">Edit profile</Link>
-                        <Link className="btn btn-ghost btn-sm" to="/contact">Support</Link>
+                      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+                        <Link className="btn btn-secondary btn-sm" style={{ minHeight: "32px", padding: "0.3rem 0.7rem", whiteSpace: "nowrap" }} to="/account/profile">Edit profile</Link>
+                        <Link className="btn btn-secondary btn-sm" style={{ minHeight: "32px", padding: "0.3rem 0.7rem", whiteSpace: "nowrap" }} to="/contact">Support</Link>
                       </div>
                     </div>
                   </div>
 
-                  <div className="account-security" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
-                    <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", marginBottom: "0.25rem" }}>
-                        <span className="badge" style={{ background: "var(--soft)", color: "var(--primary)" }}>🎨 Appearance</span>
-                        <h2 style={{ margin: 0 }}>Website color theme</h2>
+                  <div
+                    className="account-security"
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: "0.85rem",
+                      padding: "1.25rem 1.35rem",
+                      borderRadius: "16px",
+                      border: "1px solid var(--border)",
+                      background: "var(--surface)",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: "2.5rem",
+                          height: "2.5rem",
+                          borderRadius: "12px",
+                          background: "var(--soft)",
+                          color: "var(--primary)",
+                          display: "grid",
+                          placeItems: "center",
+                          fontSize: "1.15rem",
+                          flexShrink: 0,
+                        }}
+                      >
+                        🎨
+                      </span>
+                      <div>
+                        <h2 style={{ margin: "0 0 0.2rem", fontSize: "1.08rem" }}>Website color theme</h2>
+                        <p className="account-description" style={{ margin: 0 }}>
+                          Choose a color palette for the website.
+                        </p>
                       </div>
-                      <p className="account-description" style={{ margin: 0 }}>
-                        Choose a color palette for the website.
-                      </p>
                     </div>
                     <ThemeSwitcher />
                   </div>
 
-                  <div className="account-security">
+                  <div
+                    className="account-security"
+                    style={{
+                      padding: "1.25rem 1.35rem",
+                      borderRadius: "16px",
+                      border: "1px solid var(--border)",
+                      background: "var(--surface)",
+                    }}
+                  >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
-                      <div>
-                        <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", marginBottom: "0.35rem" }}>
-                          <span className="badge" style={{ background: "var(--soft)", color: "var(--primary)" }}>🔒 Security</span>
-                          <h2 style={{ margin: 0 }}>Change password</h2>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: "2.5rem",
+                            height: "2.5rem",
+                            borderRadius: "12px",
+                            background: "var(--soft)",
+                            color: "var(--primary)",
+                            display: "grid",
+                            placeItems: "center",
+                            fontSize: "1.15rem",
+                            flexShrink: 0,
+                          }}
+                        >
+                          🔒
+                        </span>
+                        <div>
+                          <h2 style={{ margin: "0 0 0.2rem", fontSize: "1.08rem" }}>Change password</h2>
+                          <p className="account-description" style={{ margin: 0 }}>
+                            Choose a strong password. After updating it, you’ll sign in again.
+                          </p>
                         </div>
-
-                        <p className="account-description" style={{ margin: 0 }}>
-                          Choose a strong password. After updating it, you’ll
-                          sign in again.
-                        </p>
                       </div>
 
                       {!showPasswordForm && (
@@ -1596,7 +2100,92 @@ export function AccountPage({
                 </section>
               )}
 
-              {settings && <AccountControls />}
+              {settings && (
+                <div
+                  style={{
+                    marginTop: "1rem",
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 18rem), 1fr))",
+                    gap: "1rem",
+                  }}
+                >
+                  <section
+                    className="card settings-action-card"
+                    data-settings-card="deactivate"
+                    style={{
+                      padding: "1.25rem 1.35rem",
+                      borderRadius: "16px",
+                      borderColor: "var(--border)",
+                      display: "grid",
+                      gap: "0.75rem",
+                      alignContent: "space-between",
+                    }}
+                  >
+                    <div>
+                      <h3 style={{ margin: "0 0 0.3rem", fontSize: "1.02rem" }}>Deactivate Account</h3>
+                      <p className="text-muted ek-small" style={{ margin: 0 }}>
+                        Temporarily pause your account. Your profile and listings will be hidden until you reactivate with email OTP.
+                      </p>
+                    </div>
+                    <div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ whiteSpace: "nowrap" }}
+                        onClick={() => {
+                          setAccountActionMode("deactivate");
+                          setAccountActionStep("confirm");
+                          setAccountActionOtp("");
+                          setAccountActionError("");
+                        }}
+                      >
+                        Deactivate Account
+                      </button>
+                    </div>
+                  </section>
+
+                  <section
+                    className="card settings-action-card"
+                    data-settings-card="delete"
+                    style={{
+                      padding: "1.25rem 1.35rem",
+                      borderRadius: "16px",
+                      borderColor: "color-mix(in srgb, var(--error, #b42318) 28%, var(--border))",
+                      background: "linear-gradient(180deg, color-mix(in srgb, var(--error, #b42318) 4%, var(--surface)) 0%, var(--surface) 100%)",
+                      display: "grid",
+                      gap: "0.75rem",
+                      alignContent: "space-between",
+                    }}
+                  >
+                    <div>
+                      <h3 style={{ margin: "0 0 0.3rem", fontSize: "1.02rem", color: "var(--error, #b42318)" }}>Delete Account</h3>
+                      <p className="text-muted ek-small" style={{ margin: 0 }}>
+                        Schedule permanent deletion after 7 days. Requires email OTP verification.
+                      </p>
+                    </div>
+                    <div>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{
+                          background: "var(--error, #b42318)",
+                          color: "#fff",
+                          borderColor: "var(--error, #b42318)",
+                          whiteSpace: "nowrap",
+                        }}
+                        onClick={() => {
+                          setAccountActionMode("delete");
+                          setAccountActionStep("confirm");
+                          setAccountActionOtp("");
+                          setAccountActionError("");
+                        }}
+                      >
+                        Delete Account
+                      </button>
+                    </div>
+                  </section>
+                </div>
+              )}
 
               {tab === "support" && (
                 <SupportNotificationsPanel scope={supportScope} />
