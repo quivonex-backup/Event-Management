@@ -123,10 +123,15 @@ export function SubscriptionPlansPage() {
       ) : (
         <>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 18rem), 1fr))", gap: "1.35rem", marginBottom: "2.5rem", alignItems: "stretch" }}>
-            {plans.map((plan) => {
+            {[...plans].sort((a, b) => {
+              const aActive = subStatus?.has_active_plan && subStatus.current?.plan_id === a.id ? 1 : 0;
+              const bActive = subStatus?.has_active_plan && subStatus.current?.plan_id === b.id ? 1 : 0;
+              return bActive - aActive;
+            }).map((plan) => {
+              const hasActivePlan = Boolean(subStatus?.has_active_plan);
               const isRecommended = Boolean(plan.is_featured);
               const isActivePlan = Boolean(
-                subStatus?.has_active_plan && subStatus.current?.plan_id === plan.id,
+                hasActivePlan && subStatus?.current?.plan_id === plan.id,
               );
               const ctaPath = !user
                 ? `/login?redirect=${encodeURIComponent("/supplier/subscription?plan_id=" + plan.id)}`
@@ -187,6 +192,10 @@ export function SubscriptionPlansPage() {
                   {isActivePlan ? (
                     <button type="button" className="btn btn-secondary" disabled aria-label={`${plan.name} is your active plan`}>
                       Active Plan
+                    </button>
+                  ) : hasActivePlan ? (
+                    <button type="button" className="btn btn-secondary" disabled>
+                      Current plan active
                     </button>
                   ) : (
                     <Link className={`btn ${isRecommended ? "btn-accent" : "btn-primary"}`} to={ctaPath}>

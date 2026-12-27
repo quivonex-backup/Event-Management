@@ -1300,18 +1300,23 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                 <div className="card text-muted">{plans.length ? "No matching plans." : "No subscription plans available yet."}</div>
               ) : (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))", gap: ".85rem" }}>
-                  {visiblePlans.map((p) => {
-                    const sel = selectedPlan?.id === p.id;
+                  {[...visiblePlans].sort((a, b) => {
+                    const aActive = subStatus?.has_active_plan && subStatus.current?.plan_id === a.id ? 1 : 0;
+                    const bActive = subStatus?.has_active_plan && subStatus.current?.plan_id === b.id ? 1 : 0;
+                    return bActive - aActive;
+                  }).map((p) => {
+                    const hasActivePlan = Boolean(subStatus?.has_active_plan);
+                    const sel = !hasActivePlan && selectedPlan?.id === p.id;
                     const isActivePlan = Boolean(
-                      subStatus?.has_active_plan && subStatus.current?.plan_id === p.id,
+                      hasActivePlan && subStatus?.current?.plan_id === p.id,
                     );
                     return (
                       <article
                         key={p.id}
                         className="card card-interactive"
-                        onClick={() => { if (!isActivePlan) setSelectedOrderPlanId(p.id); }}
+                        onClick={() => { if (!hasActivePlan) setSelectedOrderPlanId(p.id); }}
                         style={{
-                          cursor: isActivePlan ? "default" : "pointer",
+                          cursor: hasActivePlan ? "default" : "pointer",
                           borderRadius: "16px",
                           padding: "1.25rem",
                           border: isActivePlan ? "2px solid var(--success)" : sel ? "2px solid var(--primary)" : p.is_featured ? "2px solid var(--accent)" : "1px solid var(--border)",
@@ -1342,23 +1347,24 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                           <button
                             type="button"
                             className={`btn btn-sm ${sel ? "btn-accent" : "btn-secondary"}`}
-                            disabled={isActivePlan}
-                            onClick={() => { if (!isActivePlan) setSelectedOrderPlanId(p.id); }}
+                            disabled={hasActivePlan}
+                            onClick={() => { if (!hasActivePlan) setSelectedOrderPlanId(p.id); }}
                           >
-                            {isActivePlan ? "Active Plan" : sel ? "Selected" : "Select"}
+                            {isActivePlan ? "Active Plan" : hasActivePlan ? "Current plan active" : sel ? "Selected" : "Select"}
                           </button>
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            style={{ display: isActivePlan ? "none" : undefined }}
-                            disabled={isActivePlan || checkoutBusy || profile?.approval_status !== "APPROVED" || Number(p.price) < 1}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void startRazorpayCheckout(p);
-                            }}
-                          >
-                            Pay {formatINR(p.price)} →
-                          </button>
+                          {!hasActivePlan && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={checkoutBusy || profile?.approval_status !== "APPROVED" || Number(p.price) < 1}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void startRazorpayCheckout(p);
+                              }}
+                            >
+                              Pay {formatINR(p.price)} →
+                            </button>
+                          )}
                         </div>
                       </article>
                     );

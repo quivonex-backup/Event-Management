@@ -258,16 +258,33 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const area = selectedCityId
     ? (selectedPlace?.id === Number(selectedCityId) ? selectedPlace.name : undefined) || (String(location.city_id) === selectedCityId && location.city_name)
     : states.find(s => String(s.id) === selectedStateId)?.name || (String(location.state_id) === selectedStateId && location.state_name);
-  const searchKey = JSON.stringify([venueOnly, venueType, activeCategoryId, selectedEventTypeId, selectedStateId,
-    selectedCityId, searchText, minPrice, maxPrice, sort, page, packageFilter, attempt]);
-  const [result, setResult] = useState<{ key: string; rows: PublicListingCard[]; count: number; pages: number; error?: string }>();
-  const currentResult = result?.key === searchKey ? result : undefined;
+  const filterKey = JSON.stringify([venueOnly, venueType, activeCategoryId, selectedEventTypeId, selectedStateId,
+    selectedCityId, searchText, minPrice, maxPrice, sort, packageFilter, attempt]);
+  const [result, setResult] = useState<{ key: string; rows: PublicListingCard[]; count: number; pages: number; loadedPage: number; error?: string }>();
+  const currentResult = result?.key === filterKey ? result : undefined;
   const ownBiz = ownBusinessName?.trim().toLowerCase() || "";
   const displayedListings = currentResult?.rows ?? [];
   const totalCount = currentResult?.count ?? 0;
   const totalPages = currentResult?.pages ?? 1;
   const loading = showResults && !currentResult;
+  const loadingMore = showResults && Boolean(currentResult) && (currentResult?.loadedPage ?? 1) < page;
   const apiError = currentResult?.error;
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const node = loadMoreRef.current;
+    if (!node || !showResults || page >= totalPages || loading || loadingMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setPage(page + 1);
+        }
+      },
+      { rootMargin: "240px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [showResults, page, totalPages, loading, loadingMore]);
 
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [miniCartOpen, setMiniCartOpen] = useState(false);
@@ -341,14 +358,28 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           ...(maxPrice ? { max_price: maxPrice } : {}),
           ...(searchText.trim() ? { search: searchText.trim() } : {}),
           ...(packageFilter === "1" ? { is_package: true } : packageFilter === "0" ? { is_package: false } : {}),
-          sort, page, page_size: 12,
+          sort, page, page_size: 50,
         };
         const response = venueOnly
           ? await searchVenueListings(filters, legacyIds ? legacyIds.split(",").map(Number) : [], venueType)
           : await searchBrowseListings(filters);
-        if (active) setResult({ key: searchKey, rows: response.results ?? [], count: response.count ?? 0, pages: Math.max(1, response.total_pages ?? 1) });
+        const nextRows = response.results ?? [];
+        if (active) {
+          setResult((prev) => {
+            const baseRows = page > 1 && prev?.key === filterKey ? prev.rows : [];
+            const seen = new Set(baseRows.map((r) => r.id));
+            const merged = [...baseRows, ...nextRows.filter((r) => !seen.has(r.id))];
+            return {
+              key: filterKey,
+              rows: merged,
+              count: response.count ?? merged.length,
+              pages: Math.max(1, response.total_pages ?? 1),
+              loadedPage: page,
+            };
+          });
+        }
       } catch (error) {
-        if (active) setResult({ key: searchKey, rows: [], count: 0, pages: 1,
+        if (active) setResult({ key: filterKey, rows: [], count: 0, pages: 1, loadedPage: page,
           error: error instanceof Error ? error.message : "Could not load listings." });
       }
     }, 200);
@@ -356,7 +387,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [showResults, venueOnly, venueType, legacyIds, activeCategoryId, selectedStateId, selectedCityId, selectedEventTypeId, minPrice, maxPrice, searchText, sort, page, packageFilter, searchKey]);
+  }, [showResults, venueOnly, venueType, legacyIds, activeCategoryId, selectedStateId, selectedCityId, selectedEventTypeId, minPrice, maxPrice, searchText, sort, page, packageFilter, filterKey]);
 
   const [, setLocationReset] = useState(0);
   function clearAll() {
@@ -496,12 +527,12 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           grid-template-rows:auto 1fr;
           min-width:0;
           padding:0;
-          border-radius:16px;
+          border-radius:10px;
           overflow:hidden;
           background:var(--surface);
           border:1px solid var(--border);
-          box-shadow:0 4px 18px rgba(16,44,72,0.06);
-          transition:transform 240ms cubic-bezier(.22,1,.36,1), box-shadow 240ms ease, border-color 240ms ease;
+          box-shadow:0 3px 12px rgba(16,44,72,0.05);
+          transition:transform 220ms cubic-bezier(.22,1,.36,1), box-shadow 220ms ease, border-color 220ms ease;
         }
         .ek-services article.directory-card:hover {
           transform:translateY(-5px);
@@ -511,7 +542,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         .directory-photo {
           position:relative;
           width:100%;
-          aspect-ratio:16 / 10;
+          height:230px;
           background:var(--soft);
           overflow:hidden;
         }
@@ -538,14 +569,23 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           backdrop-filter:blur(8px);
           -webkit-backdrop-filter:blur(8px);
         }
-        .directory-body { display:flex; flex-direction:column; align-items:flex-start; gap:.45rem; padding:1rem 1.15rem 1.15rem; overflow-wrap:anywhere; min-width:0; }
-        .directory-body .ek-service-title { margin:0; font-size:1.08rem; font-weight:700; line-height:1.3; }
+        .directory-body { display:flex; flex-direction:column; align-items:flex-start; gap:.45rem; padding:1.05rem 1.15rem 1.2rem; overflow-wrap:anywhere; min-width:0; }
+        .directory-body .ek-service-title {
+          margin:0;
+          font-size:1.02rem;
+          font-weight:700;
+          line-height:1.3;
+          display:-webkit-box;
+          -webkit-line-clamp:2;
+          -webkit-box-orient:vertical;
+          overflow:hidden;
+        }
         .directory-body .service-details-link { color:var(--text); text-decoration:none; }
         .directory-body .service-details-link:hover { color:var(--primary); }
-        .directory-body .ek-small { font-size:.85rem; }
-        .directory-footer { width:100%; margin-top:auto; display:grid; gap:.75rem; border-top:1px solid var(--border); padding-top:.8rem; }
-        .directory-actions { display:flex; flex-wrap:wrap; gap:.45rem; align-items:center; }
-        .directory-actions .btn { min-height:2.25rem; font-size:.82rem; padding:0.38rem 0.75rem; border-radius:999px; }
+        .directory-body .ek-small { font-size:.83rem; }
+        .directory-footer { width:100%; margin-top:auto; display:grid; gap:.65rem; border-top:1px solid var(--border); padding-top:.7rem; }
+        .directory-actions { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; align-items:center; width:100%; }
+        .directory-actions .btn { min-height:2.25rem; width:100%; font-size:.82rem; padding:0.4rem 0.65rem; border-radius:8px; justify-content:center; }
         .directory-body .ek-service-price { color:var(--primary-dark); font-size:1.18rem; font-weight:700; }
         .directory-body .ek-caption { font-size:.8rem; }
         @media(min-width:48rem) {
@@ -843,11 +883,8 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
             <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.9rem" }}>
               Browse verified venues, caterers, photographers, decorators, and ready-made packages.
             </p>
-          </div>
-
-          {showResults && !venueOnly && (
-            <div className="ek-service-hero-actions">
-              {!venueOnly && (
+            {showResults && !venueOnly && (
+              <div style={{ marginTop: "0.65rem" }}>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -855,9 +892,9 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                 >
                   ← Back to categories
                 </button>
-              )}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </div>
 
         {!showResults && !venueOnly && categories.length > 0 && (
@@ -1295,27 +1332,11 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                 })}
               </div>
 
-              {totalPages > 1 && (
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "1.25rem", flexWrap: "wrap", gap: "0.75rem" }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={page <= 1}
-                    onClick={() => setPage(Math.max(1, page - 1))}
-                  >
-                    ← Previous
-                  </button>
+              {page < totalPages && (
+                <div ref={loadMoreRef} style={{ textAlign: "center", padding: "1.25rem 0" }}>
                   <span className="ek-small text-muted">
-                    Page <strong>{page}</strong> of <strong>{totalPages}</strong>
+                    {loadingMore ? "Loading more vendors…" : `Scroll to load more (${displayedListings.length} of ${totalCount})`}
                   </span>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={page >= totalPages}
-                    onClick={() => setPage(Math.min(totalPages, page + 1))}
-                  >
-                    Next →
-                  </button>
                 </div>
               )}
             </>

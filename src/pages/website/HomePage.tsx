@@ -2318,9 +2318,13 @@ export function HomePage() {
                   color: "inherit",
                   overflow: "hidden",
                   padding: 0,
+                  borderRadius: "10px",
+                  border: "1px solid var(--border)",
+                  boxShadow: "0 3px 12px rgba(16,44,72,0.05)",
+                  minHeight: "365px",
                 }}
               >
-                <div style={{ height: "160px", background: "#f3eef2", position: "relative" }}>
+                <div style={{ height: "235px", background: "#f3eef2", position: "relative", overflow: "hidden" }}>
                   <img
                     src={packageImage}
                     alt={pkg.title}
@@ -2338,18 +2342,29 @@ export function HomePage() {
                       left: "0.6rem",
                       background: "var(--accent, #a91d52)",
                       color: "#fff",
-                      fontSize: "0.75rem",
+                      fontSize: "0.74rem",
                       fontWeight: 700,
                       padding: "0.2rem 0.55rem",
-                      borderRadius: "999px",
+                      borderRadius: "6px",
                     }}
                   >
                     Package
                   </span>
                 </div>
-                <div style={{ padding: "0.9rem 1rem", display: "grid", gap: "0.35rem" }}>
-                  <strong style={{ fontSize: "0.98rem", lineHeight: 1.3 }}>{pkg.title}</strong>
-                  <span className="muted" style={{ fontSize: "0.84rem" }}>
+                <div style={{ padding: "0.85rem 1rem 1rem", display: "grid", gap: "0.35rem", flex: 1, alignContent: "start" }}>
+                  <strong
+                    style={{
+                      fontSize: "1rem",
+                      lineHeight: 1.3,
+                      display: "-webkit-box",
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: "vertical",
+                      overflow: "hidden",
+                    }}
+                  >
+                    {pkg.title}
+                  </strong>
+                  <span className="muted" style={{ fontSize: "0.83rem" }}>
                     {pkg.business_name}
                     {pkg.city_name ? ` · ${pkg.city_name}` : ""}
                   </span>

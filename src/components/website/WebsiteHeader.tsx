@@ -1177,11 +1177,6 @@ export function WebsiteHeader() {
             <span className="ek-wmg-tagline">
               India&apos;s Event &amp; Wedding Planning Platform
             </span>
-
-
-          </div>
-
-          <div className="ek-wmg-top-right">
             <label
               className="notranslate"
               style={{
@@ -1225,6 +1220,9 @@ export function WebsiteHeader() {
                 ))}
               </select>
             </label>
+          </div>
+
+          <div className="ek-wmg-top-right">
             <Link
               state={navbarState} to={user ? "/customer/reviews" : "/login?redirect=/customer/reviews"}
               className="ek-wmg-top-link"
