@@ -157,6 +157,30 @@ export default function ListingMediaPicker({ saved, files, change, busy, progres
             padding: "1rem",
           }}
         >
+          <button
+            type="button"
+            aria-label="Close image preview"
+            onClick={(event) => { event.stopPropagation(); setLightboxIndex(null); }}
+            style={{
+              position: "fixed",
+              top: "1rem",
+              right: "1rem",
+              zIndex: 1,
+              width: "2.75rem",
+              height: "2.75rem",
+              display: "grid",
+              placeItems: "center",
+              border: "1px solid rgba(255,255,255,.35)",
+              borderRadius: "50%",
+              background: "rgba(15,23,42,.72)",
+              color: "#fff",
+              fontSize: "1.6rem",
+              lineHeight: 1,
+              cursor: "pointer",
+            }}
+          >
+            &times;
+          </button>
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
@@ -193,33 +217,10 @@ export default function ListingMediaPicker({ saved, files, change, busy, progres
               `}</style>
               <Preview file={files[lightboxIndex]} />
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", color: "#fff" }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={lightboxIndex <= 0}
-                onClick={() => setLightboxIndex((i) => (i !== null && i > 0 ? i - 1 : i))}
-              >
-                ← Prev
-              </button>
+            <div style={{ color: "#fff", textAlign: "center", maxWidth: "min(80vw, 50rem)", overflowWrap: "anywhere" }}>
               <span className="ek-small">
-                {lightboxIndex + 1} / {files.length} · {files[lightboxIndex].name}
+                {lightboxIndex + 1} / {files.length} &middot; {files[lightboxIndex].name}
               </span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={lightboxIndex >= files.length - 1}
-                onClick={() => setLightboxIndex((i) => (i !== null && i < files.length - 1 ? i + 1 : i))}
-              >
-                Next →
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => setLightboxIndex(null)}
-              >
-                Close ✕
-              </button>
             </div>
           </div>
         </div>

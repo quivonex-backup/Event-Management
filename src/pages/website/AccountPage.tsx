@@ -144,6 +144,7 @@ export function AccountPage({
   const [profileError, setProfileError] = useState("");
   const [profileSuccess, setProfileSuccess] = useState("");
   const [profileErrors, setProfileErrors] = useState<Record<string, string>>({});
+  const [profilePopupOpen, setProfilePopupOpen] = useState(false);
   const [profileAttempt, setProfileAttempt] = useState(0);
   const [savingProfile, setSavingProfile] = useState(false);
 
@@ -232,6 +233,9 @@ export function AccountPage({
         const profile = profileResult.value;
 
         fillPersonalProfile(profile);
+        if (!hasBasicProfile(profile)) {
+          setEditingPersonal(true);
+        }
         setProfileReady(true);
       } else {
         setProfileLoadError(
@@ -318,17 +322,41 @@ export function AccountPage({
       errs.full_name = "Enter your full name (at least 2 characters).";
     }
     const cleanPhone = phone.replace(/[\s-]/g, "");
+    if (!fullName.trim()) {
+      errs.full_name = "Enter your full name.";
+    }
     if (!cleanPhone || !/^\+?\d{10,13}$/.test(cleanPhone)) {
       errs.phone = "Enter a valid 10-digit mobile number.";
     }
-    if (pincode.trim() && !/^\d{6}$/.test(pincode.trim())) {
+    if (!pincode.trim() || !/^\d{6}$/.test(pincode.trim())) {
       errs.pincode = "Enter a valid 6-digit pincode.";
     }
+    if (!cityId) {
+      errs.city_id = "Select your state and city / village.";
+    }
+    if (!address.trim()) {
+      errs.address = "Enter your address.";
+    }
     if (Object.keys(errs).length > 0) {
-      const firstMsg = Object.values(errs)[0];
+      const firstKey = Object.keys(errs)[0];
+      const firstMsg = errs[firstKey];
       setProfileErrors(errs);
       setProfileError(firstMsg);
-      showToast(firstMsg, { tone: "error" });
+      setProfilePopupOpen(true);
+      const idMap: Record<string, string> = {
+        full_name: "account-name",
+        phone: "account-phone",
+        address: "account-address",
+      };
+      window.setTimeout(() => {
+        const targetEl = idMap[firstKey]
+          ? document.getElementById(idMap[firstKey])
+          : document.querySelector<HTMLElement>(".account-form input, .account-form select, .account-form textarea");
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          targetEl.focus();
+        }
+      }, 60);
       return;
     }
 
@@ -361,7 +389,10 @@ export function AccountPage({
 
       fillPersonalProfile(saved);
       setEditingPersonal(false);
-      if (applying && hasBasicProfile(saved)) window.scrollTo(0, 0);
+      if (applying && hasBasicProfile(saved)) {
+        showToast("Profile complete! Opening supplier application…", { tone: "success" });
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
       await refreshUser();
       setProfileSuccess("Your profile changes have been saved.");
       showToast("Profile updated.", { tone: "success" });
@@ -1117,7 +1148,7 @@ export function AccountPage({
             </nav>}
 
             <div className="account-content">
-              {tab === "profile" && !editingPersonal && (supplierAccount || (profileReady && complete)) && !checkingSupplier && (
+              {tab === "profile" && !editingPersonal && profileReady && !checkingSupplier && (
                 <div
                   className="account-panel"
                   style={{
@@ -1147,6 +1178,13 @@ export function AccountPage({
                       <span style={{ fontWeight: 600, fontSize: "0.92rem" }}>Supplier application</span>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSearchParams({ tab: "profile" })}>
                         Back to personal profile
+                      </button>
+                    </>
+                  ) : applying && !complete ? (
+                    <>
+                      <span style={{ fontWeight: 600, fontSize: "0.92rem" }}>Complete your personal profile before applying as a supplier.</span>
+                      <button type="button" className="btn btn-primary btn-sm" style={{ borderRadius: "999px" }} onClick={() => setEditingPersonal(true)}>
+                        Complete profile
                       </button>
                     </>
                   ) : (
@@ -1241,11 +1279,13 @@ export function AccountPage({
                   )}
                   {(() => {
                     const checks = [
-                      Boolean(user.first_name?.trim()),
-                      Boolean(user.last_name?.trim()),
-                      Boolean(user.phone?.trim()),
+                      Boolean(savedPersonal?.full_name?.trim()),
+                      Boolean(savedPersonal?.phone?.trim()),
                       Boolean(user.email?.trim()),
-                      Boolean(user.city_id || user.city_name || (user as { city?: string }).city),
+                      Boolean(savedPersonal?.state_id),
+                      Boolean(savedPersonal?.city_id),
+                      Boolean(savedPersonal?.pincode?.trim() && /^\d{6}$/.test(savedPersonal.pincode.trim())),
+                      Boolean(savedPersonal?.address?.trim()),
                     ];
                     const doneCount = checks.filter(Boolean).length;
                     const pct = Math.round((doneCount / checks.length) * 100);
@@ -1279,16 +1319,68 @@ export function AccountPage({
                       </div>
                     );
                   })()}
-                  {applying && profileReady && !complete && (
-                    <div className="alert alert-info" role="status">
-                      <strong>Step 1 of 2 · Complete your profile</strong>
-                      <p>Save your personal details below to enable application submission. An admin will review your application before you can access supplier tools.</p>
-                    </div>
-                  )}
+                  {applying && profileReady && !complete && (() => {
+                    const missing: string[] = [];
+                    if (!savedPersonal?.full_name?.trim()) missing.push("Full name");
+                    if (!savedPersonal?.phone?.trim()) missing.push("Mobile number");
+                    if (!savedPersonal?.state_id) missing.push("State");
+                    if (!savedPersonal?.city_id) missing.push("City / Village");
+                    if (!savedPersonal?.pincode?.trim() || !/^\d{6}$/.test(savedPersonal.pincode.trim())) missing.push("6-digit Pincode");
+                    if (!savedPersonal?.address?.trim()) missing.push("Address");
+                    return (
+                      <div className="alert alert-info" role="status" style={{ display: "grid", gap: "0.35rem" }}>
+                        <strong>Step 1 of 2 · Complete your profile to open the Supplier Form</strong>
+                        <p style={{ margin: 0 }}>
+                          {missing.length > 0
+                            ? <>Please fill in: <strong>{missing.join(", ")}</strong> and click <strong>Save &amp; continue</strong>. Once saved, you will be taken straight to the Supplier Application form. (Profile photo is optional.)</>
+                            : "Save your personal details below to continue to the Supplier Application form."}
+                        </p>
+                      </div>
+                    );
+                  })()}
                   <h2>Personal information</h2>
                   <p className="account-description">
                     Keep your contact details and location up to date.
                   </p>
+                  {!profileLoading && !profileLoadError && !applying && (() => {
+                    const missing: Array<{ label: string; selector: string }> = [];
+                    if (!savedPersonal?.full_name?.trim()) missing.push({ label: "Full name", selector: "#account-name" });
+                    if (!savedPersonal?.phone?.trim()) missing.push({ label: "Mobile number", selector: "#account-phone" });
+                    if (!savedPersonal?.state_id) missing.push({ label: "State", selector: 'select[name="state"], select[id*="state" i], .location-fields select' });
+                    if (!savedPersonal?.city_id) missing.push({ label: "City / Village", selector: 'input[name="city"], select[name="city"], input[id*="city" i], input[placeholder*="city" i]' });
+                    if (!savedPersonal?.pincode?.trim() || !/^\d{6}$/.test(savedPersonal.pincode.trim())) missing.push({ label: "Pincode (6 digits)", selector: 'input[name="pincode"], input[id*="pincode" i], input[placeholder*="pincode" i], input[maxlength="6"]' });
+                    if (!savedPersonal?.address?.trim()) missing.push({ label: "Address", selector: "#account-address" });
+                    if (missing.length === 0) return null;
+                    return (
+                      <div
+                        className="alert alert-warning"
+                        role="status"
+                        style={{ marginBottom: "1rem", fontSize: "0.88rem", display: "flex", flexWrap: "wrap", gap: "0.45rem", alignItems: "center" }}
+                      >
+                        <strong>Fields needed to complete:</strong>
+                        {missing.map((item) => (
+                          <button
+                            key={item.label}
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ padding: "0.2rem 0.6rem", fontSize: "0.8rem", borderRadius: "999px" }}
+                            onClick={() => {
+                              setEditingPersonal(true);
+                              setTimeout(() => {
+                                const el = document.querySelector<HTMLElement>(item.selector);
+                                if (el) {
+                                  el.scrollIntoView({ behavior: "smooth", block: "center" });
+                                  el.focus();
+                                }
+                              }, 80);
+                            }}
+                          >
+                            + {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
 
                   {profileLoading ? (
                     <p className="account-description" role="status">
@@ -1362,7 +1454,7 @@ export function AccountPage({
                               disabled={photoBusy || savingProfile}
                               onClick={() => photoInput.current?.click()}
                             >
-                              {photoBusy ? "Updating…" : "Upload photo"}
+                              {photoBusy ? "Updating…" : "Upload photo (Optional)"}
                             </button>
 
                             {(user.photo_url || user.photo) && (
@@ -1401,8 +1493,67 @@ export function AccountPage({
                         </p>
                       )}
 
+                      {profilePopupOpen && Object.keys(profileErrors).length > 0 && createPortal(
+                        <div
+                          role="dialog"
+                          aria-modal="true"
+                          aria-label="Please complete required profile fields"
+                          onClick={() => setProfilePopupOpen(false)}
+                          style={{
+                            position: "fixed",
+                            inset: 0,
+                            zIndex: 9999,
+                            background: "rgba(15, 23, 42, 0.6)",
+                            display: "grid",
+                            placeItems: "center",
+                            padding: "1rem",
+                          }}
+                        >
+                          <div
+                            className="card"
+                            onClick={(e) => e.stopPropagation()}
+                            style={{
+                              width: "min(92vw, 26rem)",
+                              padding: "1.35rem",
+                              borderRadius: "16px",
+                              display: "grid",
+                              gap: "0.85rem",
+                            }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                              <h3 style={{ margin: 0, fontSize: "1.05rem", color: "var(--error, #b42318)" }}>
+                                Complete Required Fields
+                              </h3>
+                              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setProfilePopupOpen(false)}>✕</button>
+                            </div>
+                            <ul style={{ margin: 0, paddingLeft: "1.15rem", display: "grid", gap: "0.3rem", fontSize: "0.88rem", color: "var(--error, #b42318)" }}>
+                              {Object.entries(profileErrors).map(([k, msg]) => {
+                                const labels: Record<string, string> = {
+                                  full_name: "Full Name",
+                                  phone: "Mobile Number",
+                                  pincode: "Pincode",
+                                  city_id: "State / City",
+                                  address: "Address",
+                                };
+                                return (
+                                  <li key={k}>
+                                    <strong>{labels[k] || k}:</strong> {msg}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                              <button type="button" className="btn btn-primary btn-sm" onClick={() => setProfilePopupOpen(false)}>
+                                Fix Now
+                              </button>
+                            </div>
+                          </div>
+                        </div>,
+                        document.body,
+                      )}
                       {!complete && <p className="account-description">Complete your name, mobile number, state, city, six-digit pincode and address, then save your profile.</p>}
                       <form
+                        noValidate
                         className="account-form"
                         onSubmit={handleSaveProfile}
                         aria-busy={savingProfile}
@@ -1410,13 +1561,28 @@ export function AccountPage({
                         <fieldset
                           className="account-fields"
                           disabled={savingProfile || photoBusy}
+                          style={{ display: "grid", gap: "1rem" }}
                         >
+                          <div
+                            style={{
+                              padding: "1.15rem",
+                              borderRadius: "14px",
+                              border: "1px solid color-mix(in srgb, var(--primary) 16%, var(--border))",
+                              background: "var(--surface)",
+                              display: "grid",
+                              gap: "0.85rem",
+                            }}
+                          >
+                            <div style={{ borderBottom: "1px solid var(--border)", paddingBottom: "0.5rem" }}>
+                              <strong style={{ fontSize: "0.98rem", color: "var(--primary-dark)" }}>1. Contact Information</strong>
+                            </div>
                           <div className="account-grid">
                             <div className="account-field">
-                              <label htmlFor="account-name">Full name</label>
+                              <label htmlFor="account-name">Full name *</label>
                               <input
                                 id="account-name"
                                 autoComplete="name"
+                                aria-invalid={Boolean(profileErrors.full_name)}
                                 value={fullName}
                                 onChange={(event) => setFullName(event.target.value)}
                               />
@@ -1426,12 +1592,13 @@ export function AccountPage({
                             </div>
 
                             <div className="account-field">
-                              <label htmlFor="account-phone">Mobile number</label>
+                              <label htmlFor="account-phone">Mobile number *</label>
                               <input
                                 id="account-phone"
                                 type="tel"
                                 autoComplete="tel"
                                 placeholder="+919876543210"
+                                aria-invalid={Boolean(profileErrors.phone)}
                                 value={phone}
                                 onChange={(event) => setPhone(event.target.value)}
                               />
@@ -1451,7 +1618,21 @@ export function AccountPage({
                               Your account email cannot be changed here.
                             </span>
                           </div>
+                          </div>
 
+                          <div
+                            style={{
+                              padding: "1.15rem",
+                              borderRadius: "14px",
+                              border: "1px solid color-mix(in srgb, var(--primary) 16%, var(--border))",
+                              background: "var(--surface)",
+                              display: "grid",
+                              gap: "0.85rem",
+                            }}
+                          >
+                            <div style={{ borderBottom: "1px solid var(--border)", paddingBottom: "0.5rem" }}>
+                              <strong style={{ fontSize: "0.98rem", color: "var(--primary-dark)" }}>2. Location &amp; Address</strong>
+                            </div>
                           <LocationFields states={states} stateId={stateId} cityId={cityId}
                             cityName={savedPersonal?.city} pincode={pincode} onChecking={setPincodeLoading}
                             onChange={value => {
@@ -1479,17 +1660,21 @@ export function AccountPage({
                             </div>
                           )}
 
+                          <hr style={{ border: 0, borderTop: "1px solid var(--border)", margin: "0.25rem 0" }} />
 
                           <div className="account-field">
-                            <label htmlFor="account-address">Address</label>
+                            <label htmlFor="account-address">Address *</label>
                             <textarea
                               id="account-address"
                               autoComplete="street-address"
                               rows={3}
+                              placeholder="House / flat no., street, landmark…"
+                              aria-invalid={Boolean(profileErrors.address)}
                               value={address}
                               onChange={(event) => setAddress(event.target.value)}
                             />
                             {profileFieldError("address")}
+                          </div>
                           </div>
 
                           <div className="profile-form-actions">

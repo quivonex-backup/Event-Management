@@ -59,6 +59,13 @@ export type MediaItem = {
   is_cover?: boolean;
 };
 
+export type PackageBusinessItem = {
+  category: string;
+  details?: string;
+  price?: string | number;
+  price_unit?: string;
+};
+
 export type PublicListingCard = {
   id: number;
   title: string;
@@ -77,6 +84,8 @@ export type PublicListingCard = {
   rating_count?: number;
   latitude?: number | null;
   longitude?: number | null;
+  is_package?: boolean;
+  package_businesses?: PackageBusinessItem[];
 };
 
 export type PublicListingDetail = PublicListingCard & {
@@ -237,6 +246,7 @@ export function searchBrowseListings(payload: {
   max_price?: string;
   search?: string;
   sort?: "newest" | "price_low" | "price_high";
+  is_package?: boolean;
   lat?: number;
   lng?: number;
   radius_km?: number;
@@ -490,6 +500,7 @@ export function addCustomerRequestItem(payload: {
   preferred_listing_id?: number;
   quantity?: number;
   notes?: string;
+  selected_package_services?: PackageBusinessItem[];
 }): Promise<CustomerRequestDetail> {
   return apiRequest<CustomerRequestDetail>("customer/requests/items/add/", {
     method: "POST",
@@ -880,6 +891,11 @@ export type SupplierProfile = Partial<SupplierBank> & {
   about: string;
   approval_status: Exclude<SupplierApprovalStatus, null>;
   status_reason?: string;
+  aadhaar_number?: string;
+  visiting_card_details?: string;
+  shop_act_license_number?: string;
+  business_details?: Array<{ category: string; details: string }>;
+  is_package?: boolean;
   created_at?: string;
   updated_at?: string;
 };
@@ -895,6 +911,11 @@ export function applySupplierProfile(payload: {
   owner_name?: string;
   address?: string;
   about?: string;
+  aadhaar_number?: string;
+  visiting_card_details?: string;
+  shop_act_license_number?: string;
+  business_details?: Array<{ category: string; details: string }>;
+  is_package?: boolean;
 }): Promise<
   SupplierProfile & {
     user: AuthUser;
@@ -915,6 +936,11 @@ export function updateSupplierProfile(payload: {
   owner_name?: string;
   address?: string;
   about?: string;
+  aadhaar_number?: string;
+  visiting_card_details?: string;
+  shop_act_license_number?: string;
+  business_details?: Array<{ category: string; details: string }>;
+  is_package?: boolean;
 }): Promise<SupplierProfile> {
   return apiRequest<SupplierProfile>("supplier/profile/", {
     method: "PATCH",
@@ -924,6 +950,9 @@ export function updateSupplierProfile(payload: {
 }
 
 export type KycDocumentType =
+  | "AADHAAR_CARD"
+  | "VISITING_CARD"
+  | "SHOP_ACT_LICENSE"
   | "ID_PROOF"
   | "BUSINESS_PROOF"
   | "ADDRESS_PROOF"

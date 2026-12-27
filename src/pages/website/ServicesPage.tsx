@@ -2,7 +2,7 @@ import { sampleImage } from "../../lib/serviceImage";
 import { CompareToggle } from "../../components/website/ComparisonControls";
 import { isVenueCategory, VENUE_SEARCH_TYPES } from "../../lib/venue";
 import { searchVenueListings } from "../../api/venueListings";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import {
@@ -34,6 +34,7 @@ function SupplierDropdown({ label, value, options, onChange }: {
   const id = useId();
   const root = useRef<HTMLDetailsElement>(null);
   const [query, setQuery] = useState("");
+  const [menuPosition, setMenuPosition] = useState<CSSProperties>({});
   const selected = options.find((option) => option.value === value);
   const filteredOptions = query.trim()
     ? options.filter((o) => o.label.toLowerCase().includes(query.trim().toLowerCase()))
@@ -43,7 +44,38 @@ function SupplierDropdown({ label, value, options, onChange }: {
       <span id={`${id}-label`}>{label}</span>
       <details ref={root} name="supplier-filter" className="ek-filter-dropdown"
         onToggle={(event) => {
-          if (!event.currentTarget.open) setQuery("");
+          if (!event.currentTarget.open) {
+            setQuery("");
+            setMenuPosition({});
+            return;
+          }
+          if (window.matchMedia("(max-width: 48rem)").matches) {
+            const rect = event.currentTarget.querySelector("summary")?.getBoundingClientRect();
+            if (rect) {
+              const gutter = 12;
+              const maxWidth = Math.min(272, window.innerWidth - gutter * 2);
+              const rightSpace = window.innerWidth - gutter - rect.left;
+              const leftSpace = rect.right - gutter;
+              const width = Math.min(maxWidth, Math.max(rightSpace, leftSpace));
+              const left = rightSpace >= Math.min(180, maxWidth)
+                ? rect.left
+                : Math.max(gutter, rect.right - width);
+              setMenuPosition({
+                position: "fixed",
+                top: rect.bottom + 6,
+                left,
+                right: "auto",
+                bottom: "auto",
+                width,
+                minWidth: 0,
+                maxWidth: `calc(100vw - ${gutter * 2}px)`,
+                maxHeight: Math.min(window.innerHeight * 0.45, 320),
+                zIndex: 1000,
+              });
+            }
+          } else {
+            setMenuPosition({});
+          }
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -54,7 +86,7 @@ function SupplierDropdown({ label, value, options, onChange }: {
         <summary aria-labelledby={`${id}-label ${id}-value`}>
           <span id={`${id}-value`}>{selected?.label ?? value}</span>
         </summary>
-        <fieldset className="ek-filter-options">
+        <fieldset className="ek-filter-options" style={menuPosition}>
           <legend className="ek-sr-only">{label}</legend>
           <div style={{ padding: "0.35rem 0.45rem", position: "sticky", top: 0, background: "var(--surface)", zIndex: 1 }}>
             <input
@@ -169,6 +201,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const activeCategory = categories.find((category) => String(category.id) === activeCategoryId);
   const isVenueView = venueOnly || Boolean(activeCategory && isVenueCategory(activeCategory.name));
   const selectedEventTypeId = searchParams.get("event_type_id") ?? "";
+  const eventNameFromUrl = searchParams.get("event_name") ?? "";
   const cityFromUrl = searchParams.get("city_id");
   const selectedStateId = searchParams.get("state_id") ?? "";
   const selectedCityId = cityFromUrl ?? "";
@@ -218,20 +251,19 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const pageParam = Number(searchParams.get("page"));
   const page = Number.isSafeInteger(pageParam) && pageParam > 0 ? pageParam : 1;
   const browseCity = searchParams.get("browse") === "city";
+  const packageFilter = searchParams.get("package") ?? "";
   const showResults = venueOnly ||
-    Boolean((browseCity && selectedCityId) || activeCategoryId || searchText.trim() || selectedEventTypeId || minPrice || maxPrice || sort !== "newest");
+    Boolean((browseCity && selectedCityId) || activeCategoryId || searchText.trim() || selectedEventTypeId || minPrice || maxPrice || sort !== "newest" || packageFilter);
   const [attempt, setAttempt] = useState(0);
   const area = selectedCityId
     ? (selectedPlace?.id === Number(selectedCityId) ? selectedPlace.name : undefined) || (String(location.city_id) === selectedCityId && location.city_name)
     : states.find(s => String(s.id) === selectedStateId)?.name || (String(location.state_id) === selectedStateId && location.state_name);
   const searchKey = JSON.stringify([venueOnly, venueType, activeCategoryId, selectedEventTypeId, selectedStateId,
-    selectedCityId, searchText, minPrice, maxPrice, sort, page, attempt]);
+    selectedCityId, searchText, minPrice, maxPrice, sort, page, packageFilter, attempt]);
   const [result, setResult] = useState<{ key: string; rows: PublicListingCard[]; count: number; pages: number; error?: string }>();
   const currentResult = result?.key === searchKey ? result : undefined;
   const ownBiz = ownBusinessName?.trim().toLowerCase() || "";
-  const displayedListings = (currentResult?.rows ?? []).filter(
-    (row) => !ownBiz || row.business_name.trim().toLowerCase() !== ownBiz,
-  );
+  const displayedListings = currentResult?.rows ?? [];
   const totalCount = currentResult?.count ?? 0;
   const totalPages = currentResult?.pages ?? 1;
   const loading = showResults && !currentResult;
@@ -308,6 +340,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           ...(minPrice ? { min_price: minPrice } : {}),
           ...(maxPrice ? { max_price: maxPrice } : {}),
           ...(searchText.trim() ? { search: searchText.trim() } : {}),
+          ...(packageFilter === "1" ? { is_package: true } : packageFilter === "0" ? { is_package: false } : {}),
           sort, page, page_size: 12,
         };
         const response = venueOnly
@@ -323,7 +356,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [showResults, venueOnly, venueType, legacyIds, activeCategoryId, selectedStateId, selectedCityId, selectedEventTypeId, minPrice, maxPrice, searchText, sort, page, searchKey]);
+  }, [showResults, venueOnly, venueType, legacyIds, activeCategoryId, selectedStateId, selectedCityId, selectedEventTypeId, minPrice, maxPrice, searchText, sort, page, packageFilter, searchKey]);
 
   const [, setLocationReset] = useState(0);
   function clearAll() {
@@ -525,8 +558,17 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         .service-details-link::after { content: ""; position: absolute; inset: 0; z-index: 1; }
         .ek-search-layout article.card-interactive :is(button,a:not(.service-details-link)) { position: relative; z-index: 2; }
         .ek-search-layout article:has(.service-details-link:focus-visible) { outline: 3px solid var(--primary); }
-        .ek-services .ek-compact-search { padding: .55rem .65rem; margin: .35rem 0 .75rem; position: relative; z-index: 3; }
-        .ek-services .ek-compact-row { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: .55rem; align-items: end; }
+        .ek-services .ek-compact-search {
+          padding: 0;
+          margin: 0;
+          position: relative;
+          z-index: 3;
+          background: transparent !important;
+          border: none !important;
+          box-shadow: none !important;
+        }
+        .ek-services .ek-compact-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem; align-items: end; }
+        .ek-services.ek-venues .ek-compact-row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
         .ek-services .ek-compact-row .ek-horizontal-filters { display: contents; }
         .ek-services .ek-compact-row .field { display: grid; gap: .2rem; margin: 0; min-width: 0; }
         .ek-services .ek-compact-row .field > span { font-size: .72rem; line-height: 1.15; font-weight: 550; white-space: nowrap; }
@@ -536,19 +578,73 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         .ek-budget-dropdown summary { cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.35rem; }
         .ek-budget-dropdown summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
         .ek-budget-popover { position: absolute; top: calc(100% + .4rem); left: 0; width: min(17rem,75vw); padding: .8rem; display: grid; gap: .7rem; background: white; border: 1px solid var(--border); border-radius: 7px; box-shadow: 0 8px 24px #00000018; z-index: 5; }
-        .ek-services.ek-venues .ek-compact-query { grid-column: span 3; }
-        .ek-services:not(.ek-venues) .ek-compact-query { grid-column: span 4; }
+        .ek-services.ek-venues .ek-compact-query { grid-column: span 2; }
+        .ek-services:not(.ek-venues) .ek-compact-query { grid-column: span 2; }
+        @media (min-width: 48.01rem) {
+          .ek-services.ek-venues .ek-compact-row > .ek-location-field { grid-column: span 2; }
+          .ek-services.ek-venues .ek-compact-row > .ek-clear-filters { grid-column: 5; width: 100%; justify-self: stretch; }
+          .ek-services:not(.ek-venues) .ek-compact-row > .ek-clear-filters { width: 100%; justify-self: stretch; }
+        }
         .ek-services .ek-compact-row .location-fields { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .55rem; }
         .ek-services .ek-compact-row .location-fields .field { gap: .2rem; }
         .ek-services .ek-compact-row .location-fields input,
         .ek-services .ek-compact-row .location-fields select { height: 2.25rem; min-height: 2.25rem; padding: .3rem .55rem; font-size: .78rem; }
         .ek-services .ek-compact-row .location-fields .ek-sselect-trigger { height: 2.25rem; min-height: 2.25rem; padding: .3rem .55rem; font-size: .78rem; }
         @media (max-width: 48rem) {
-          .ek-services .ek-compact-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+          .ek-services .ek-compact-row,
+          .ek-services.ek-venues .ek-compact-row {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: .65rem;
+          }
+          .ek-services .ek-compact-row > *,
+          .ek-services .ek-compact-row .ek-horizontal-filters > * {
+            grid-column: auto;
+            grid-row: auto;
+            min-width: 0 !important;
+            width: 100%;
+          }
+          .ek-services .ek-compact-row .field > span { white-space: normal; overflow-wrap: anywhere; }
+          .ek-services .ek-compact-row input,
+          .ek-services .ek-compact-row summary { min-width: 0; max-width: 100%; width: 100%; }
           .ek-services .ek-compact-row .location-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
           .ek-services .ek-compact-row .location-fields .field > span { white-space: normal; }
-          .ek-services .ek-compact-row > .ek-compact-query { grid-column: 1 / -1; }
-          .ek-services .ek-clear-filters { grid-column: 1 / -1; justify-self: start; }
+          .ek-services .ek-compact-row > .ek-compact-query,
+          .ek-services.ek-venues .ek-compact-query,
+          .ek-services .ek-compact-row > .ek-location-field { grid-column: 1 / -1 !important; }
+          .ek-services .ek-compact-row > .ek-clear-filters,
+          .ek-services.ek-venues .ek-compact-row > .ek-clear-filters {
+            grid-column: 1 / -1 !important;
+            grid-row: auto !important;
+            width: auto !important;
+            justify-self: start !important;
+          }
+          .ek-services .ek-filter-options {
+            position: absolute;
+            top: calc(100% + .35rem);
+            left: 0;
+            right: auto;
+            width: min(18rem, calc(100vw - 2.5rem));
+            max-height: 15rem;
+            width: min(17rem, calc(100vw - 2rem));
+            min-width: 0;
+            max-width: calc(100vw - 2rem);
+            max-height: min(45vh, 20rem);
+            padding: .45rem;
+            border-radius: 12px;
+            box-shadow: 0 12px 30px rgba(25, 20, 35, .18);
+            z-index: 1000;
+            overscroll-behavior: contain;
+          }
+          .ek-services .ek-horizontal-filters > .ek-dropdown-field:nth-child(2) .ek-filter-options,
+          .ek-services .ek-compact-row > .ek-dropdown-field:nth-child(4) .ek-filter-options {
+            left: auto;
+            right: 0;
+          }
+          .ek-services.ek-venues .ek-horizontal-filters > .ek-dropdown-field:nth-child(2) .ek-filter-options {
+            width: min(17rem, calc(100vw - 2rem));
+            max-width: calc(100vw - 2rem);
+          }
+          .ek-services .ek-filter-option { min-height: 2.75rem; padding: .65rem .75rem; }
         }
         @media (max-width: 32rem) {
           .ek-services .ek-compact-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
@@ -556,15 +652,17 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           .ek-budget-popover { left: auto; right: 0; }
         }
 
-        .ek-services.ek-page { padding-top: .75rem; }
-        .ek-services .ek-breadcrumbs { margin-bottom: .5rem; font-size: .78rem; }
+        .ek-services.ek-page { padding-top: .2rem; }
+        .ek-services .ek-breadcrumbs { margin-bottom: .25rem; font-size: .78rem; }
         .ek-services .ek-page-header { padding: .15rem 0; margin-bottom: .6rem !important; align-items: center; gap: .5rem; }
         .ek-services .ek-directory-eyebrow { margin-bottom: .2rem; font-size: .6rem; }
         .ek-services .ek-page-header h1 { font-size: clamp(1.2rem, 2vw, 1.5rem); line-height: 1.25; }
         .ek-services .ek-page-header p { font-size: .78rem; }
         .ek-services .ek-compact-search { overflow: visible; }
         .ek-filter-dropdown { position: relative; min-width: 0; }
+        .ek-services .ek-dropdown-field:has(.ek-filter-dropdown[open]) { position: relative; z-index: 60; }
         .ek-services .ek-compact-row summary { display: flex; align-items: center; justify-content: space-between; gap: .35rem; box-sizing: border-box; width: 100%; height: 2.6rem; min-height: 2.6rem; padding: .35rem .5rem; border: 1px solid #ddd; border-radius: 5px; font-size: .75rem; background: white; cursor: pointer; list-style: none; }
+        .ek-services .ek-compact-row summary { color: var(--text); border-color: color-mix(in srgb, var(--primary) 16%, var(--border)); border-radius: 10px; }
         .ek-services .ek-compact-row summary::-webkit-details-marker { display: none; }
         .ek-services .ek-compact-row summary::after { content: ""; width: .35rem; height: .35rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); flex-shrink: 0; margin: -.15rem .15rem 0 0; }
         .ek-services .ek-compact-row summary > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -579,123 +677,394 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         .ek-selected-category-heading { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin: .75rem 0; }
         .ek-selected-category-heading h2 { margin: 0; font-size: 1.05rem; }
 
+        @media (min-width: 64rem) {
+          .ek-services .ek-compact-search,
+          .ek-services .ek-ready-packages-banner {
+            max-width: 58%;
+          }
+        }
+        .ek-services .ek-service-hero {
+          position: relative;
+          z-index: 5;
+          display: grid;
+          align-content: start;
+          gap: .8rem;
+          margin-bottom: 1rem;
+          margin-right: calc(-1 * clamp(12px, 2vw, 32px));
+          min-height: 11rem;
+          padding: clamp(.9rem, 1.8vw, 1.35rem);
+          border: 0;
+          border-radius: 1.25rem 0 0 1.25rem;
+          background: transparent;
+          box-shadow: none;
+        }
+        .ek-services .ek-service-hero > .ek-page-header {
+          position: relative;
+          z-index: 1;
+          width: 100%;
+        }
+        .ek-services .ek-service-hero > .ek-compact-search {
+          position: relative;
+          z-index: 1;
+          width: min(100%, 58%);
+        }
+        .ek-services.ek-venues .ek-service-hero > .ek-compact-search {
+          width: min(100%, 72%);
+          margin-left: 0;
+          padding-left: 0;
+        }
+        .ek-services .ek-service-hero .ek-page-header {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          align-items: center;
+          gap: .75rem 1rem;
+          padding: 0;
+        }
+        .ek-services .ek-service-hero-copy { min-width: 0; }
+        .ek-services .ek-service-hero-copy .badge { margin-bottom: .35rem; }
+        .ek-services .ek-service-hero-copy h1 { font-size: clamp(1.6rem, 2.6vw, 2.2rem); letter-spacing: -.025em; }
+        .ek-services .ek-service-hero-copy p { max-width: none; line-height: 1.55; }
+        .ek-services .ek-service-hero-actions { display: flex; justify-content: flex-end; gap: .45rem; flex-wrap: wrap; align-items: center; }
+        .ek-services .ek-service-hero .ek-directory-eyebrow { color: var(--primary); }
+        .ek-services .ek-service-hero .ek-compact-search {
+          margin: 0;
+          padding: clamp(.8rem, 1.5vw, 1.2rem);
+          border: 1px solid color-mix(in srgb, var(--primary) 15%, white);
+          border-radius: 1.1rem;
+          background: color-mix(in srgb, white 96%, var(--soft));
+          color: var(--text);
+          box-shadow: 0 12px 34px rgba(19, 16, 24, .12);
+          backdrop-filter: blur(12px);
+          transition: box-shadow 200ms ease, transform 200ms ease;
+        }
+        .ek-services .ek-service-hero .ek-compact-search:focus-within {
+          transform: translateY(-2px);
+          box-shadow: 0 18px 42px rgba(19, 16, 24, .22), 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
+        }
+        .ek-services .ek-service-hero .ek-ready-packages-banner {
+          position: relative;
+          z-index: 1;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          align-items: center;
+          gap: .65rem 1rem;
+          width: min(100%, 58%);
+          padding: .8rem 1rem;
+          border: 0;
+          border-radius: .9rem;
+          background: linear-gradient(110deg, var(--soft-gold), color-mix(in srgb, white 92%, var(--soft)) 72%);
+          box-shadow: 0 8px 22px color-mix(in srgb, var(--primary-dark) 7%, transparent);
+          transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+        }
+        .ek-services .ek-service-hero .ek-ready-packages-banner:hover {
+          transform: translateY(-2px);
+          border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+          box-shadow: 0 12px 28px color-mix(in srgb, var(--primary) 12%, transparent);
+        }
+        .ek-services .ek-ready-packages-copy { min-width: 0; }
+        .ek-services .ek-ready-packages-copy strong { color: var(--primary-dark); font-size: .96rem; }
+        .ek-services .ek-ready-packages-copy p { margin: .15rem 0 0; color: var(--muted); font-size: .8rem; line-height: 1.45; }
+        .ek-services .ek-ready-packages-banner .btn { white-space: nowrap; }
+        .ek-services .ek-compact-row { gap: .7rem; }
+        .ek-services .ek-compact-row .field > span { color: var(--text); font-size: .76rem; font-weight: 700; }
+        .ek-services .ek-compact-row input,
+        .ek-services .ek-compact-row summary {
+          height: 2.85rem;
+          min-height: 2.85rem;
+          padding-inline: .8rem;
+          border: 1px solid color-mix(in srgb, var(--primary) 17%, var(--border));
+          border-radius: 10px;
+          background: white;
+          color: var(--text);
+          font-size: .86rem;
+          box-shadow: 0 2px 5px rgba(25, 20, 35, .035);
+          transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+        }
+        .ek-services .ek-compact-row input::placeholder { color: color-mix(in srgb, var(--muted) 88%, white); }
+        .ek-services .ek-compact-row input:focus,
+        .ek-services .ek-compact-row summary:focus-visible {
+          border-color: var(--primary);
+          outline: none;
+          box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent);
+        }
+        .ek-services .ek-compact-row .ek-clear-filters {
+          align-self: end;
+          height: 2.85rem;
+          min-height: 2.85rem;
+          padding-inline: 1rem;
+          border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border));
+          border-radius: 10px;
+          background: var(--soft);
+          color: var(--primary-dark);
+          font-weight: 700;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .ek-services .ek-compact-row .ek-clear-filters:hover { background: var(--soft-gold); border-color: var(--primary); }
+        @media (max-width: 64rem) {
+          .ek-services .ek-service-hero > .ek-compact-search,
+          .ek-services.ek-venues .ek-service-hero > .ek-compact-search,
+          .ek-services .ek-service-hero .ek-ready-packages-banner { width: 100%; }
+          .ek-services .ek-service-hero .ek-page-header { grid-template-columns: minmax(0, 1fr); }
+          .ek-services .ek-service-hero-actions { justify-content: flex-start; }
+          .ek-services .ek-service-hero .ek-ready-packages-banner { grid-template-columns: minmax(0, 1fr); }
+          .ek-services .ek-service-hero .ek-ready-packages-banner .btn { justify-self: start; }
+        }
+        @media (max-width: 48rem) {
+          .ek-services .ek-service-hero { min-height: 0; margin-right: 0; padding: .85rem; border-radius: 1.1rem; }
+          .ek-services .ek-service-hero .ek-page-header { grid-template-columns: minmax(0, 1fr); align-items: start; }
+          .ek-services .ek-service-hero-actions { justify-content: flex-start; }
+          .ek-services .ek-service-hero > .ek-page-header { width: 100%; }
+          .ek-services .ek-service-hero > .ek-page-header,
+          .ek-services .ek-service-hero > .ek-compact-search { width: 100%; }
+          .ek-services.ek-venues .ek-service-hero > .ek-compact-search { width: 100%; margin-left: 0; }
+          .ek-services .ek-service-hero .ek-ready-packages-banner { width: 100%; }
+          .ek-services .ek-service-hero .ek-ready-packages-banner .btn { width: 100%; justify-content: center; }
+          .ek-services .ek-service-hero .ek-compact-search { padding: .8rem; }
+          .ek-services .ek-cat-search-input { width: 100% !important; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .ek-services .ek-service-hero .ek-compact-search,
+          .ek-services .ek-compact-row input,
+          .ek-services .ek-compact-row summary,
+          .ek-services .ek-service-hero { transition: none; }
+        }
+
         .ek-venues article.card { padding: .75rem !important; }
       `}</style>
 
       <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: isVenueView ? "Venues" : "Find Suppliers" }]} />
 
-      <div className="ek-page-header" style={{ marginBottom: "0.85rem" }}>
-        <div>
-          <h1>{isVenueView ? "Venues" + (area ? " in " + area : "") : "Find suppliers"}</h1>
+      <div className={`ek-service-hero${showResults ? " has-results" : ""}`}>
+        <div className="ek-page-header" style={{ margin: 0 }}>
+          <div className="ek-service-hero-copy">
+            <h1 style={{ margin: 0 }}>{isVenueView ? "Venues" + (area ? " in " + area : "") : "Find suppliers"}</h1>
+            <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.9rem" }}>
+              Browse verified venues, caterers, photographers, decorators, and ready-made packages.
+            </p>
+          </div>
+
+          {showResults && !venueOnly && (
+            <div className="ek-service-hero-actions">
+              {!venueOnly && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={clearAll}
+                >
+                  ← Back to categories
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
-          {showResults && !venueOnly && (
+        {!showResults && !venueOnly && categories.length > 0 && (
+          <div className="ek-ready-packages-banner">
+            <div className="ek-ready-packages-copy">
+              <strong>Ready-Made Packages</strong>
+              <p>Browse bundled multi-service packages created by verified suppliers.</p>
+            </div>
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={clearAll}
+              className="btn btn-primary btn-sm"
+              onClick={() => updateFilters({ package: "1" })}
             >
-              ← Back to categories
+              Explore packages <span aria-hidden="true">→</span>
             </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-accent btn-sm"
-            onClick={() => setMiniCartOpen(true)}
+          </div>
+        )}
+
+        {showResults && (
+          <section
+            className="ek-search-panel ek-compact-search"
+            aria-label="Search and filter suppliers"
           >
-            Your Package ({packageItems.length})
-          </button>
-        </div>
+            <div className="ek-compact-row">
+              <label className="field ek-compact-query"><span>Search suppliers</span>
+                <input type="search" value={searchText} placeholder="Search suppliers…"
+                  maxLength={100} onChange={(e) => updateFilters({ search: e.target.value }, true)} />
+              </label>
+              {renderFilterControls()}
+              <SupplierDropdown label="Sort by" value={sort}
+                options={[{ value: "newest", label: "Newest First" }, { value: "price_low", label: "Price: Low to High" }, { value: "price_high", label: "Price: High to Low" }]}
+                onChange={(value) => updateFilters({ sort: value === "newest" ? "" : value })} />
+              <SupplierDropdown label="Type" value={searchParams.get("package") ?? ""}
+                options={[{ value: "", label: "All listings" }, { value: "1", label: "Packages only" }, { value: "0", label: "Single services" }]}
+                onChange={(value) => updateFilters({ package: value })} />
+              <SupplierDropdown label="View" value={viewMode}
+                options={[{ value: "grid", label: "Grid" }, { value: "list", label: "List" }]}
+                onChange={(value) => setViewMode(value as typeof viewMode)} />
+              <label className="field ek-location-field" style={{ position: "relative" }}>
+                <span>Location</span>
+                <input
+                  type="search"
+                  autoComplete="off"
+                  placeholder="Search city or village…"
+                  value={locQuery}
+                  onFocus={() => setLocationOpen(true)}
+                  onBlur={() => window.setTimeout(() => setLocationOpen(false), 150)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setLocQuery(val);
+                    setLocationOpen(true);
+                    if (!val.trim()) {
+                      updateFilters({ state_id: "", city_id: "" });
+                    }
+                  }}
+                />
+                {locationOpen && locQuery.trim().length >= 1 && (
+                  <div
+                    role="listbox"
+                    style={{
+                      position: "absolute",
+                      top: "100%",
+                      left: 0,
+                      right: 0,
+                      marginTop: "0.35rem",
+                      maxHeight: "14rem",
+                      overflowY: "auto",
+                      border: "1px solid var(--border)",
+                      borderRadius: "10px",
+                      background: "var(--surface)",
+                      boxShadow: "0 12px 28px rgba(0,0,0,0.12)",
+                      padding: "0.25rem",
+                      display: "grid",
+                      gap: "0.15rem",
+                      zIndex: 30,
+                    }}
+                  >
+                    {locLoading ? (
+                      <span className="ek-small text-muted" style={{ padding: "0.4rem 0.6rem" }}>Searching…</span>
+                    ) : locResults.length === 0 ? (
+                      <span className="ek-small text-muted" style={{ padding: "0.4rem 0.6rem" }}>No matching cities found</span>
+                    ) : (
+                      locResults.map((city) => (
+                        <button
+                          key={city.id}
+                          type="button"
+                          role="option"
+                          className="btn btn-ghost btn-sm"
+                          style={{ justifyContent: "space-between", textAlign: "left" }}
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setSelectedPlace({ id: city.id, name: city.name });
+                            setLocQuery(city.name);
+                            updateFilters({ state_id: String(city.state_id), city_id: String(city.id) });
+                            setLocationOpen(false);
+                          }}
+                        >
+                          <span>{city.name}</span>
+                          <small className="text-muted">{city.state}</small>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </label>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm ek-clear-filters"
+                onClick={clearAll}
+              >
+                Clear all
+              </button>
+            </div>
+          </section>
+        )}
       </div>
+
+      {(eventNameFromUrl || selectedEventTypeId) && (() => {
+        const evName = eventNameFromUrl || eventTypes.find((ev) => String(ev.id) === selectedEventTypeId)?.name || "your event";
+        const lower = evName.toLowerCase();
+        const recommendedNames =
+          /sangeet|cocktail|dj night/.test(lower)
+            ? ["Venue", "DJ", "Sound", "Lighting", "Decoration", "Catering", "Photography", "Videography", "Choreograph", "Anchor"]
+            : /haldi|mehndi/.test(lower)
+              ? ["Venue", "Decoration", "Mehndi", "Catering", "Photography", "Videography", "Band", "DJ"]
+              : /engagement|ring/.test(lower)
+                ? ["Venue", "Catering", "Decoration", "Photography", "Videography", "Makeup", "DJ", "Sound", "Lighting"]
+                : /marriage|wedding|reception|vivah/.test(lower)
+                  ? ["Venue", "Catering", "Decoration", "Photography", "Videography", "Makeup", "Mehndi", "Band", "DJ", "Lighting", "Sound"]
+                  : /baby|naming|cradle|mundan/.test(lower)
+                    ? ["Venue", "Catering", "Decoration", "Photography", "Videography", "Pandit", "Makeup"]
+                    : /birthday|anniversary/.test(lower)
+                      ? ["Venue", "Catering", "Decoration", "Photography", "Videography", "DJ", "Lighting", "Sound"]
+                      : /housewarming|griha|puja|pooja/.test(lower)
+                        ? ["Catering", "Decoration", "Photography", "Pandit", "Tent", "Flower"]
+                        : /corporate|conference|seminar|launch|meeting/.test(lower)
+                          ? ["Venue", "Catering", "Photography", "Videography", "Sound", "Lighting", "Stage", "Anchor"]
+                          : /festival|cultural|exhibition|fair/.test(lower)
+                            ? ["Venue", "Tent", "Stage", "Sound", "Lighting", "Decoration", "Catering", "Photography"]
+                            : ["Venue", "Catering", "Decoration", "Photography", "Videography", "Sound", "Lighting", "DJ"];
+
+        const matchedCats = recommendedNames
+          .map((rec) => categories.find((c) => c.name.toLowerCase().includes(rec.toLowerCase())))
+          .filter((c, idx, arr): c is CategoryItem => Boolean(c) && arr.findIndex((x) => x?.id === c?.id) === idx);
+
+        return (
+          <section
+            className="card"
+            style={{
+              marginBottom: "1rem",
+              padding: "1rem 1.2rem",
+              borderRadius: "14px",
+              background: "linear-gradient(90deg, rgba(169, 29, 82, 0.06), rgba(169, 29, 82, 0.01))",
+              borderColor: "rgba(169, 29, 82, 0.22)",
+              display: "grid",
+              gap: "0.7rem",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
+              <div>
+                <strong style={{ fontSize: "1.02rem", color: "var(--primary-dark)" }}>
+                  {packageFilter === "1"
+                    ? `Ready-made packages for ${evName}`
+                    : `Required & recommended services for ${evName}`}
+                </strong>
+                <p className="muted" style={{ margin: "0.15rem 0 0", fontSize: "0.86rem" }}>
+                  {packageFilter === "1"
+                    ? "Browse all ready-made multi-service packages or filter by a required category below."
+                    : "Tap any required category below to browse verified suppliers and add them to your cart."}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => updateFilters({ event_type_id: "", event_name: "", category: "" })}
+              >
+                Show all services
+              </button>
+            </div>
+            {matchedCats.length > 0 && (
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className={activeCategoryId === "" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"}
+                  onClick={() => updateFilters({ category: "" })}
+                >
+                  All for {evName}
+                </button>
+                {matchedCats.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className={activeCategoryId === String(cat.id) ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"}
+                    onClick={() => updateFilters({ category: String(cat.id) })}
+                  >
+                    {cat.name}
+                    {typeof cat.listing_count === "number" ? ` (${cat.listing_count})` : ""}
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {browseCity && !selectedCityId && (
         <p role="status" className="card">Enter a pincode or choose a state, district and taluka to find local suppliers.</p>
-      )}
-      {showResults && (
-      <section className="card ek-search-panel ek-compact-search" aria-label="Search and filter suppliers">
-        <div className="ek-compact-row">
-          <label className="field ek-compact-query"><span>Search suppliers</span>
-            <input type="search" value={searchText} placeholder="Search suppliers…"
-              maxLength={100} onChange={(e) => updateFilters({ search: e.target.value }, true)} />
-          </label>
-          {renderFilterControls()}
-          <SupplierDropdown label="Sort by" value={sort}
-            options={[{ value: "newest", label: "Newest First" }, { value: "price_low", label: "Price: Low to High" }, { value: "price_high", label: "Price: High to Low" }]}
-            onChange={(value) => updateFilters({ sort: value === "newest" ? "" : value })} />
-          <SupplierDropdown label="View" value={viewMode}
-            options={[{ value: "grid", label: "Grid" }, { value: "list", label: "List" }]}
-            onChange={(value) => setViewMode(value as typeof viewMode)} />
-          <label className="field" style={{ position: "relative", minWidth: "13rem" }}>
-            <span>Location</span>
-            <input
-              type="search"
-              autoComplete="off"
-              placeholder="Search city or village…"
-              value={locQuery}
-              onFocus={() => setLocationOpen(true)}
-              onBlur={() => window.setTimeout(() => setLocationOpen(false), 150)}
-              onChange={(e) => {
-                const val = e.target.value;
-                setLocQuery(val);
-                setLocationOpen(true);
-                if (!val.trim()) {
-                  updateFilters({ state_id: "", city_id: "" });
-                }
-              }}
-            />
-            {locationOpen && locQuery.trim().length >= 1 && (
-              <div
-                role="listbox"
-                style={{
-                  position: "absolute",
-                  top: "100%",
-                  left: 0,
-                  right: 0,
-                  marginTop: "0.35rem",
-                  maxHeight: "14rem",
-                  overflowY: "auto",
-                  border: "1px solid var(--border)",
-                  borderRadius: "10px",
-                  background: "var(--surface)",
-                  boxShadow: "0 12px 28px rgba(0,0,0,0.12)",
-                  padding: "0.25rem",
-                  display: "grid",
-                  gap: "0.15rem",
-                  zIndex: 30,
-                }}
-              >
-                {locLoading ? (
-                  <span className="ek-small text-muted" style={{ padding: "0.4rem 0.6rem" }}>Searching…</span>
-                ) : locResults.length === 0 ? (
-                  <span className="ek-small text-muted" style={{ padding: "0.4rem 0.6rem" }}>No matching cities found</span>
-                ) : (
-                  locResults.map((city) => (
-                    <button
-                      key={city.id}
-                      type="button"
-                      role="option"
-                      className="btn btn-ghost btn-sm"
-                      style={{ justifyContent: "space-between", textAlign: "left" }}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setSelectedPlace({ id: city.id, name: city.name });
-                        setLocQuery(city.name);
-                        updateFilters({ state_id: String(city.state_id), city_id: String(city.id) });
-                        setLocationOpen(false);
-                      }}
-                    >
-                      <span>{city.name}</span>
-                      <small className="text-muted">{city.state}</small>
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
-          </label>
-          <button type="button" className="btn btn-ghost btn-sm ek-clear-filters" onClick={clearAll}>Clear all</button>
-        </div>
-      </section>
       )}
 
 
@@ -707,6 +1076,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
             </div>
             <input
               type="search"
+              className="ek-cat-search-input"
               value={categorySearch}
               onChange={(e) => setCategorySearch(e.target.value)}
               placeholder="Search categories…"
@@ -873,7 +1243,9 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                             color: "var(--primary)",
                           }}
                         >
-                          {item.category.name}
+                          {item.is_package && item.package_businesses?.length
+                            ? item.package_businesses.map((b) => b.category).filter(Boolean).join(" · ")
+                            : item.category.name}
                         </span>
                         <h3 className="ek-service-title">
                           <Link className="service-details-link" to={`/services/${item.id}` + (isVenueView ? `?state_id=${selectedStateId}&city_id=${selectedCityId}` : "")}>{item.title}</Link>
@@ -899,6 +1271,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                               onClick={() => added ? setMiniCartOpen(true) :
                                 addItem({
                                   listingId: item.id,
+                                  ...(item.is_package && item.package_businesses?.length ? { selected_package_services: item.package_businesses } : {}),
                                   rating_average: item.rating_average,
                                   rating_count: item.rating_count,
                                   categoryId: item.category.id,
@@ -912,7 +1285,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                                 })
                               }
                             >
-                              {added ? "In package ✓" : "+ Add to Package"}
+                              {added ? "In cart ✓" : "+ Add to Cart"}
                             </button>
                           </div>
                         </div>
@@ -965,7 +1338,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
 
             {packageItems.length === 0 ? (
               <p className="text-muted">
-                No services added yet. Click &ldquo;+ Add to Package&rdquo; on any supplier card!
+                No services added yet. Click &ldquo;+ Add to Cart&rdquo; on any supplier card!
               </p>
             ) : (
               <>

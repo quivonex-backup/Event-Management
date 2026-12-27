@@ -278,7 +278,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
       description={heading.description}
       links={[
         { label: "Dashboard", to: "/customer/dashboard", icon: "overview", active: section === "dashboard" },
-        { label: "Packages", to: "/package-builder", icon: "plan", active: section === "packages", count: items.length },
+        { label: "Cart", to: "/package-builder", icon: "plan", active: section === "packages", count: items.length },
         { label: "Event requests", to: "/customer/requests", icon: "requests", active: section === "requests" || section === "detail" },
         { label: "Reviews", to: "/customer/reviews", icon: "reviews", active: section === "reviews", count: toReview.length },
         { label: "Notifications", to: "/customer/notifications", icon: "alerts", active: section === "support" && !location.pathname.endsWith("/support") },

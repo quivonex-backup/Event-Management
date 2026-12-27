@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
 import FirstVisitTerms from "../components/website/FirstVisitTerms";
@@ -9,7 +9,29 @@ import { BackToTopButton } from "../components/ui/PlatformUI";
 
 import { formatINR } from "../api/platform";
 import { useAuth } from "../context/AuthContext";
+import { getSupplierSubscription } from "../api/platform";
 import { usePackage } from "../context/PackageContext";
+import venuesHero from "../assets/hero-venues-generated.png";
+import ideasHero from "../assets/hero-ideas-generated.png";
+import planningHero from "../assets/hero-planning-generated.png";
+import brandHero from "../assets/hero-brand-generated.png";
+import invitationHero from "../assets/hero-invitations-generated.png";
+import servicesRightBackdrop from "../assets/services-right-backdrop.jpg";
+import servicesCoupleHero from "../assets/hero-services-couple-generated.png";
+import venuesCoupleHero from "../assets/hero-venues-couple-generated.png";
+import vendorDetailHero from "../assets/hero-vendor-detail-generated.png";
+
+function heroArtworkFor(pathname: string): string {
+  const [section] = pathname.split("/").filter(Boolean);
+  if (pathname === "/services") return servicesCoupleHero;
+  if (pathname === "/venues") return venuesCoupleHero;
+  if (section === "services" && pathname.split("/").filter(Boolean).length === 2) return vendorDetailHero;
+  if (section === "services" || section === "venues") return servicesRightBackdrop;
+  if (section === "wedding-ideas") return ideasHero;
+  if (section === "invitations") return invitationHero;
+  if (["package-builder", "customer", "supplier", "compare", "account", "subscription-plans"].includes(section ?? "")) return planningHero;
+  return brandHero;
+}
 
 type IconName = "home" | "search" | "dashboard" | "profile";
 
@@ -58,6 +80,18 @@ function NavigationIcon({ name }: { name: IconName }) {
 export function WebsiteLayout() {
   const { pathname } = useLocation();
   const { user, portalView, isApprovedSupplier } = useAuth();
+  const [needsPlanPayment, setNeedsPlanPayment] = useState(false);
+  const [planBannerDismissed, setPlanBannerDismissed] = useState(false);
+
+  useEffect(() => {
+    if (!isApprovedSupplier) {
+      setNeedsPlanPayment(false);
+      return;
+    }
+    getSupplierSubscription()
+      .then((res) => setNeedsPlanPayment(res?.has_active_plan !== true))
+      .catch(() => setNeedsPlanPayment(false));
+  }, [isApprovedSupplier, location.pathname]);
 
   const {
     items,
@@ -134,9 +168,82 @@ export function WebsiteLayout() {
         }
 
         .ek-site-content {
+          position: relative;
+          isolation: isolate;
           flex: 1;
           width: 100%;
           min-width: 0;
+          background: var(--page);
+        }
+
+        .ek-site-content::before {
+          content: "";
+          position: absolute;
+          z-index: 0;
+          inset: 0 0 auto;
+          height: clamp(18rem, 35vw, 27rem);
+          pointer-events: none;
+          background-image:
+            linear-gradient(90deg, var(--page) 0%, color-mix(in srgb, var(--page) 78%, transparent) 42%, color-mix(in srgb, var(--page) 16%, transparent) 100%),
+            linear-gradient(0deg, var(--page), transparent 62%),
+            var(--site-hero-image);
+          background-position: center, center, right center;
+          background-size: cover;
+          background-repeat: no-repeat;
+          animation: ekSiteHeroFloat 20s ease-in-out infinite alternate;
+        }
+
+        .ek-site-content[data-home="true"]::before,
+        .ek-site-content[data-page="package-builder"]::before { display: none; }
+        .ek-site-content[data-page="services"]::before,
+        .ek-site-content[data-page="venues"]::before { height: clamp(20rem, 32vw, 26rem); }
+
+        @media (max-width: 52rem) {
+          .ek-site-content::before {
+            display: none;
+          }
+        }
+
+        @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+          .ek-site-content[data-page="venues"]::before {
+            transition: filter 500ms ease, background-position 700ms ease;
+          }
+          .ek-site-content[data-page="venues"]:has(.ek-service-hero:hover)::before {
+            background-position: center, center, calc(100% + 10px) center;
+            filter: saturate(1.05);
+          }
+        }
+
+        @keyframes ekSiteHeroFloat {
+          from { transform: translateY(-4px) scale(1); }
+          to { transform: translateY(5px) scale(1.012); }
+        }
+
+        .ek-site-content > * {
+          position: relative;
+          z-index: 1;
+        }
+
+        .ek-page-header h1::after {
+          content: "";
+          display: block;
+          width: clamp(3rem, 6vw, 5rem);
+          height: 3px;
+          margin-top: .65rem;
+          border-radius: 999px;
+          background: linear-gradient(90deg, var(--primary), color-mix(in srgb, var(--header-highlight) 70%, transparent));
+          transform-origin: left;
+          animation: ekSiteTitleLine 480ms cubic-bezier(.22, 1, .36, 1) both;
+        }
+
+        @keyframes ekSiteTitleLine {
+          from { transform: scaleX(.3); opacity: .3; }
+          to { transform: scaleX(1); opacity: 1; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .ek-site-content::before { animation: none; }
+          .ek-page-header h1::after { animation: none; }
         }
 
         .ek-site-content img,
@@ -411,7 +518,62 @@ export function WebsiteLayout() {
 
       <WebsiteHeader />
 
-      <div id="main-content" className="ek-site-content" tabIndex={-1}>
+      <div
+        id="main-content"
+        className="ek-site-content"
+        data-home={pathname === "/" ? "true" : "false"}
+        data-page={pathname.split("/").filter(Boolean)[0] ?? "home"}
+        style={{ "--site-hero-image": `url("${heroArtworkFor(pathname)}")` } as CSSProperties}
+        tabIndex={-1}
+      >
+        {isApprovedSupplier && needsPlanPayment && !planBannerDismissed && !pathname.startsWith("/supplier/subscription") && (
+          <aside
+            role="status"
+            aria-label="Subscription payment reminder"
+            style={{
+              position: "fixed",
+              top: "6.75rem",
+              right: "1.25rem",
+              zIndex: 85,
+              width: "min(340px, calc(100vw - 2rem))",
+              padding: "0.95rem 1.1rem",
+              borderRadius: "16px",
+              border: "1px solid color-mix(in srgb, var(--accent) 50%, var(--border))",
+              background: "linear-gradient(145deg, var(--soft-gold), var(--surface) 72%)",
+              boxShadow: "0 14px 36px rgba(18, 22, 33, 0.16)",
+              display: "grid",
+              gap: "0.45rem",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
+              <strong style={{ fontSize: "0.92rem", color: "var(--primary-dark)", lineHeight: 1.35 }}>
+                Your business is approved — complete payment to go live
+              </strong>
+              <button
+                type="button"
+                aria-label="Dismiss payment reminder"
+                onClick={() => setPlanBannerDismissed(true)}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "var(--muted)",
+                  fontSize: "1.15rem",
+                  lineHeight: 1,
+                  cursor: "pointer",
+                  padding: "0.1rem 0.25rem",
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <p className="ek-small text-muted" style={{ margin: 0, lineHeight: 1.45 }}>
+              Choose and pay for a subscription plan to make your business and listings visible to customers on the website.
+            </p>
+            <Link className="btn btn-primary btn-sm" to="/supplier/subscription" style={{ width: "fit-content", marginTop: "0.15rem" }}>
+              Choose Plan &amp; Pay →
+            </Link>
+          </aside>
+        )}
         <Outlet />
       </div>
 

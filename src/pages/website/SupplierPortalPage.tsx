@@ -25,6 +25,7 @@ import {
   deleteListingMedia,
   deleteSupplierListing,
   fetchCatalogCategories,
+  fetchCities,
   fetchEventTypes,
   fetchVenueTypes,
   fetchStates,
@@ -54,6 +55,7 @@ import {
   uploadListingMedia,
   verifyPaymentOrder,
   type CategoryItem,
+  type CityItem,
   type EventTypeItem,
   type KycDocument,
   type PublicReviewSummary,
@@ -148,6 +150,10 @@ export function SupplierPortalPage({ section }: { section: Section }) {
 
   // Pickers
   const [states, setStates] = useState<StateItem[]>([]);
+  const [allCities, setAllCities] = useState<CityItem[]>([]);
+  useEffect(() => {
+    fetchCities().then((res) => setAllCities(Array.isArray(res) ? res : [])).catch(() => {});
+  }, []);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [eventTypes, setEventTypes] = useState<EventTypeItem[]>([]);
 
@@ -172,6 +178,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
   // Listings (Page 12)
   const [listings, setListings] = useState<SupplierListingCard[]>([]);
   const [listingSearch, setListingSearch] = useState("");
+  const [viewingPackageDetail, setViewingPackageDetail] = useState(false);
   const [listingStatusTab, setListingStatusTab] = useState("ALL");
   const [listingView, setListingView] = useState<"grid" | "table">("grid");
   const [deleteListingId, setDeleteListingId] = useState<number | null>(null);
@@ -179,6 +186,10 @@ export function SupplierPortalPage({ section }: { section: Section }) {
 
   // Add / Edit Listing Fields
   const [lTitle, setLTitle] = useState("");
+  const [lIsPackage, setLIsPackage] = useState(false);
+  const [lPackageBusinesses, setLPackageBusinesses] = useState<
+    Array<{ category: string; details: string; price: string; price_unit: string; files: File[] }>
+  >([{ category: "", details: "", price: "", price_unit: "PER_EVENT", files: [] }]);
   const [lCatId, setLCatId] = useState<number | "">("");
   const [lPrice, setLPrice] = useState("");
   const [lPriceUnit, setLPriceUnit] = useState("PER_EVENT");
@@ -562,6 +573,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
 
       // Keep the draft ID and remove each successful upload so retrying cannot duplicate them.
       setEditingListing(current);
+      const uploadedImageCount = listingMediaFiles.filter((file) => file.type.startsWith("image/")).length;
       if ((current.serves_all_cities ?? false) !== nationwide) {
         setListingFormError("The server did not confirm your selected service coverage. Check the listing before submitting it for approval.");
         return;
@@ -583,9 +595,15 @@ export function SupplierPortalPage({ section }: { section: Section }) {
 
       if (submitForApproval) {
         current = await submitSupplierListing(current.id);
-        showToast("Listing submitted for admin approval!", { tone: "success" });
+        showToast(
+          `${uploadedImageCount ? `${uploadedImageCount} image${uploadedImageCount === 1 ? "" : "s"} uploaded successfully. ` : ""}Listing submitted for admin approval!`,
+          { tone: "success" },
+        );
       } else {
-        showToast("Listing saved.", { tone: "success" });
+        showToast(
+          `${uploadedImageCount ? `${uploadedImageCount} image${uploadedImageCount === 1 ? "" : "s"} uploaded successfully. ` : ""}Listing saved.`,
+          { tone: "success" },
+        );
       }
       setEditingListing(current);
       await refreshSupplierData();
@@ -686,7 +704,10 @@ export function SupplierPortalPage({ section }: { section: Section }) {
   const matches = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase());
   const durations = [...new Set(plans.map(plan => plan.duration_months))].sort((a, b) => a - b);
   const statuses = [...new Set((showingHistory ? subHistory : payments).map(item => item.status))];
-  const visiblePlans = plans.filter(plan => matches(plan.name) && (!filter || String(plan.duration_months) === filter));
+  const visiblePlans = plans.filter(plan =>
+    (matches(plan.name) && (!filter || String(plan.duration_months) === filter)) ||
+    (subStatus?.has_active_plan && subStatus.current?.plan_id === plan.id),
+  );
   const visibleHistory = subHistory.filter(item => matches(item.plan_name) && (!filter || item.status === filter));
   const visiblePayments = payments.filter(item => matches([item.plan_name, item.invoice_number].join(" ")) && (!filter || item.status === filter));
 
@@ -956,7 +977,14 @@ export function SupplierPortalPage({ section }: { section: Section }) {
           ? <Link className="btn btn-primary" to="/supplier/listings/create" onClick={resetListingForm}>New listing</Link>
           : section === "dashboard" && <Link className="btn btn-primary" to="/supplier/leads">View leads</Link>)}
     >
-          {(section === "profile" || section === "kyc") && (
+          {section === "kyc" && (
+            <section className="card">
+              <h2 style={{ marginTop: 0 }}>Bank account and documents</h2>
+              <p>Manage bank verification and supporting documents from your business profile.</p>
+              <Link className="btn btn-primary" to="/supplier/profile">Open business profile</Link>
+            </section>
+          )}
+          {section === "profile" && (
             <div style={{ display: "grid", gap: "1.25rem" }}>
               {profileLoading ? (
                 <p className="text-muted">Loading supplier profile…</p>
@@ -1009,9 +1037,6 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                         </div>
                       </div>
                       <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                        <Link to="/supplier/kyc" className="btn btn-sm btn-secondary">
-                          🛡 KYC verification
-                        </Link>
                         <Link to="/supplier/listings" className="btn btn-sm btn-primary">
                           📋 Manage listings
                         </Link>
@@ -1072,6 +1097,14 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                           ["Pincode", profile.pincode],
                           ["Address", profile.address],
                           ["About the business", profile.about],
+                          ["Aadhaar Card", profile.aadhaar_number],
+                          ["Visiting Card", profile.visiting_card_details],
+                          ["Shop Act License", profile.shop_act_license_number],
+                          ...(profile.business_details?.length
+                            ? profile.is_package
+                              ? [["Business Package", profile.business_details.map((b) => `${b.category}: ${b.details}`).join(" | ")] as [string, string]]
+                              : [[profile.business_details[0].category || "Business Category", profile.business_details[0].details] as [string, string]]
+                            : []),
                         ]}
                         onEdit={() => setEditingBusiness(true)}
                       />
@@ -1098,11 +1131,8 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     </form>
                     )}
                   </section>
-                  <KycDocuments key={profile.id} profile={profile} docs={kycDocs} update={setKycDocs} setProfile={setProfile} approved />
                   </div>
-                ) : (
-                  <KycDocuments key={profile.id} profile={profile} docs={kycDocs} update={setKycDocs} setProfile={setProfile} approved />
-                )
+                ) : null
               )}
             </div>
           )}
@@ -1122,7 +1152,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                 </div>
               ) : (
                 <>
-                  <SupplierOverview data={dashboard} leads={leads} canPost={canPost} verified={Boolean(subStatus)} leadError={leadError} />
+                  <SupplierOverview data={dashboard} leads={leads} canPost={canPost} verified={Boolean(subStatus)} leadError={leadError} businessDetailsCount={profile?.business_details?.length ?? 0} />
                   <h2 className="ek-portal-section-heading">Business performance</h2>
                   <div className="ek-grid">
                     <section className="card" style={{ display: "grid", gap: "0.65rem" }}>
@@ -1197,8 +1227,8 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     </div>
                     <div>
                       <small>Listings used</small>
-                      <strong>{subStatus.listings_used} of {subStatus.listings_limit}</strong>
-                      {subStatus.listings_limit > 0 && <progress aria-label="Listings used" value={subStatus.listings_used} max={subStatus.listings_limit} />}
+                      <strong>{Math.max(subStatus.listings_used, profile?.business_details?.length ?? 0)} of {subStatus.listings_limit}</strong>
+                      {subStatus.listings_limit > 0 && <progress aria-label="Listings used" value={Math.max(subStatus.listings_used, profile?.business_details?.length ?? 0)} max={subStatus.listings_limit} />}
                     </div>
                   </section>
                 ) : <p className="alert alert-warn">Choose a plan below to publish listings.</p>
@@ -1266,35 +1296,26 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                 </div>
               )}
 
-              {showingPlans && subStatus?.has_active_plan && subStatus.current && (
-                <div className="card" style={{ display: "grid", gap: "0.5rem", padding: "1.35rem", borderRadius: "16px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
-                    <h3 style={{ margin: 0 }}>Active Plan: {subStatus.current.plan_name}</h3>
-                    <span className="badge badge-gold">Active</span>
-                  </div>
-                  <p className="text-muted ek-small" style={{ margin: 0 }}>
-                    Your current plan is active until <strong>{new Date(subStatus.current.expires_at).toLocaleDateString()}</strong>. You can choose a new plan once your current plan finishes.
-                  </p>
-                </div>
-              )}
-
-              {showingPlans && !subStatus?.has_active_plan && (visiblePlans.length === 0 ? (
+              {showingPlans && (visiblePlans.length === 0 ? (
                 <div className="card text-muted">{plans.length ? "No matching plans." : "No subscription plans available yet."}</div>
               ) : (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))", gap: ".85rem" }}>
                   {visiblePlans.map((p) => {
                     const sel = selectedPlan?.id === p.id;
+                    const isActivePlan = Boolean(
+                      subStatus?.has_active_plan && subStatus.current?.plan_id === p.id,
+                    );
                     return (
                       <article
                         key={p.id}
                         className="card card-interactive"
-                        onClick={() => setSelectedOrderPlanId(p.id)}
+                        onClick={() => { if (!isActivePlan) setSelectedOrderPlanId(p.id); }}
                         style={{
-                          cursor: "pointer",
+                          cursor: isActivePlan ? "default" : "pointer",
                           borderRadius: "16px",
                           padding: "1.25rem",
-                          border: sel ? "2px solid var(--primary)" : p.is_featured ? "2px solid var(--accent)" : "1px solid var(--border)",
-                          background: sel ? "var(--soft)" : "var(--surface)",
+                          border: isActivePlan ? "2px solid var(--success)" : sel ? "2px solid var(--primary)" : p.is_featured ? "2px solid var(--accent)" : "1px solid var(--border)",
+                          background: isActivePlan ? "linear-gradient(180deg, color-mix(in srgb, var(--success) 9%, var(--surface)) 0%, var(--surface) 38%)" : sel ? "var(--soft)" : "var(--surface)",
                           boxShadow: sel ? "0 12px 28px color-mix(in srgb, var(--primary) 16%, transparent)" : undefined,
                           display: "grid",
                           gap: "0.8rem",
@@ -1303,25 +1324,34 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                           <h3 style={{ margin: 0 }}>{p.name}</h3>
-                          {p.is_featured && <span className="badge badge-gold">Featured</span>}
+                          {isActivePlan ? (
+                            <span className="badge" style={{ background: "var(--success)", color: "#fff", fontWeight: 700 }}>Active</span>
+                          ) : p.is_featured && <span className="badge badge-gold">Featured</span>}
                         </div>
                         {p.description && <p className="ek-small text-muted" style={{ margin: 0 }}>{p.description}</p>}
                         <strong style={{ fontSize: "1.4rem", color: "var(--primary)" }}>{formatINR(p.price)}</strong>
                         <span className="ek-small text-muted">
                           Up to {p.max_active_listings} active listings · {p.duration_months} {p.duration_months === 1 ? "month" : "months"}
                         </span>
+                        {isActivePlan && subStatus?.current && (
+                          <span className="ek-small text-muted">
+                            Active until <strong>{new Date(subStatus.current.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</strong>
+                          </span>
+                        )}
                         <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
                           <button
                             type="button"
                             className={`btn btn-sm ${sel ? "btn-accent" : "btn-secondary"}`}
-                            onClick={() => setSelectedOrderPlanId(p.id)}
+                            disabled={isActivePlan}
+                            onClick={() => { if (!isActivePlan) setSelectedOrderPlanId(p.id); }}
                           >
-                            {sel ? "Selected ✓" : "Select"}
+                            {isActivePlan ? "Active Plan" : sel ? "Selected" : "Select"}
                           </button>
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
-                            disabled={checkoutBusy || profile?.approval_status !== "APPROVED" || Number(p.price) < 1}
+                            style={{ display: isActivePlan ? "none" : undefined }}
+                            disabled={isActivePlan || checkoutBusy || profile?.approval_status !== "APPROVED" || Number(p.price) < 1}
                             onClick={(e) => {
                               e.stopPropagation();
                               void startRazorpayCheckout(p);
@@ -1423,10 +1453,106 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                   </div>
 
                   {filteredListings.length === 0 ? (
+                    listings.length === 0 && (profile?.business_details?.length ?? 0) > 0 ? (
+                      <div style={{ display: "grid", gap: "1rem" }}>
+                        {profile?.is_package ? (() => {
+                          const coverUrl =
+                            (profile as unknown as { cover_image?: string; logo?: string }).cover_image ||
+                            profile.business_details?.map((b) => (b as unknown as { media_urls?: string[]; image_url?: string }).media_urls?.[0] || (b as unknown as { image_url?: string }).image_url).find(Boolean);
+                          if (viewingPackageDetail) {
+                            return (
+                              <div style={{ display: "grid", gap: "1rem" }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  style={{ width: "fit-content" }}
+                                  onClick={() => setViewingPackageDetail(false)}
+                                >
+                                  ← Back to My listings
+                                </button>
+                                <article className="card" style={{ display: "grid", gap: "1rem", padding: "1.25rem", borderRadius: "16px", border: "1px solid var(--border)" }}>
+                                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
+                                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                                      <h3 style={{ margin: 0, color: "var(--primary-dark)" }}>{profile.business_name}</h3>
+                                      <span className="badge badge-gold">Package ({profile.business_details!.length} services)</span>
+                                    </div>
+                                    <span className="badge" style={{ background: "var(--success)", color: "#fff", fontSize: "0.75rem" }}>Approved</span>
+                                  </div>
+                                  {profile.about && <p className="ek-small text-muted" style={{ margin: 0 }}>{profile.about}</p>}
+                                  <div style={{ display: "grid", gap: "0.75rem" }}>
+                                    {profile.business_details!.map((b, idx) => (
+                                      <div key={idx} style={{ padding: "0.85rem 1rem", borderRadius: "12px", background: "var(--page)", border: "1px solid var(--border)", display: "grid", gap: "0.3rem" }}>
+                                        <strong style={{ fontSize: "0.95rem", color: "var(--primary-dark)" }}>{b.category}</strong>
+                                        {b.details && <p className="ek-small text-muted" style={{ margin: 0, lineHeight: 1.5 }}>{b.details}</p>}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </article>
+                              </div>
+                            );
+                          }
+                          return (
+                          <article
+                            className="card"
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setViewingPackageDetail(true)}
+                            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setViewingPackageDetail(true); } }}
+                            style={{ display: "grid", padding: 0, overflow: "hidden", borderRadius: "16px", border: "1px solid var(--border)", maxWidth: "22rem", cursor: "pointer" }}
+                          >
+                            <div style={{ height: "155px", background: "linear-gradient(135deg, var(--soft), var(--soft-gold))", position: "relative", display: "grid", placeItems: "center", overflow: "hidden" }}>
+                              {coverUrl ? (
+                                <img src={coverUrl} alt={profile.business_name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                              ) : (
+                                <strong style={{ fontSize: "1.1rem", color: "var(--primary-dark)", textAlign: "center", padding: "1rem" }}>
+                                  {profile.business_name}
+                                </strong>
+                              )}
+                              <span className="badge badge-gold" style={{ position: "absolute", top: "0.75rem", left: "0.75rem" }}>
+                                Package ({profile.business_details!.length} services)
+                              </span>
+                              <span className="badge" style={{ position: "absolute", top: "0.75rem", right: "0.75rem", background: "var(--success)", color: "#fff", fontSize: "0.72rem" }}>
+                                Approved
+                              </span>
+                            </div>
+                            <div style={{ padding: "1rem 1.1rem", display: "grid", gap: "0.65rem" }}>
+                              <strong style={{ fontSize: "1rem", color: "var(--primary-dark)" }}>{profile.business_name}</strong>
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+                                {profile.business_details!.map((b, idx) => (
+                                  <span key={idx} className="badge" style={{ background: "var(--page)", border: "1px solid var(--border)", color: "var(--primary-dark)", fontSize: "0.76rem" }}>
+                                    {b.category}
+                                  </span>
+                                ))}
+                              </div>
+                              <span style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--primary-dark)" }}>
+                                View details →
+                              </span>
+                            </div>
+                          </article>
+                          );
+                        })() : (
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "1rem" }}>
+                            {profile!.business_details!.map((b, idx) => (
+                              <article key={idx} className="card" style={{ display: "grid", gap: "0.45rem", padding: "1rem", borderRadius: "14px", border: "1px solid var(--border)" }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                                  <strong style={{ color: "var(--primary-dark)" }}>{b.category}</strong>
+                                  <span className="badge" style={{ background: "var(--success)", color: "#fff", fontSize: "0.72rem" }}>Approved</span>
+                                </div>
+                                {b.details && <p className="ek-small text-muted" style={{ margin: 0 }}>{b.details}</p>}
+                              </article>
+                            ))}
+                          </div>
+                        )}
+                        <div style={{ textAlign: "center", paddingTop: "0.5rem" }}>
+                          <Link className="btn btn-primary" to="/supplier/listings/create" onClick={resetListingForm}>+ Add another listing</Link>
+                        </div>
+                      </div>
+                    ) : (
                     <div style={{ textAlign: "center", padding: "2rem" }}>
                       <p className="text-muted">No listings match this filter yet.</p>
                       {canPost && <Link className="btn btn-primary btn-sm" to="/supplier/listings/create">Create your first listing</Link>}
                     </div>
+                    )
                   ) : (
                     <>
                       <style>{`
@@ -1509,48 +1635,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                 </section>
               ) : canPost && (
                 <div style={{ display: "grid", gap: "1rem" }}>
-                  {/* Top Stepper Bar */}
-                  <div className="card" style={{ display: "grid", gap: "0.75rem", padding: "1rem 1.25rem", borderRadius: "16px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
-                      <strong style={{ fontSize: "0.95rem" }}>
-                        Step {listingStep + 1} of 3: {["Details & Location", "Pricing & Description", "Photos & Submit"][listingStep]}
-                      </strong>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
-                        <span className="ek-small text-muted">
-                          {[Boolean(lTitle.trim()), Boolean(lPrice.trim()), listingMediaFiles.length > 0 || (editingListing?.media?.length ?? 0) > 0].filter(Boolean).length}/3 required done
-                        </span>
-                        <span className="badge badge-gold">Review</span>
-                      </div>
-                    </div>
-                    <div style={{ height: "5px", background: "var(--border)", borderRadius: "999px", overflow: "hidden" }}>
-                      <div style={{ height: "100%", width: `${((listingStep + 1) / 3) * 100}%`, background: "var(--primary)", borderRadius: "999px", transition: "width 220ms ease" }} />
-                    </div>
-                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                      {[
-                        { label: "Details & Location", done: Boolean(lTitle.trim()) },
-                        { label: "Pricing & Description", done: Boolean(lPrice.trim()) },
-                        { label: "Photos & Submit", done: listingMediaFiles.length > 0 || (editingListing?.media?.length ?? 0) > 0 },
-                      ].map((s, idx) => {
-                        const active = listingStep === idx;
-                        return (
-                          <button
-                            key={s.label}
-                            type="button"
-                            onClick={() => setListingStep(idx)}
-                            className={`btn btn-sm ${active ? "btn-primary" : s.done ? "btn-secondary" : "btn-secondary"}`}
-                            style={{
-                              borderRadius: "10px",
-                              background: active ? "var(--primary)" : s.done ? "#dcfce7" : "var(--page)",
-                              color: active ? "#fff" : s.done ? "#166534" : "var(--muted)",
-                              borderColor: active ? "var(--primary)" : s.done ? "#bbf7d0" : "var(--border)",
-                            }}
-                          >
-                            {s.done && !active ? "✓ " : `${idx + 1}. `}{s.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  {/* Listing Form */}
 
                   {/* Two-column layout: Form on left, Summary on right */}
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))", gap: "1rem", alignItems: "start" }}>
@@ -1569,18 +1654,226 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       <strong>Rejected Reason:</strong> {editingListing.status_reason}
                     </div>
                   )}
-                  {listingStep === 0 && (
+                  {true && (
                     <>
-                  <div className="ek-grid-2">
+                  <div style={{ display: "grid", gap: "0.5rem", marginBottom: "0.5rem" }}>
+                    <span style={{ fontWeight: 600, fontSize: "0.9rem" }}>Listing Type *</span>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 14rem), 1fr))", gap: "0.65rem" }}>
+                      <button
+                        type="button"
+                        onClick={() => setLIsPackage(false)}
+                        style={{
+                          textAlign: "left",
+                          padding: "0.75rem 1rem",
+                          borderRadius: "12px",
+                          border: !lIsPackage ? "2px solid var(--primary)" : "1px solid var(--border)",
+                          background: !lIsPackage ? "var(--soft)" : "var(--surface)",
+                          color: "var(--text)",
+                          cursor: "pointer",
+                          display: "grid",
+                          gap: "0.15rem",
+                        }}
+                      >
+                        <strong>Single Business</strong>
+                        <small className="text-muted">One business or service category</small>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLIsPackage(true)}
+                        style={{
+                          textAlign: "left",
+                          padding: "0.75rem 1rem",
+                          borderRadius: "12px",
+                          border: lIsPackage ? "2px solid var(--primary)" : "1px solid var(--border)",
+                          background: lIsPackage ? "var(--soft)" : "var(--surface)",
+                          color: "var(--text)",
+                          cursor: "pointer",
+                          display: "grid",
+                          gap: "0.15rem",
+                        }}
+                      >
+                        <strong>Package (Multiple Businesses)</strong>
+                        <small className="text-muted">Bundle multiple businesses/services together</small>
+                      </button>
+                    </div>
+                  </div>
+
+                  {lIsPackage && (
+                    <fieldset style={{ border: "1px solid var(--border)", borderRadius: "12px", padding: "0.9rem", display: "grid", gap: "0.65rem", marginBottom: "0.5rem" }}>
+                      <legend style={{ padding: "0 0.4rem", fontWeight: 700, fontSize: "0.9rem" }}>
+                        Package Businesses ({lPackageBusinesses.length})
+                      </legend>
+                      {lPackageBusinesses.map((row, idx) => (
+                        <div
+                          key={idx}
+                          style={{
+                            display: "grid",
+                            gap: "0.5rem",
+                            padding: "0.75rem",
+                            borderRadius: "10px",
+                            background: "var(--page)",
+                            border: "1px solid var(--border)",
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                            <strong style={{ fontSize: "0.85rem", color: "var(--primary-dark)" }}>
+                              Business #{idx + 1}
+                            </strong>
+                            {lPackageBusinesses.length > 1 && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                style={{ color: "var(--error, #b42318)" }}
+                                onClick={() => setLPackageBusinesses((prev) => prev.filter((_, i) => i !== idx))}
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                          <select
+                            value={
+                              row.category === "__other__" || (row.category && !categories.some((c) => c.name === row.category))
+                                ? "__other__"
+                                : row.category
+                            }
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const lower = val.toLowerCase();
+                              const defaultUnit = /cater|food|meal|tiffin/.test(lower)
+                                ? "PER_PLATE"
+                                : /dj|band|sound|anchor|emcee/.test(lower)
+                                  ? "PER_HOUR"
+                                  : /venue|hall|lawn|resort/.test(lower)
+                                    ? "PER_DAY"
+                                    : "PER_EVENT";
+                              setLPackageBusinesses((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, category: val === "__other__" ? "__other__" : val, price_unit: defaultUnit }
+                                    : item,
+                                ),
+                              );
+                            }}
+                          >
+                            <option value="">Select category</option>
+                            {categories.map((c) => (
+                              <option key={c.id} value={c.name}>{c.name}</option>
+                            ))}
+                            <option value="__other__">Other (type manually)</option>
+                          </select>
+                          {(row.category === "__other__" || (row.category && !categories.some((c) => c.name === row.category))) && (
+                            <input
+                              placeholder="Type category name manually…"
+                              value={row.category === "__other__" ? "" : row.category}
+                              onChange={(e) =>
+                                setLPackageBusinesses((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, category: e.target.value || "__other__" } : item)),
+                                )
+                              }
+                            />
+                          )}
+                          <textarea
+                            rows={2}
+                            placeholder="Details for this business in the package…"
+                            value={row.details}
+                            onChange={(e) =>
+                              setLPackageBusinesses((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, details: e.target.value } : item)),
+                              )
+                            }
+                          />
+                          <div className="ek-grid-2">
+                            <label className="field">
+                              <span>Price (₹)</span>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                placeholder="e.g. 25000"
+                                value={row.price}
+                                onChange={(e) =>
+                                  setLPackageBusinesses((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, price: e.target.value.replace(/[^0-9.]/g, "") } : item,
+                                    ),
+                                  )
+                                }
+                              />
+                            </label>
+                            <label className="field">
+                              <span>Charge Basis</span>
+                              <select
+                                value={row.price_unit}
+                                onChange={(e) =>
+                                  setLPackageBusinesses((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, price_unit: e.target.value } : item)),
+                                  )
+                                }
+                              >
+                                <option value="PER_EVENT">Per Event</option>
+                                <option value="PER_PLATE">Per Plate (Catering)</option>
+                                <option value="PER_DAY">Per Day</option>
+                                <option value="PER_HOUR">Per Hour</option>
+                                <option value="PER_PACKAGE">Per Package</option>
+                              </select>
+                            </label>
+                          </div>
+                          <label className="field">
+                            <span>Photos / Videos for this business</span>
+                            <input
+                              type="file"
+                              multiple
+                              accept="image/jpeg,image/png,image/webp,video/mp4"
+                              onChange={(e) => {
+                                const picked = Array.from(e.target.files ?? []);
+                                setLPackageBusinesses((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, files: [...item.files, ...picked] } : item)),
+                                );
+                                e.target.value = "";
+                              }}
+                            />
+                            {row.files.length > 0 && (
+                              <small className="text-muted">
+                                {row.files.length} file(s) selected: {row.files.map((f) => f.name).join(", ")}
+                              </small>
+                            )}
+                          </label>
+                        </div>
+                      ))}
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", paddingTop: "0.25rem" }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() =>
+                            setLPackageBusinesses((prev) => [
+                              ...prev,
+                              { category: "", details: "", price: "", price_unit: "PER_EVENT", files: [] },
+                            ])
+                          }
+                        >
+                          + Add another business
+                        </button>
+                        <strong style={{ fontSize: "0.95rem", color: "var(--primary)" }}>
+                          Package Total:{" "}
+                          {formatINR(
+                            lPackageBusinesses.reduce((sum, item) => sum + (Number(item.price) || 0), 0),
+                          )}
+                        </strong>
+                      </div>
+                    </fieldset>
+                  )}
+
+                  <div className={lIsPackage ? undefined : "ek-grid-2"}>
+                    {!lIsPackage && (
+                      <label className="field">
+                        <span>Category *</span>
+                        <SearchableSelect value={lCatId} onChange={e => { setLCatId(Number(e.target.value)); setListingFormError(""); }}>
+                          {categories.filter(c => !isVenueCategory(c.name) || c.id === editingListing?.category.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </SearchableSelect>
+                      </label>
+                    )}
                     <label className="field">
-                      <span>Category *</span>
-                      <SearchableSelect value={lCatId} onChange={e => { setLCatId(Number(e.target.value)); setListingFormError(""); }}>
-                        {categories.filter(c => !isVenueCategory(c.name) || c.id === editingListing?.category.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </SearchableSelect>
-                    </label>
-                    <label className="field">
-                      <span>{venueListing ? "Venue name" : "Listing title"} *</span>
-                      <input list={venueListing ? "venue-names" : undefined} value={lTitle} onChange={(e) => setLTitle(e.target.value)} placeholder={venueListing ? "Grand Garden Banquet Hall" : "Wedding Candid Photography"} />
+                      <span>{lIsPackage ? "Package title" : venueListing ? "Venue name" : "Listing title"} *</span>
+                      <input list={venueListing ? "venue-names" : undefined} value={lTitle} onChange={(e) => setLTitle(e.target.value)} placeholder={lIsPackage ? "Complete Wedding Package" : venueListing ? "Grand Garden Banquet Hall" : "Wedding Candid Photography"} />
                     </label>
                   </div>
 
@@ -1592,11 +1885,31 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     <label className="field">
                       <span>Service coverage</span>
                       <select
-                        value={nationwide ? "all" : "selected"}
-                        onChange={event => setAllCitiesSelected(event.target.value === "all")}
+                        value={nationwide ? "all" : listingCities.length === 1 ? String(listingCities[0].id) : "selected"}
+                        onChange={event => {
+                          const val = event.target.value;
+                          if (val === "all") {
+                            setAllCitiesSelected(true);
+                          } else if (val === "selected") {
+                            setAllCitiesSelected(false);
+                          } else {
+                            const chosen = allCities.find((c) => String(c.id) === val);
+                            setAllCitiesSelected(false);
+                            if (chosen) {
+                              setListingCities((prev) =>
+                                prev.some((p) => p.id === chosen.id) ? prev : [...prev, { id: chosen.id, name: chosen.name }],
+                              );
+                            }
+                          }
+                        }}
                       >
                         <option value="selected">Selected cities</option>
                         <option value="all">All cities (Pan India)</option>
+                        {allCities.map((c) => (
+                          <option key={c.id} value={String(c.id)}>
+                            {c.name}{c.state ? ` (${c.state})` : ""}
+                          </option>
+                        ))}
                       </select>
                     </label>
                   )}
@@ -1708,7 +2021,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                   </div>
                   </>
                   )}
-                  {listingStep === 1 && (
+                  {true && (
                     <>
 
                   <fieldset className="venue-fields listing-menus location-rates">
@@ -1776,7 +2089,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     )}
                   </div>
                   <ListingPicker label="Event types served" placeholder="Search or add an event type"
-                    options={eventTypes} selected={listingEvents} onChange={setListingEvents} />
+                    options={eventTypes} selected={listingEvents} onChange={setListingEvents} showSelectAll />
 
                   <small className="text-muted">Select multiple options or type a missing name and choose “Add manually”. Manual entries appear in the listing description.</small>
                     <div style={{ display: "flex", justifyContent: "space-between", paddingTop: "0.5rem" }}>
@@ -1789,7 +2102,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     </div>
                     </>
                   )}
-                  {listingStep === 2 && (
+                  {true && (
                     <>
                   <div style={{ display: "grid", gap: "0.75rem", borderTop: "1px solid var(--border)", paddingTop: "1rem" }}>
                     <ListingMediaPicker

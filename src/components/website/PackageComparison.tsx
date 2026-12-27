@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import SearchableSelect from "../ui/SearchableSelect";
+import { Breadcrumbs } from "../ui/PlatformUI";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   fetchBrowseCategories,
@@ -381,6 +382,18 @@ export default function ComparePage() {
   const active = group.find((row) => row.id === Number(params.get("listing")));
   const [catBusinesses, setCatBusinesses] = useState<PublicListingCard[]>([]);
   const [loadingCatBusinesses, setLoadingCatBusinesses] = useState(false);
+  const [bizSearch, setBizSearch] = useState("");
+  const bizDropdownRef = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (bizDropdownRef.current && e.target instanceof Node && !bizDropdownRef.current.contains(e.target)) {
+        bizDropdownRef.current.open = false;
+      }
+    }
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
 
   useEffect(() => {
     fetchBrowseCategories()
@@ -542,15 +555,19 @@ export default function ComparePage() {
         }
       `}</style>
 
-      <header className="compare-heading">
-        <h1>Compare suppliers</h1>
-        {group.length > 0 && <span>{group.length} selected · {group[0].category.name}</span>}
-      </header>
+      <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: "Compare Suppliers" }]} />
 
-      <div className="card" style={{ padding: "1rem 1.15rem", marginBottom: "1.25rem", display: "grid", gap: "0.85rem" }}>
-        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
-          <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 600 }}>
-            <span>Category:</span>
+      <div className="card compare-picker-card">
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 18rem), 1fr))",
+            gap: "1rem",
+            alignItems: "end",
+          }}
+        >
+          <label className="compare-category-pick" style={{ display: "grid", gap: "0.4rem" }}>
+            <span>1. Service Category</span>
             <SearchableSelect
               value={browseCatId || ""}
               onChange={(e) => {
@@ -558,7 +575,6 @@ export default function ComparePage() {
                 setBrowseCatId(nextId);
                 setParams({ category: String(nextId) });
               }}
-              style={{ minWidth: "12rem" }}
             >
               {allCategories.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -567,74 +583,152 @@ export default function ComparePage() {
               ))}
             </SearchableSelect>
           </label>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
-            <span className="cmp-small">
-              <strong>{listings.filter((l) => l.category.id === browseCatId).length}</strong> / 10 selected to compare
-            </span>
-            {listings.some((l) => l.category.id === browseCatId) && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => clear(browseCatId)}>
-                Clear
-              </button>
-            )}
-          </div>
-        </div>
 
-        {loadingCatBusinesses ? (
-          <p className="cmp-small">Loading businesses in this category…</p>
-        ) : catBusinesses.length === 0 ? (
-          <p className="cmp-small">No businesses found in this category.</p>
-        ) : (
-          <>
-          {catBusinesses.length === 1 && (
-            <p className="cmp-small">Only 1 supplier is currently listed in this category.</p>
-          )}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
-              gap: "0.6rem",
-              maxHeight: "260px",
-              overflowY: "auto",
-              paddingRight: "0.25rem",
-            }}
-          >
-            {catBusinesses.map((biz) => {
-              const isSelected = listings.some((l) => l.id === biz.id);
-              const selectedCount = listings.filter((l) => l.category.id === browseCatId).length;
-              const disabled = !isSelected && selectedCount >= 10;
-              return (
-                <button
-                  key={biz.id}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => toggle(biz)}
-                  style={{
-                    textAlign: "left",
-                    padding: "0.6rem 0.75rem",
-                    borderRadius: "10px",
-                    border: isSelected ? "2px solid var(--primary)" : "1px solid var(--border)",
-                    background: isSelected ? "var(--soft)" : "var(--surface)",
-                    cursor: disabled ? "not-allowed" : "pointer",
-                    opacity: disabled ? 0.55 : 1,
-                    display: "grid",
-                    gap: "0.2rem",
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.35rem" }}>
-                    <strong style={{ fontSize: "0.9rem", color: "var(--text)" }}>{biz.business_name}</strong>
-                    <span style={{ fontSize: "0.8rem", fontWeight: 700, color: isSelected ? "var(--primary)" : "var(--muted)" }}>
-                      {isSelected ? "✓ ✕" : "+"}
-                    </span>
-                  </div>
-                  <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
-                    {biz.supplier_city || "India"} · {formatINR(biz.price)}
+          {loadingCatBusinesses ? (
+            <p className="cmp-small" style={{ margin: 0 }}>Loading businesses in this category…</p>
+          ) : catBusinesses.length === 0 ? (
+            <p className="cmp-small" style={{ margin: 0 }}>No businesses found in this category.</p>
+          ) : (
+            <div style={{ display: "grid", gap: "0.4rem", minWidth: 0 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                <label style={{ fontWeight: 700, color: "var(--primary-dark)", fontSize: "0.9rem" }}>
+                  2. Select Suppliers
+                </label>
+                <div className="compare-picker-status">
+                  <span className="cmp-small">
+                    <strong>{listings.filter((l) => l.category.id === browseCatId).length}</strong> / 10 selected
                   </span>
-                </button>
-              );
-            })}
-          </div>
-          </>
-        )}
+                  {listings.some((l) => l.category.id === browseCatId) && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => clear(browseCatId)}>
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+              <details ref={bizDropdownRef} style={{ position: "relative" }}>
+              <summary
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "0.5rem",
+                  minHeight: "2.85rem",
+                  padding: "0.55rem 0.9rem",
+                  border: "1px solid color-mix(in srgb, var(--primary) 22%, var(--border))",
+                  borderRadius: "10px",
+                  background: "var(--surface)",
+                  color: "var(--text)",
+                  cursor: "pointer",
+                  fontWeight: 600,
+                  listStyle: "none",
+                }}
+              >
+                <span>
+                  {(() => {
+                    const count = listings.filter((l) => l.category.id === browseCatId).length;
+                    return count > 0
+                      ? `${count} supplier${count === 1 ? "" : "s"} selected to compare`
+                      : `Choose from ${catBusinesses.length} suppliers…`;
+                  })()}
+                </span>
+                <span aria-hidden="true" style={{ fontSize: "0.75rem", color: "var(--muted)" }}>▾</span>
+              </summary>
+              <div
+                style={{
+                  position: "absolute",
+                  top: "calc(100% + 0.35rem)",
+                  left: 0,
+                  right: 0,
+                  zIndex: 40,
+                  background: "var(--surface)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "12px",
+                  boxShadow: "0 14px 34px rgba(17, 24, 39, 0.14)",
+                  padding: "0.5rem",
+                  display: "grid",
+                  gap: "0.4rem",
+                }}
+              >
+                <input
+                  type="search"
+                  placeholder="Search supplier or city…"
+                  value={bizSearch}
+                  onChange={(e) => setBizSearch(e.target.value)}
+                  style={{
+                    width: "100%",
+                    minHeight: "2.45rem",
+                    padding: "0.4rem 0.7rem",
+                    border: "1px solid var(--border)",
+                    borderRadius: "8px",
+                    background: "var(--page)",
+                    color: "var(--text)",
+                    font: "inherit",
+                    fontSize: "0.88rem",
+                  }}
+                />
+                <div style={{ maxHeight: "18rem", overflowY: "auto", display: "grid", gap: "0.2rem" }}>
+                  {catBusinesses
+                    .filter((biz) => {
+                      const q = bizSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        biz.business_name.toLowerCase().includes(q) ||
+                        (biz.supplier_city || "").toLowerCase().includes(q)
+                      );
+                    })
+                    .map((biz) => {
+                      const isSelected = listings.some((l) => l.id === biz.id);
+                      const selectedCount = listings.filter((l) => l.category.id === browseCatId).length;
+                      const disabled = !isSelected && selectedCount >= 10;
+                      return (
+                        <button
+                          key={biz.id}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => toggle(biz)}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "0.65rem",
+                            width: "100%",
+                            textAlign: "left",
+                            padding: "0.55rem 0.65rem",
+                            border: "none",
+                            borderRadius: "8px",
+                            background: isSelected ? "var(--soft)" : "transparent",
+                            color: isSelected ? "var(--primary-dark)" : "var(--text)",
+                            cursor: disabled ? "not-allowed" : "pointer",
+                            opacity: disabled ? 0.5 : 1,
+                          }}
+                        >
+                          <span style={{ display: "flex", alignItems: "center", gap: "0.55rem", minWidth: 0 }}>
+                            <input
+                              type="radio"
+                              checked={isSelected}
+                              readOnly
+                              tabIndex={-1}
+                              style={{ width: "1rem", height: "1rem", margin: 0, accentColor: "var(--primary)", flexShrink: 0 }}
+                            />
+                            <span style={{ display: "grid", minWidth: 0 }}>
+                              <strong style={{ fontSize: "0.88rem", lineHeight: 1.25 }}>{biz.business_name}</strong>
+                              <small style={{ fontSize: "0.76rem", color: "var(--muted)" }}>
+                                {biz.supplier_city || "India"} · {biz.title}
+                              </small>
+                            </span>
+                          </span>
+                          <strong style={{ fontSize: "0.84rem", whiteSpace: "nowrap", color: "var(--primary-dark)" }}>
+                            {formatINR(biz.price)}
+                          </strong>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            </details>
+            </div>
+          )}
+        </div>
       </div>
       {!group.length ? (
         <div className="card compare-empty">
@@ -910,7 +1004,7 @@ export default function ComparePage() {
                     </Link>
                   ) : (
                     <button type="button" className="btn btn-primary" onClick={() => choose(row)}>
-                      Add to package
+                      Add to cart
                     </button>
                   )}
                   <button type="button" className="btn btn-ghost" onClick={() => toggle(row)}>

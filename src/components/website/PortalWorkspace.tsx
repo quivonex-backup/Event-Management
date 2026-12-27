@@ -33,10 +33,11 @@ type Props = {
   description: string;
   links: PortalLink[];
   action?: ReactNode;
+  sidebarNotice?: ReactNode;
   children: ReactNode;
 };
 
-export default function PortalWorkspace({ mode, title, description, links, action, children }: Props) {
+export default function PortalWorkspace({ mode, title, description, links, action, sidebarNotice, children }: Props) {
   const standalone = useLocation().state?.standalone;
   const { isApprovedSupplier, setPortalView } = useAuth();
   useEffect(() => {
@@ -94,6 +95,7 @@ export default function PortalWorkspace({ mode, title, description, links, actio
       </div>
       <p className="ek-portal-workspace">Menu</p>
       {renderMenu()}
+      {sidebarNotice}
     </>
   );
 

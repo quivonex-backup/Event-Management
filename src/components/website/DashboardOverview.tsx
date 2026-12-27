@@ -1,4 +1,4 @@
-﻿import { useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { formatINR, type CustomerRequestSummary, type SupplierDashboard, type SupplierLeadCard } from "../../api/platform";
 import { usePackage } from "../../context/PackageContext";
@@ -87,8 +87,8 @@ export function CustomerOverview({ requests, total, reviews, loading, error, ret
   );
 }
 
-export function SupplierOverview({ data, leads, canPost, verified, leadError }: {
-  data: SupplierDashboard; leads: SupplierLeadCard[]; canPost: boolean; verified: boolean; leadError: boolean;
+export function SupplierOverview({ data, leads, canPost, verified, leadError, businessDetailsCount = 0 }: {
+  data: SupplierDashboard; leads: SupplierLeadCard[]; canPost: boolean; verified: boolean; leadError: boolean; businessDetailsCount?: number;
 }) {
   const { cards, subscription, upcoming_events } = data;
   const [view, setView] = useState("Needs a reply");
@@ -123,8 +123,8 @@ export function SupplierOverview({ data, leads, canPost, verified, leadError }: 
           <h3>{!verified ? "Status unavailable" : canPost ? subscription.plan_name || "Active plan" : "No active plan"}</h3>
           {canPost ? <>
             {subscription.days_left != null && <p>{subscription.days_left} days remaining</p>}
-            <div className="dash-heading"><span>Listings used</span><strong>{subscription.listings_used} / {subscription.listings_limit}</strong></div>
-            <progress aria-label="Listing allowance used" value={subscription.listings_used} max={subscription.listings_limit || 1} />
+            <div className="dash-heading"><span>Listings used</span><strong>{Math.max(subscription.listings_used, data.profile.business_details?.length ?? 0, businessDetailsCount)} / {subscription.listings_limit}</strong></div>
+            <progress aria-label="Listing allowance used" value={Math.max(subscription.listings_used, data.profile.business_details?.length ?? 0, businessDetailsCount)} max={subscription.listings_limit || 1} />
             <Link className="btn btn-primary" to="/supplier/listings/create">Add listing</Link>
           </> : <p>{verified ? "Activate a plan to publish services and receive leads." : "Check your subscription before publishing a service."}</p>}
           <Link className={canPost && !renew ? "btn btn-secondary" : "btn btn-primary"} to="/supplier/subscription">{renew ? "Renew plan" : canPost ? "Manage billing" : "View plans"}</Link>

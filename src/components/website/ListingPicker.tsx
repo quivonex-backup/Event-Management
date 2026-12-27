@@ -14,11 +14,12 @@ type Props = {
   loading?: boolean;
   error?: boolean;
   onSearch?: (query: string) => void;
+  showSelectAll?: boolean;
 };
 
 const normal = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
 
-export default function ListingPicker({ label, placeholder, options, selected, onChange, single, disabled, suffix = "", loading, error, onSearch }: Props) {
+export default function ListingPicker({ label, placeholder, options, selected, onChange, single, disabled, suffix = "", loading, error, onSearch, showSelectAll }: Props) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -30,7 +31,15 @@ export default function ListingPicker({ label, placeholder, options, selected, o
   const available = matches.filter(option => !selected.some(item => item.id === option.id || normal(item.name) === normal(option.name)));
   const canAdd = text && !query.includes("•") && ![...options, ...selected].some(option =>
     normal(option.name) === text || normal(option.name) === normal(custom));
-  const rows = loading ? [] : canAdd ? [...available, { name: custom }] : available;
+  const allSelected = options.length > 0 && options.every(option => selected.some(item => item.id === option.id));
+  const selectAllChoice = { id: -1, name: allSelected ? "Clear all selections" : "Select all event types" };
+  const rows = loading
+    ? []
+    : [
+        ...(showSelectAll && !single && !text && options.length ? [selectAllChoice] : []),
+        ...available,
+        ...(canAdd ? [{ name: custom }] : []),
+      ];
   const active = Math.min(cursor, rows.length - 1);
 
   function search(value: string) {
@@ -40,6 +49,13 @@ export default function ListingPicker({ label, placeholder, options, selected, o
   }
 
   function choose(choice: ListingChoice) {
+    if (showSelectAll && choice.id === -1) {
+      onChange(allSelected ? selected.filter(item => item.id === undefined) : [...options, ...selected.filter(item => item.id === undefined)]);
+      search("");
+      setOpen(true);
+      input.current?.focus();
+      return;
+    }
     const selectedChoice = suffix && choice.id !== undefined ? { ...choice, name: choice.name + suffix } : choice;
     onChange(single ? [selectedChoice] : [...selected, selectedChoice]);
     search("");
@@ -79,12 +95,27 @@ export default function ListingPicker({ label, placeholder, options, selected, o
         {error && <small>Could not load the list. You can still enter a name.</small>}
         {loading ? <small>Searching…</small> : !rows.length &&
           <small>{text ? "Already selected or unavailable. Try a different name." : "Type a name to add it manually."}</small>}
-        {rows.map((choice, index) => (
-          <div role="option" key={choice.id ?? "manual"} id={id + "-" + index} aria-selected={active === index}
-            onMouseDown={event => event.preventDefault()} onClick={() => choose(choice)}>
-            {choice.id === undefined ? <>+ Add “{choice.name}” manually</> : choice.name}
-          </div>
-        ))}
+        {rows.map((choice, index) => {
+          const isChecked = choice.id !== undefined && choice.id !== -1 && selected.some((s) => s.id === choice.id);
+          return (
+            <div role="option" key={choice.id ?? "manual"} id={id + "-" + index} aria-selected={active === index}
+              className={choice.id === -1 ? "picker-select-all" : undefined}
+              style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => {
+                if (!single && choice.id !== undefined && choice.id !== -1 && isChecked) {
+                  onChange(selected.filter((item) => item.id !== choice.id));
+                } else {
+                  choose(choice);
+                }
+              }}>
+              {!single && choice.id !== undefined && choice.id !== -1 && (
+                <input type="checkbox" checked={isChecked} readOnly style={{ width: "auto", margin: 0, pointerEvents: "none" }} />
+              )}
+              <span>{choice.id === undefined ? <>+ Add “{choice.name}” manually</> : choice.name}</span>
+            </div>
+          );
+        })}
       </div>}
     </div>
     {!!selected.length && <div className="picker-tags">

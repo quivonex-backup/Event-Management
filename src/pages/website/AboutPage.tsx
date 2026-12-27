@@ -1,4 +1,4 @@
-import planning from "../../assets/sky-palace.jpg";
+import planning from "../../assets/hero-brand-generated.png";
 import reception from "../../assets/sky-reception.jpg";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
@@ -381,7 +381,7 @@ export default function AboutPage() {
               </Link>
             </div>
           </div>
-          <img className="ek-about-photo" src={planning} width="1536" height="1024" alt="Event planners arranging flowers at a lakeside pavilion" />
+          <img className="ek-about-photo" src={planning} width="1536" height="1024" alt="Warmly lit wedding reception table with floral decor" />
         </div>
         <div className="container">
           <div className="ek-about-stats">

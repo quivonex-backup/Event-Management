@@ -3,7 +3,7 @@ import SearchableSelect from "../../components/ui/SearchableSelect";
 import mehndi from "../../assets/category-mehndi.jpg";
 import { CompareToggle } from "../../components/website/ComparisonControls";
 import { backgroundFor, type Design } from "./InvitationPage";
-import mandap from "../../assets/sky-mandap.jpg";
+import mandap from "../../assets/mandap-backdrop-generated.png";
 import marathiWedding from "../../assets/sky-marathi-wedding.jpg";
 import birthday from "../../assets/sky-birthday.jpg";
 import gulal from "../../assets/sky-gulal.jpg";
@@ -11,6 +11,7 @@ import palace from "../../assets/sky-palace.jpg";
 import wedding from "../../assets/sky-wedding.jpg";
 import mountains from "../../assets/sky-mountains.jpg";
 import { VENUE_SEARCH_TYPES } from "../../lib/venue";
+import { sampleImage } from "../../lib/serviceImage";
 import {
   useEffect,
   useMemo,
@@ -24,6 +25,14 @@ import { Link, useNavigate } from "react-router-dom";
 import heroCateringImg from "../../assets/hero-catering.jpg";
 import heroDecorImg from "../../assets/hero-decor.jpg";
 import heroVenueImg from "../../assets/hero-venue.jpg";
+import packageWeddingImage from "../../assets/package-wedding-generated.png";
+import packageBirthdayImage from "../../assets/package-birthday-generated.png";
+import packageEngagementImage from "../../assets/package-engagement-generated.png";
+import packageCorporateImage from "../../assets/package-corporate-generated.png";
+import packageHaldiImage from "../../assets/package-haldi-generated.png";
+import packageDestinationImage from "../../assets/package-destination-generated.png";
+import packageSangeetImage from "../../assets/package-sangeet-generated.png";
+import packageAnniversaryImage from "../../assets/package-anniversary-generated.png";
 import heroImg from "../../assets/hero.jpg";
 import reception from "../../assets/sky-reception.jpg";
 import {
@@ -128,6 +137,17 @@ const categoryPhotos: Record<string, string> = {
   makeup: mandap,
 };
 
+const readyMadePackageImages = [
+  packageWeddingImage,
+  packageBirthdayImage,
+  packageEngagementImage,
+  packageCorporateImage,
+  packageHaldiImage,
+  packageDestinationImage,
+  packageSangeetImage,
+  packageAnniversaryImage,
+];
+
 const WORKFLOW_STEPS: Array<{
   num: string;
   title: string;
@@ -225,7 +245,7 @@ const heroGalleryTiles = [
   { src: marathiWedding, pos: "91% 35%" },
   { src: birthday, pos: "95% 63%" },
   { src: gulal, pos: "93% 5%" },
-  { src: mandap, pos: "75% 55%" },
+  { src: heroDecorImg, pos: "75% 55%" },
   { src: palace, pos: "55% 54%" },
   { src: wedding, pos: "78% 20%" },
   { src: mountains, pos: "70% 44%" },
@@ -243,13 +263,33 @@ export function HomePage() {
     updateDetails,
   } = usePackage();
 
-  const [heroCategoryId, setHeroCategoryId] = useState("");
-  const [heroSearch, setHeroSearch] = useState("");
-  const [heroCatOpen, setHeroCatOpen] = useState(false);
-  const [cityId, setCityId] = useState(
-    location.city_id ? String(location.city_id) : "",
+  const [heroEventTypeId, setHeroEventTypeId] = useState(() => localStorage.getItem("ek_hero_event_type_id") || "");
+  const [heroBookingMode, setHeroBookingMode] = useState<"package" | "manual">(() =>
+    localStorage.getItem("ek_hero_booking_mode") === "package" ? "package" : "manual",
   );
-  const [eventDate, setEventDate] = useState("");
+  const [eventDate, setEventDate] = useState(() => localStorage.getItem("ek_hero_event_date") || "");
+  const [heroGuestCount, setHeroGuestCount] = useState(() => localStorage.getItem("ek_hero_guest_count") || "");
+  const [heroBudget, setHeroBudget] = useState(() => localStorage.getItem("ek_hero_budget") || "");
+
+  useEffect(() => {
+    localStorage.setItem("ek_hero_guest_count", heroGuestCount);
+  }, [heroGuestCount]);
+
+  useEffect(() => {
+    localStorage.setItem("ek_hero_budget", heroBudget);
+  }, [heroBudget]);
+
+  useEffect(() => {
+    localStorage.setItem("ek_hero_event_type_id", heroEventTypeId);
+  }, [heroEventTypeId]);
+
+  useEffect(() => {
+    localStorage.setItem("ek_hero_booking_mode", heroBookingMode);
+  }, [heroBookingMode]);
+
+  useEffect(() => {
+    localStorage.setItem("ek_hero_event_date", eventDate);
+  }, [eventDate]);
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
   const [heroPaused] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
@@ -267,17 +307,20 @@ export function HomePage() {
     "newest" | "price_low" | "price_high"
   >("newest");
 
-  const [eventTypes, setEventTypes] = useState<EventTypeItem[]>([]);
+  const [eventTypes, setEventTypes] = useState<EventTypeItem[]>(() => {
+    try {
+      const cached = sessionStorage.getItem("ek_event_types_cache");
+      return cached ? JSON.parse(cached) : [];
+    } catch {
+      return [];
+    }
+  });
   const [cities, setCities] = useState<CityItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [featuredListings, setFeaturedListings] = useState<PublicListingCard[]>([]);
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [loadingFeatured, setLoadingFeatured] = useState(false);
   const [catalogError, setCatalogError] = useState("");
-
-  useEffect(() => {
-    setCityId(location.city_id ? String(location.city_id) : "");
-  }, [location.city_id]);
 
   useEffect(() => {
     if (!saveNotice) return;
@@ -312,29 +355,37 @@ export function HomePage() {
   async function loadCatalog(signal?: { cancelled: boolean }) {
     setLoadingInitial(true);
     setCatalogError("");
-    const [evRes, cityRes, catRes] = await Promise.allSettled([
-      fetchEventTypes(),
+    const categoryRequest = fetchBrowseCategories().then(
+      (result) => {
+        if (!signal?.cancelled && Array.isArray(result)) setCategories(result);
+      },
+      () => {
+        if (!signal?.cancelled) setCatalogError("Unable to load live categories right now.");
+      },
+    ).finally(() => {
+      if (!signal?.cancelled) setLoadingInitial(false);
+    });
+
+    fetchEventTypes()
+      .then((evRes) => {
+        if (signal?.cancelled) return;
+        const evList = Array.isArray(evRes)
+          ? evRes
+          : ((evRes as { results?: EventTypeItem[] })?.results ?? []);
+        setEventTypes(evList);
+        try {
+          sessionStorage.setItem("ek_event_types_cache", JSON.stringify(evList));
+        } catch {}
+      })
+      .catch(() => {});
+
+    const [cityRes] = await Promise.allSettled([
       fetchCities(),
-      fetchBrowseCategories({
-        state_id: location.state_id,
-        city_id: location.city_id,
-      }),
     ]);
 
     if (signal?.cancelled) return;
-    if (evRes.status === "fulfilled" && Array.isArray(evRes.value)) {
-      setEventTypes(evRes.value);
-    }
-    if (cityRes.status === "fulfilled" && Array.isArray(cityRes.value)) {
-      setCities(cityRes.value);
-    }
-    if (catRes.status === "fulfilled" && Array.isArray(catRes.value)) {
-      setCategories(catRes.value);
-    }
-    if (evRes.status === "rejected" && catRes.status === "rejected") {
-      setCatalogError("Unable to load live categories right now.");
-    }
-    setLoadingInitial(false);
+    if (cityRes.status === "fulfilled" && Array.isArray(cityRes.value)) setCities(cityRes.value);
+    await categoryRequest;
   }
 
   useEffect(() => {
@@ -348,6 +399,27 @@ export function HomePage() {
   const effectiveCityId = featuredCityOverride
     ? Number(featuredCityOverride)
     : location.city_id;
+
+  const [readyMadePackages, setReadyMadePackages] = useState<PublicListingCard[]>([]);
+  const [loadingPackages, setLoadingPackages] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingPackages(true);
+    searchBrowseListings({ is_package: true, sort: "newest", page: 1, page_size: 8 })
+      .then((res) => {
+        if (active) setReadyMadePackages((res.results ?? []).slice(0, 8));
+      })
+      .catch(() => {
+        if (active) setReadyMadePackages([]);
+      })
+      .finally(() => {
+        if (active) setLoadingPackages(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -398,7 +470,7 @@ export function HomePage() {
   const categoryPhotoMap = useMemo(() => {
     const map = new Map<number, string>();
     for (const item of featuredListings) {
-      if (item.cover?.file_url && !map.has(item.category.id)) {
+      if (item.cover?.file_url && item.cover.media_type !== "VIDEO" && !map.has(item.category.id)) {
         map.set(item.category.id, item.cover.file_url);
       }
     }
@@ -407,26 +479,27 @@ export function HomePage() {
 
   function handleSearch(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const chosenCity = cities.find((c) => String(c.id) === cityId);
+    const chosenEvent = eventTypes.find((ev) => String(ev.id) === heroEventTypeId);
 
     updateDetails({
-      ...(chosenCity
-        ? {
-            cityId: chosenCity.id,
-            cityName: chosenCity.name,
-            stateId: chosenCity.state_id,
-          }
-        : {}),
+      ...(chosenEvent ? { eventTypeId: chosenEvent.id, eventTypeName: chosenEvent.name } : {}),
       ...(eventDate ? { eventDate } : {}),
+      ...(heroGuestCount ? { guestCount: heroGuestCount } : {}),
+      ...(heroBudget ? { budget: heroBudget } : {}),
     });
 
-    const params = new URLSearchParams();
-    if (heroSearch.trim()) params.set("q", heroSearch.trim());
-    if (heroCategoryId) params.set("category", heroCategoryId);
-    if (chosenCity) {
-      params.set("city_id", String(chosenCity.id));
-      params.set("state_id", String(chosenCity.state_id));
+    if (heroBookingMode === "package") {
+      const params = new URLSearchParams({ package: "1" });
+      if (chosenEvent) params.set("event_name", chosenEvent.name);
+      if (heroBudget) params.set("max_price", heroBudget);
+      navigate(`/services?${params.toString()}`);
+      return;
     }
+
+    const params = new URLSearchParams();
+    if (heroEventTypeId) params.set("event_type_id", heroEventTypeId);
+    if (chosenEvent) params.set("event_name", chosenEvent.name);
+    if (heroBudget) params.set("max_price", heroBudget);
     navigate(`/services${params.toString() ? `?${params.toString()}` : ""}`);
   }
 
@@ -748,10 +821,10 @@ export function HomePage() {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
           align-items: end;
-          gap: .85rem;
-          padding: clamp(.85rem, 2vw, 1.25rem);
+          gap: .5rem .65rem;
+          padding: .7rem .9rem;
           border: 1px solid var(--border);
-          border-radius: 18px;
+          border-radius: 14px;
           background: var(--surface);
           box-shadow: var(--shadow);
           transition: box-shadow 200ms ease, border-color 200ms ease;
@@ -760,15 +833,17 @@ export function HomePage() {
           border-color: var(--primary);
           box-shadow: var(--shadow-hover);
         }
-        .ek-search-field { display: grid; gap: .3rem; min-width: 0; }
-        .ek-search-field span { color: var(--text); font-size: .82rem; font-weight: 700; }
+        .ek-search-field { display: grid; gap: .2rem; min-width: 0; }
+        .ek-search-field span { color: var(--text); font-size: .76rem; font-weight: 700; }
         .ek-search-field select, .ek-search-field input {
           width: 100%;
           min-width: 0;
-          min-height: 44px;
-          font-size: 1rem;
+          height: 38px;
+          min-height: 38px;
+          padding: .3rem .65rem;
+          font-size: .9rem;
         }
-        .ek-search-btn { min-height: 44px; }
+        .ek-search-btn { height: 38px; min-height: 38px; }
         .ek-popular-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--muted); font-size: .85rem; }
         .ek-popular-row a {
           display: inline-flex;
@@ -825,7 +900,7 @@ export function HomePage() {
           padding-bottom: 3rem;
         }
         .ek-hero-overlay .ek-hero-grid { display: block; }
-        .ek-hero-overlay .ek-hero-copy { max-width: 51rem; }
+        .ek-hero-overlay .ek-hero-copy { max-width: 48rem; }
         .ek-hero-overlay .ek-hero-title { color: var(--text); }
         .ek-hero-overlay .ek-hero-title span { color: var(--hero-accent); }
         .ek-hero-overlay .ek-hero-sub, .ek-hero-overlay .ek-popular-row { color: var(--text); }
@@ -840,8 +915,11 @@ export function HomePage() {
         .ek-hero-overlay .ek-hero-gallery-frame::after {
           background: var(--hero-gradient);
         }
+        @media (min-width: 60.01rem) {
+          .ek-hero.ek-hero-overlay { padding-block: 2.75rem 3.25rem; min-height: calc(100vh - 72px); }
+        }
         @media (max-width: 60rem) {
-          .ek-hero.ek-hero-overlay { padding-block: clamp(12rem, 48vw, 21rem) 2rem; }
+          .ek-hero.ek-hero-overlay { padding-block: clamp(15.5rem, 56vw, 25.5rem) 2rem; min-height: auto; }
           .ek-hero-overlay .ek-hero-gallery-frame { height: clamp(14rem, 53vw, 24rem); }
           .ek-hero-overlay .ek-hero-gallery-frame::after {
             background: linear-gradient(transparent 65%, var(--hero-tint));
@@ -853,7 +931,7 @@ export function HomePage() {
           color: var(--gold-fg);
         }
         @media (min-width: 54.01rem) {
-          .ek-hero-overlay .ek-search-card { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+          .ek-hero-overlay .ek-search-card { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem .75rem; }
         }
 
         /* 2. VALUE PILLARS STRIP */
@@ -2034,6 +2112,36 @@ export function HomePage() {
         .ek-home .ek-home-supplier .ek-supplier-banner { transition: transform 220ms ease, box-shadow 220ms ease; }
         .ek-home .ek-home-supplier .ek-supplier-banner:hover { transform: translateY(-3px); box-shadow: 0 20px 48px color-mix(in srgb, var(--primary) 24%, transparent); }
 
+        .ek-home :is(.ek-home-categories, .ek-home-venues, .ek-home-featured, .ek-home-occasion, .ek-home-workflow, .ek-home-stories, .ek-home-faq) {
+          isolation: isolate;
+        }
+          animation: ekMandapDrift 18s ease-in-out infinite alternate;
+        }
+        .ek-home :is(.ek-home-categories, .ek-home-venues, .ek-home-featured, .ek-home-occasion, .ek-home-workflow, .ek-home-stories, .ek-home-faq) > * {
+          position: relative;
+          z-index: 1;
+        }
+        @keyframes ekMandapDrift {
+          from { transform: translateY(-5px) scale(1); }
+          to { transform: translateY(5px) scale(1.025); }
+        }
+        .ek-home .ek-hero-gallery-frame {
+          outline: 1px solid color-mix(in srgb, var(--header-highlight) 58%, transparent);
+          outline-offset: 5px;
+          transition: outline-offset 240ms ease, box-shadow 240ms ease;
+        }
+        .ek-home .ek-hero-gallery-frame:hover {
+          outline-offset: 9px;
+          box-shadow: 0 24px 60px color-mix(in srgb, var(--primary) 22%, transparent);
+        }
+        @media (max-width: 48rem) {
+          .ek-home :is(.ek-home-categories, .ek-home-venues, .ek-home-featured, .ek-home-occasion, .ek-home-workflow, .ek-home-stories, .ek-home-faq)::before {
+            right: 0;
+            width: 58%;
+            opacity: .075;
+          }
+        }
+
         @media (prefers-reduced-motion: reduce) {
           .ek-home * { animation: none !important; transition-duration: 0.01ms !important; }
           .ek-home :is(a, button, article):hover,
@@ -2044,125 +2152,92 @@ export function HomePage() {
       `}</style>
 
       {/* 1. HERO SECTION */}
-      <section className="ek-hero ek-hero-overlay" aria-label="Plan your celebration">
+      <section
+        className="ek-hero ek-hero-overlay"
+        aria-label="Plan your celebration"
+      >
         <div className="container ek-hero-grid">
           <div className="ek-hero-copy">
             <h1 className="ek-hero-title">
               Make it <span>your celebration.</span>
             </h1>
-            <p className="ek-hero-sub">
-              Find venues, caterers, photographers, and decorators. Save your favorites and request quotes in one event plan.
+            <p className="ek-hero-sub" style={{ marginBottom: "1.5rem" }}>
+              Find verified venues, caterers, photographers, decorators, and ready-made packages across India. Compare pricing, save your favorites, and request quotes in one simple event plan.
             </p>
             <form
               className="ek-search-card"
               onSubmit={handleSearch}
-              aria-label="Find event vendors"
+              aria-label="Plan your event"
+              style={{ alignItems: "end" }}
             >
-              <label className="ek-search-field" style={{ position: "relative" }}>
-                <span>Service category</span>
-                <input
-                  type="search"
-                  role="combobox"
-                  aria-expanded={heroCatOpen}
-                  autoComplete="off"
-                  value={heroSearch}
-                  placeholder="All services or type to search…"
-                  onFocus={() => setHeroCatOpen(true)}
-                  onBlur={() => window.setTimeout(() => setHeroCatOpen(false), 150)}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setHeroSearch(val);
-                    setHeroCategoryId("");
-                    setHeroCatOpen(val.trim().length >= 1);
-                  }}
-                />
-                {heroCatOpen && heroSearch.trim().length >= 1 && (
-                  <div
-                    role="listbox"
-                    style={{
-                      position: "absolute",
-                      top: "100%",
-                      left: 0,
-                      right: 0,
-                      marginTop: "0.35rem",
-                      background: "var(--surface, #fff)",
-                      border: "1px solid var(--border, #d8ced4)",
-                      borderRadius: "12px",
-                      boxShadow: "var(--shadow-hover, 0 12px 28px rgba(0,0,0,0.12))",
-                      maxHeight: "14rem",
-                      overflowY: "auto",
-                      zIndex: 30,
-                      padding: "0.3rem",
-                      display: "grid",
-                      gap: "0.15rem",
-                    }}
-                  >
-                    {categories
-                      .filter((c) => c.name.toLowerCase().includes(heroSearch.trim().toLowerCase()))
-                      .slice(0, 10)
-                      .map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          role="option"
-                          aria-selected={heroCategoryId === String(c.id)}
-                          className="btn btn-ghost btn-sm"
-                          style={{ justifyContent: "flex-start", textAlign: "left" }}
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            setHeroCategoryId(String(c.id));
-                            setHeroSearch(c.name);
-                            setHeroCatOpen(false);
-                          }}
-                        >
-                          {c.name}
-                        </button>
-                      ))}
-                    {categories.filter((c) => c.name.toLowerCase().includes(heroSearch.trim().toLowerCase())).length === 0 && (
-                      <span className="ek-small text-muted" style={{ padding: "0.4rem 0.6rem" }}>
-                        Press Find Services to search “{heroSearch.trim()}”
-                      </span>
-                    )}
-                  </div>
-                )}
-              </label>
-
               <label className="ek-search-field">
-                <span>City</span>
-                <SearchableSelect value={cityId} onChange={(e) => setCityId(e.target.value)}>
-                  <option value="">All India</option>
-                  {cities.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
+                <span>Event type</span>
+                <select
+                  value={heroEventTypeId}
+                  onChange={(e) => setHeroEventTypeId(e.target.value)}
+                >
+                  <option value="">Select event type</option>
+                  {eventTypes.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      {ev.name}
                     </option>
                   ))}
-                </SearchableSelect>
+                </select>
               </label>
 
               <label className="ek-search-field">
                 <span>Event date</span>
                 <input
                   type="date"
+                  min={new Date().toISOString().split("T")[0]}
                   value={eventDate}
                   onChange={(e) => setEventDate(e.target.value)}
                 />
               </label>
 
-              <button type="submit" className="btn btn-primary ek-search-btn">
-                Find Services →
+              <label className="ek-search-field">
+                <span>People count</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="e.g. 250"
+                  value={heroGuestCount}
+                  onChange={(e) => setHeroGuestCount(e.target.value.replace(/\D/g, "").replace(/^0+/, ""))}
+                />
+              </label>
+
+              <label className="ek-search-field">
+                <span>Budget (₹)</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="e.g. 300000"
+                  value={heroBudget}
+                  onChange={(e) => setHeroBudget(e.target.value.replace(/\D/g, "").replace(/^0+/, ""))}
+                />
+              </label>
+
+              <label className="ek-search-field">
+                <span>Booking type</span>
+                <select
+                  value={heroBookingMode}
+                  onChange={(e) => setHeroBookingMode(e.target.value as "package" | "manual")}
+                >
+                  <option value="package">Ready-made Package</option>
+                  <option value="manual">Select Manually</option>
+                </select>
+              </label>
+
+              <button
+                type="submit"
+                className="btn btn-primary ek-search-btn"
+                style={{ whiteSpace: "nowrap", paddingInline: "1.1rem" }}
+              >
+                {heroBookingMode === "package" ? "View Packages →" : "Start Planning →"}
               </button>
             </form>
-
-            {popularChips.length > 0 && (
-              <div className="ek-popular-row">
-                <span style={{ fontWeight: 700 }}>Popular:</span>
-                {popularChips.map((chip) => (
-                  <Link key={chip.to} to={chip.to}>
-                    {chip.label}
-                  </Link>
-                ))}
-              </div>
-            )}
           </div>
 
           <figure className="ek-hero-gallery">
@@ -2208,6 +2283,112 @@ export function HomePage() {
         </div>
       )}
 
+      {/* READY-MADE PACKAGES */}
+      <section className="container" style={{ marginTop: "1.75rem", marginBottom: "2rem" }}>
+        <div className="ek-sec-head">
+          <div>
+            <h2>Ready-Made Packages</h2>
+            <p>Curated multi-service bundles created by verified suppliers — book everything together.</p>
+          </div>
+          <Link to="/services?package=1" className="ek-sec-link">
+            View all packages →
+          </Link>
+        </div>
+        {loadingPackages ? (
+          <SkeletonCardGrid count={4} />
+        ) : readyMadePackages.length > 0 ? (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))",
+              gap: "1rem",
+            }}
+          >
+            {readyMadePackages.map((pkg, index) => {
+              const packageFallback = readyMadePackageImages[index % readyMadePackageImages.length];
+              const packageImage = pkg.cover_photo_url || packageFallback;
+              return <Link
+                key={pkg.id}
+                to={`/services/${pkg.id}`}
+                className="card"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  textDecoration: "none",
+                  color: "inherit",
+                  overflow: "hidden",
+                  padding: 0,
+                }}
+              >
+                <div style={{ height: "160px", background: "#f3eef2", position: "relative" }}>
+                  <img
+                    src={packageImage}
+                    alt={pkg.title}
+                    style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                    onError={(event) => {
+                      if (event.currentTarget.src !== new URL(packageFallback, window.location.href).href) {
+                        event.currentTarget.src = packageFallback;
+                      }
+                    }}
+                  />
+                  <span
+                    style={{
+                      position: "absolute",
+                      top: "0.6rem",
+                      left: "0.6rem",
+                      background: "var(--accent, #a91d52)",
+                      color: "#fff",
+                      fontSize: "0.75rem",
+                      fontWeight: 700,
+                      padding: "0.2rem 0.55rem",
+                      borderRadius: "999px",
+                    }}
+                  >
+                    Package
+                  </span>
+                </div>
+                <div style={{ padding: "0.9rem 1rem", display: "grid", gap: "0.35rem" }}>
+                  <strong style={{ fontSize: "0.98rem", lineHeight: 1.3 }}>{pkg.title}</strong>
+                  <span className="muted" style={{ fontSize: "0.84rem" }}>
+                    {pkg.business_name}
+                    {pkg.city_name ? ` · ${pkg.city_name}` : ""}
+                  </span>
+                  <div style={{ marginTop: "0.25rem", fontWeight: 700, color: "var(--accent, #a91d52)" }}>
+                    {formatINR(pkg.price)}
+                  </div>
+                </div>
+              </Link>;
+            })}
+          </div>
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "1rem",
+              padding: "1.25rem 1.5rem",
+              borderRadius: "16px",
+              border: "1px solid rgba(169, 29, 82, 0.22)",
+              background: "linear-gradient(135deg, rgba(169, 29, 82, 0.08), rgba(169, 29, 82, 0.02))",
+            }}
+          >
+            <div style={{ maxWidth: "640px" }}>
+              <strong style={{ fontSize: "1.05rem", color: "var(--text)" }}>
+                All-in-one event packages by verified suppliers
+              </strong>
+              <p className="muted" style={{ margin: "0.3rem 0 0", fontSize: "0.92rem" }}>
+                Save time by choosing a ready-made package with bundled services like photography, catering, and decoration, or customize which services you want.
+              </p>
+            </div>
+            <Link to="/services?package=1" className="btn-primary">
+              Explore Ready-Made Packages →
+            </Link>
+          </div>
+        )}
+      </section>
+
       {/* 2. CATEGORIES & LIVE CITIES EXPLORER */}
       <section className="container ek-home-categories" data-reveal>
         <div className="ek-sec-head">
@@ -2230,7 +2411,7 @@ export function HomePage() {
           <div className="ek-cat-grid">
             {categories.slice(0, 8).map((cat) => {
               const photo =
-                categoryPhotos[cat.name.trim().toLowerCase()] ?? categoryPhotoMap.get(cat.id) ?? palace;
+                categoryPhotos[cat.name.trim().toLowerCase()] ?? categoryPhotoMap.get(cat.id) ?? sampleImage(cat.name) ?? palace;
               const count = cat.listing_count ?? 0;
               return (
                 <Link
@@ -2428,11 +2609,15 @@ export function HomePage() {
                 <article key={item.id} className="ek-vendor-card">
                   <div className="ek-vendor-media">
                     <Link className="ek-vendor-cover" to={`/services/${item.id}`} aria-label={`View ${item.title} by ${item.business_name}`}>
-                      {item.cover?.file_url && item.cover.media_type !== "VIDEO" ? (
-                        <img src={item.cover.file_url} alt="" loading="lazy" />
-                      ) : (
-                        <CategoryGlyph name={item.category.name} size={56} />
-                      )}
+                      <img
+                        src={item.cover?.file_url && item.cover.media_type !== "VIDEO" ? item.cover.file_url : sampleImage(`${item.category.name} ${item.title}`)}
+                        alt=""
+                        loading="lazy"
+                        onError={(event) => {
+                          const fallback = sampleImage(`${item.category.name} ${item.title}`);
+                          if (event.currentTarget.src !== new URL(fallback, window.location.href).href) event.currentTarget.src = fallback;
+                        }}
+                      />
                     </Link>
                     <span className="ek-vendor-category"><CategoryGlyph name={item.category.name} size={19} />{item.category.name}</span>
                     <button
@@ -2488,7 +2673,7 @@ export function HomePage() {
                           className={`btn btn-sm ${inPackage ? "btn-accent" : "btn-primary"}`}
                           onClick={() => handleQuickAddToPackage(item)}
                         >
-                          {inPackage ? "Added ✓" : "+ Add to package"}
+                          {inPackage ? "Added ✓" : "+ Add to cart"}
                         </button>
                       </div>
                     </div>
@@ -2859,11 +3044,75 @@ export function HomePage() {
         </div>
       </section>
 
+      {/* 4B. EVENT PACKAGES SECTION */}
+      <section className="container" data-reveal aria-labelledby="home-packages-heading">
+        <div className="ek-sec-head">
+          <div>
+            <h2 id="home-packages-heading">Event Packages</h2>
+            <p>All-in-one multi-service bundles or build your own custom event plan.</p>
+          </div>
+          <Link to="/package-builder" className="ek-sec-link">
+            Make Your Event Plan →
+          </Link>
+        </div>
+        <div className="ek-stories-grid">
+          {[
+            {
+              tag: "Complete Wedding",
+              title: "Venue + Catering + Decor + Photo",
+              body: "Bundle your venue, multi-cuisine catering, mandap decor, and candid photography in one unified quote.",
+              to: "/package-builder",
+            },
+            {
+              tag: "Birthday & Social",
+              title: "Decor + DJ + Photography",
+              body: "Everything needed for birthdays, anniversaries, and family celebrations with transparent pricing.",
+              to: "/package-builder",
+            },
+            {
+              tag: "Custom Bundle",
+              title: "Make Your Event Plan",
+              body: "Pick your event date, city, and budget, then add only the verified suppliers you need.",
+              to: "/package-builder",
+            },
+          ].map((pkg) => (
+            <article key={pkg.title} className="ek-story-card">
+              <span className="badge badge-gold" style={{ width: "fit-content", fontSize: "0.72rem" }}>{pkg.tag}</span>
+              <strong style={{ fontSize: "1.02rem", color: "var(--primary-dark)" }}>{pkg.title}</strong>
+              <p style={{ margin: 0, fontSize: "0.9rem", lineHeight: 1.6, color: "var(--muted)" }}>
+                {pkg.body}
+              </p>
+              <Link to={pkg.to} className="btn btn-secondary btn-sm" style={{ width: "fit-content", marginTop: "auto" }}>
+                Make Your Event Plan →
+              </Link>
+            </article>
+          ))}
+        </div>
+      </section>
+
       {saveNotice && (
         <div className="ek-save-toast" role="status" aria-live="polite">
           {saveNotice}
         </div>
       )}
+
+      <Link
+        to="/package-builder"
+        state={{ standaloneBuilder: true }}
+        className="btn btn-primary"
+        style={{
+          position: "fixed",
+          bottom: "1.25rem",
+          right: "1.25rem",
+          zIndex: 40,
+          borderRadius: "999px",
+          padding: "0.7rem 1.2rem",
+          boxShadow: "0 12px 28px color-mix(in srgb, var(--primary) 32%, rgba(0,0,0,0.18))",
+          whiteSpace: "nowrap",
+        }}
+      >
+        ✨ Make Your Event Plan →
+      </Link>
     </div>
   );
 }

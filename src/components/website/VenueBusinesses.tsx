@@ -2,6 +2,7 @@
 import { Link } from "react-router-dom";
 import { type PublicListingCard } from "../../api/platform";
 import { searchVenueListings } from "../../api/venueListings";
+import { sampleImage } from "../../lib/serviceImage";
 
 type Props = {
   cityId?: number;
@@ -39,7 +40,14 @@ export function VenueBusinesses({ cityId, stateId, label, venueIds, onSelect }: 
       <strong>Venue businesses in {label}</strong>
       {rows.slice(0, onSelect ? 4 : 8).map(row => (
         <Link key={row.id} to={"/services/" + row.id + "?state_id=" + (stateId || "") + "&city_id=" + (cityId || "")} onClick={onSelect}>
-          {row.cover?.file_url && row.cover.media_type !== "VIDEO" && <img src={row.cover.file_url} alt="" />}
+          <img
+            src={row.cover?.file_url && row.cover.media_type !== "VIDEO" ? row.cover.file_url : sampleImage(row.category.name)}
+            alt=""
+            onError={(event) => {
+              const fallback = sampleImage(row.category.name);
+              if (event.currentTarget.src !== new URL(fallback, window.location.href).href) event.currentTarget.src = fallback;
+            }}
+          />
           <span>{row.business_name}<small>{row.title} · {label}</small></span>
         </Link>
       ))}

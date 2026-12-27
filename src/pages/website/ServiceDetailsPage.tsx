@@ -12,6 +12,7 @@ import {
   fetchBrowseListingDetail,
   formatINR,
   formatPriceUnit,
+  searchBrowseListings,
   searchBrowseReviews,
   type PublicListingDetail,
   type PublicReviewItem,
@@ -38,11 +39,13 @@ export function ServiceDetailsPage() {
     shortlistIds,
     toggleShortlist,
     addItem,
+    details,
     updateDetails,
     showToast,
   } = usePackage();
 
   const [listing, setListing] = useState<PublicListingDetail | null>(null);
+  const [similarPackages, setSimilarPackages] = useState<PublicListingDetail["similar"]>([]);
   const [reviewsFailed, setReviewsFailed] = useState(false);
   const [reviewAttempt, setReviewAttempt] = useState(0);
   const [reviews, setReviews] = useState<PublicReviewItem[]>([]);
@@ -57,13 +60,22 @@ export function ServiceDetailsPage() {
     setVideos(false);
     setExpanded(false);
     setLightboxIndex(null);
-    setBookingDate("");
+    setBookingDate(details.eventDate || localStorage.getItem("ek_hero_event_date") || "");
     setBookingNotes("");
     setQuantity(1);
   }, [listingId]);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [quantity, setQuantity] = useState(1);
-  const [bookingDate, setBookingDate] = useState("");
+  const [selectedPkgIndices, setSelectedPkgIndices] = useState<number[]>([]);
+  const [expandedPkgIdx, setExpandedPkgIdx] = useState<number | null>(null);
+  useEffect(() => {
+    if (listing?.is_package && listing.package_businesses?.length) {
+      setSelectedPkgIndices(listing.package_businesses.map((_, i) => i));
+    } else {
+      setSelectedPkgIndices([]);
+    }
+  }, [listing?.id, listing?.is_package, listing?.package_businesses?.length]);
+  const [bookingDate, setBookingDate] = useState(() => details.eventDate || localStorage.getItem("ek_hero_event_date") || "");
   const [bookingNotes, setBookingNotes] = useState("");
   const [loading, setLoading] = useState(true);
   const [notFoundError, setNotFoundError] = useState("");
@@ -115,6 +127,34 @@ export function ServiceDetailsPage() {
     };
   }, [listingId, stateId, cityId, reviewAttempt]);
 
+  useEffect(() => {
+    if (!listing?.is_package) {
+      setSimilarPackages([]);
+      return;
+    }
+    let active = true;
+    setSimilarPackages([]);
+    const loadRelatedPackages = async () => {
+      try {
+        const search = await searchBrowseListings({
+          is_package: true,
+          category_id: listing.category.id,
+          page_size: 12,
+        });
+        let packages = (search.results || []).filter((item) => item.is_package && item.id !== listing.id);
+        if (!packages.length) {
+          const broaderSearch = await searchBrowseListings({ is_package: true, page_size: 12 });
+          packages = (broaderSearch.results || []).filter((item) => item.is_package && item.id !== listing.id);
+        }
+        if (active) setSimilarPackages(packages.slice(0, 8));
+      } catch {
+        if (active) setSimilarPackages([]);
+      }
+    };
+    void loadRelatedPackages();
+    return () => { active = false; };
+  }, [listing?.id, listing?.is_package, listing?.category.id]);
+
   const imageMedia = useMemo(() => {
     if (!listing) return [];
     const media = listing.media ?? [];
@@ -137,9 +177,14 @@ export function ServiceDetailsPage() {
 
   function handleAddToPackage() {
     if (!listing) return;
+    const selectedServices =
+      listing.is_package && listing.package_businesses?.length
+        ? selectedPkgIndices.map((idx) => listing.package_businesses![idx]).filter(Boolean)
+        : undefined;
     addItem({
       listingId: listing.id,
       quantity,
+      ...(selectedServices ? { selected_package_services: selectedServices } : {}),
       rating_average: listing.rating_average,
       rating_count: listing.rating_count,
       categoryId: listing.category.id,
@@ -217,6 +262,10 @@ export function ServiceDetailsPage() {
     return () => window.removeEventListener("scroll", trackSection);
   }, [listing, loading]);
 
+  const relatedListings = listing?.is_package
+    ? similarPackages ?? []
+    : listing?.similar ?? [];
+
   async function share() {
     const url = window.location.href;
     const title = name || listing?.business_name || listing?.title || "Event Karya supplier";
@@ -244,21 +293,21 @@ export function ServiceDetailsPage() {
 
   return (
     <div className="container ek-page sd-page">
-      <div style={{ marginBottom: "0.55rem" }}>
+      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.75rem", marginBottom: "0.85rem" }}>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(-1)}>
           ← Back
         </button>
+        <Breadcrumbs
+          items={[
+            { label: "Home", to: "/" },
+            { label: "Find Suppliers", to: "/services" },
+            ...(listing
+              ? [{ label: listing.category.name, to: `/services?category=${listing.category.id}` }]
+              : []),
+            { label: listing?.supplier?.business_name || listing?.title || "Service Detail" },
+          ]}
+        />
       </div>
-      <Breadcrumbs
-        items={[
-          { label: "Home", to: "/" },
-          { label: "Find Suppliers", to: "/services" },
-          ...(listing
-            ? [{ label: listing.category.name, to: `/services?category=${listing.category.id}` }]
-            : []),
-          { label: listing?.supplier?.business_name || listing?.title || "Service Detail" },
-        ]}
-      />
 
       {loading ? (
         <div className="card" style={{ padding: "2rem" }}>
@@ -282,7 +331,16 @@ export function ServiceDetailsPage() {
           {/* Identity card */}
           <header className="sd-ident">
             <div>
-              <span className="sd-pill">{listing.category.name}</span>
+              {listing.is_package && listing.package_businesses?.length ? (
+                listing.package_businesses
+                  .map((b) => b.category)
+                  .filter(Boolean)
+                  .map((cat, idx) => (
+                    <span key={idx} className="sd-pill">{cat}</span>
+                  ))
+              ) : (
+                <span className="sd-pill">{listing.category.name}</span>
+              )}
               <span className="sd-pill sd-ok">✓ KYC Verified</span>
               <h1>{name || listing.title}</h1>
               {city && (
@@ -303,11 +361,6 @@ export function ServiceDetailsPage() {
             </div>
             <div className="sd-ident-contact" aria-label="Contact this supplier">
               <a className="sd-message-action" href="#enquiry">Message</a>
-              {supplierPhoneDigits && <>
-                <a className="sd-whatsapp-action" href={`https://wa.me/${whatsappNumber}?text=${contactMessage}`} target="_blank" rel="noreferrer">WhatsApp</a>
-                <a href={`sms:${dialNumber}?body=${contactMessage}`}>SMS</a>
-                <a href={`tel:${dialNumber}`}>Call</a>
-              </>}
             </div>
           </header>
 
@@ -480,22 +533,115 @@ export function ServiceDetailsPage() {
                 </div>
               )}
 
-              <div className="sd-pair">
-                <label>Event date
-                  <input id="event-date" type="date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} />
-                </label>
-                <label>Quantity
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={quantity}
-                    onChange={e => {
-                      const digits = e.target.value.replace(/\D/g, "");
-                      setQuantity(digits ? Math.max(1, parseInt(digits, 10)) : 1);
-                    }}
-                  />
-                </label>
-              </div>
+              {listing.is_package && listing.package_businesses && listing.package_businesses.length > 0 && (
+                <div style={{ display: "grid", gap: "0.5rem", padding: "0.75rem", borderRadius: "10px", background: "var(--page)", border: "1px solid var(--border)" }}>
+                  <strong style={{ fontSize: "0.88rem" }}>Select services from this package</strong>
+                  {listing.package_businesses.map((biz, idx) => {
+                    const checked = selectedPkgIndices.includes(idx);
+                    const isExpanded = expandedPkgIdx === idx;
+                    const bizAny = biz as Record<string, unknown>;
+                    const extraInfo = [
+                      bizAny.menu ? `Menu: ${String(bizAny.menu)}` : "",
+                      bizAny.inclusions ? `Inclusions: ${String(bizAny.inclusions)}` : "",
+                      bizAny.deliverables ? `Deliverables: ${String(bizAny.deliverables)}` : "",
+                      bizAny.specifications ? `Specifications: ${String(bizAny.specifications)}` : "",
+                      bizAny.notes ? `Notes: ${String(bizAny.notes)}` : "",
+                    ].filter(Boolean);
+                    return (
+                      <div key={idx} style={{ display: "grid", gap: "0.35rem", padding: "0.45rem 0.55rem", borderRadius: "8px", background: isExpanded ? "var(--surface)" : "transparent", border: isExpanded ? "1px solid var(--border)" : "1px solid transparent" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem", fontSize: "0.85rem" }}>
+                          <label style={{ display: "flex", alignItems: "flex-start", gap: "0.45rem", cursor: "pointer", flex: 1 }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setSelectedPkgIndices((prev) =>
+                                  prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx],
+                                )
+                              }
+                              style={{ width: "auto", marginTop: "0.15rem" }}
+                            />
+                            <span>
+                              <strong>{biz.category}</strong>
+                              {biz.details && <small className="text-muted" style={{ display: "block" }}>{biz.details}</small>}
+                            </span>
+                          </label>
+                          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.2rem" }}>
+                            {biz.price !== undefined && biz.price !== "" && (
+                              <strong style={{ whiteSpace: "nowrap", color: "var(--primary)" }}>
+                                {formatINR(biz.price)} <small className="text-muted">{formatPriceUnit((biz.price_unit || "PER_EVENT") as typeof listing.price_unit)}</small>
+                              </strong>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setExpandedPkgIdx(isExpanded ? null : idx)}
+                              style={{
+                                background: "none",
+                                border: "none",
+                                padding: 0,
+                                color: "var(--primary)",
+                                fontSize: "0.75rem",
+                                fontWeight: 600,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {isExpanded ? "Hide details ▴" : "View details ▾"}
+                            </button>
+                          </div>
+                        </div>
+                        {isExpanded && (
+                          <div style={{ paddingLeft: "1.45rem", paddingTop: "0.3rem", borderTop: "1px dashed var(--border)", fontSize: "0.82rem", display: "grid", gap: "0.25rem" }}>
+                            <div>
+                              <strong>Service:</strong> {biz.category}
+                            </div>
+                            {biz.details ? (
+                              <div>
+                                <strong>What&apos;s included:</strong> {biz.details}
+                              </div>
+                            ) : (
+                              <div className="text-muted">No additional menu or inclusion details provided by the supplier.</div>
+                            )}
+                            {extraInfo.map((line, i) => (
+                              <div key={i}>{line}</div>
+                            ))}
+                            {biz.price !== undefined && biz.price !== "" && (
+                              <div>
+                                <strong>Pricing:</strong> {formatINR(biz.price)} {formatPriceUnit((biz.price_unit || "PER_EVENT") as typeof listing.price_unit)}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid var(--border)", paddingTop: "0.45rem", fontSize: "0.88rem" }}>
+                    <span>Selected subtotal</span>
+                    <strong style={{ color: "var(--primary)" }}>
+                      {formatINR(
+                        selectedPkgIndices.reduce(
+                          (sum, idx) => sum + (Number(listing.package_businesses?.[idx]?.price) || 0),
+                          0,
+                        ),
+                      )}
+                    </strong>
+                  </div>
+                </div>
+              )}
+
+              <label>Event date
+                <input
+                  id="event-date"
+                  type="date"
+                  min={new Date().toISOString().split("T")[0]}
+                  value={bookingDate}
+                  onChange={e => {
+                    const next = e.target.value;
+                    setBookingDate(next);
+                    localStorage.setItem("ek_hero_event_date", next);
+                    updateDetails({ eventDate: next });
+                  }}
+                />
+              </label>
               <label>Event details
                 <textarea rows={3} value={bookingNotes} onChange={e => setBookingNotes(e.target.value)} placeholder="Guest count, venue and special requests" />
               </label>
@@ -507,27 +653,20 @@ export function ServiceDetailsPage() {
               <small className="sd-note">Estimate only. Confirm inclusions and any additional costs with the supplier.</small>
 
               <button type="button" className="sd-go" onClick={handleBuildWithListing}>Continue to package builder →</button>
-              <button type="button" className="sd-go sd-alt" onClick={handleAddToPackage}>+ Add to package</button>
-              <small className="sd-note">Review your request before sending. {supplierPhoneDigits ? "You can also contact the supplier directly:" : "Contact details unlock once our team connects you."}</small>
-              {supplierPhoneDigits && (
-                <div className="sd-direct-contact" aria-label="Contact supplier directly">
-                  <a className="sd-contact-whatsapp" href={`https://wa.me/${whatsappNumber}?text=${contactMessage}`} target="_blank" rel="noreferrer">WhatsApp</a>
-                  <a href={`sms:${dialNumber}?body=${contactMessage}`}>SMS</a>
-                  <a href={`tel:${dialNumber}`}>Call </a>
-                </div>
-              )}
+              <button type="button" className="sd-go sd-alt" onClick={handleAddToPackage}>+ Add to cart</button>
+              <small className="sd-note">Review your request before sending. Contact details unlock once our team connects you.</small>
               <div className="sd-compare"><CompareToggle listing={listing} /> <ComparisonLinks /></div>
               <Link to="/contact" className="sd-report">Report an existing issue during the payment process</Link>
             </aside>
-              {!!listing.similar?.length && (
+              {!!relatedListings.length && (
                 <section className="sd-sec sd-similar-section">
-                  <h2>Similar suppliers in {listing.category.name}</h2>
+                  <h2>{listing.is_package ? "Similar packages" : `Similar suppliers in ${listing.category.name}`}</h2>
                   <div className="sd-scroll">
-                    {listing.similar.map(sim => (
+                    {relatedListings.map(sim => (
                       <Link key={sim.id} to={"/services/" + sim.id} className="sd-sim">
                         {sim.cover?.file_url && sim.cover.media_type !== "VIDEO"
                           ? <img src={sim.cover.file_url} alt={sim.title} loading="lazy" />
-                          : <img src={sampleImage(sim.category.name)} alt="" loading="lazy" />}
+                          : <img src={sampleImage(`${sim.category.name} ${sim.title}`)} alt="" loading="lazy" />}
                         <p>
                           <b>{sim.business_name || sim.title}</b>
                           <small>{sim.supplier_city} {sim.rating_average != null && "★ " + Number(sim.rating_average).toFixed(1)}</small>
@@ -536,7 +675,9 @@ export function ServiceDetailsPage() {
                       </Link>
                     ))}
                   </div>
-                  <Link className="sd-more" to={"/services?category=" + listing.category.id}>View more suppliers are present or not.</Link>
+                  <Link className="sd-more" to={listing.is_package ? "/services?package=1" : "/services?category=" + listing.category.id}>
+                    {listing.is_package ? "View more packages" : "View more suppliers"}
+                  </Link>
                 </section>
               )}
           </div>

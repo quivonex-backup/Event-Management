@@ -109,11 +109,12 @@ export default function LoginPage() {
 
       setAuthenticatedSession(session);
 
-
-
       showToast("Signed in successfully.", {
         tone: "success",
       });
+      if (!searchParams.get("redirect") && session.user?.role !== "SUPPLIER") {
+        navigate("/package-builder", { replace: true });
+      }
 
 
     } catch (requestError) {

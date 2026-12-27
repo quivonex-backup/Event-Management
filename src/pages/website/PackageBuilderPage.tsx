@@ -1,9 +1,11 @@
 import LocationFields from "../../components/website/LocationFields";
+import planningHeroImg from "../../assets/hero-planning-generated.png";
 import SearchableSelect from "../../components/ui/SearchableSelect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { firstUnavailable, listingFields, matchDraftItems, rankedListings } from "../../lib/requestItems";
+import { sampleImage } from "../../lib/serviceImage";
 
 import { ApiError, extractFieldErrors } from "../../api/client";
 import { describeTiming, periodAt, periods, readRequestNotes, requestNotes } from "../../lib/eventTiming";
@@ -246,6 +248,7 @@ export function PackageBuilderPage() {
   } = usePackage();
 
   const [step, setStep] = useState(0);
+  const [eventSubStep, setEventSubStep] = useState<0 | 1>(0);
   const [reviewBack, setReviewBack] = useState(0);
   const [editingDraftId, setEditingDraftId] = useState<number | null>(
     draftIdParam ? Number(draftIdParam) : null,
@@ -311,6 +314,7 @@ export function PackageBuilderPage() {
   const [hasMoreListings, setHasMoreListings] = useState(false);
   const [pincodeChecking, setPincodeChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [planMode, setPlanMode] = useState<"package" | "individual">("individual");
   const [submissionFeePrompt, setSubmissionFeePrompt] = useState("");
   const [pendingFeeRequestId, setPendingFeeRequestId] = useState<number | null>(null);
   const [feeCheckoutBusy, setFeeCheckoutBusy] = useState(false);
@@ -626,6 +630,23 @@ export function PackageBuilderPage() {
     });
   }
 
+  function hasBasicEventErrors(): boolean {
+    return Boolean(step0Errors.eventType || step0Errors.eventDate || step0Errors.guests || step0Errors.period || step0Errors.endTime);
+  }
+
+  function goToLocationStep() {
+    setFormError("");
+    if (hasBasicEventErrors()) {
+      setAttemptedStep0(true);
+      setFormError("Please complete the highlighted event details and timing first.");
+      setEventSubStep(0);
+      setStep(0);
+      return;
+    }
+    setEventSubStep(1);
+    setStep(0);
+  }
+
   function validateMove(target: number): boolean {
     setFormError("");
     if (target >= 2 && (pincodeChecking || Object.keys(step0Errors).length > 0)) {
@@ -635,11 +656,12 @@ export function PackageBuilderPage() {
           ? "Checking your pincode. Please try again in a moment."
           : "Complete the highlighted event details first.",
       );
+      setEventSubStep(hasBasicEventErrors() ? 0 : 1);
       setStep(0);
       return false;
     }
     if (target >= 2 && items.length === 0) {
-      setFormError("Add a vendor, before reviewing.");
+      setFormError("Add a vendor before reviewing.");
       setStep(1);
       return false;
     }
@@ -744,12 +766,14 @@ export function PackageBuilderPage() {
     if (pincodeChecking || Object.keys(step0Errors).some(key => submitImmediately || key !== "period")) {
       setAttemptedStep0(true);
       setFormError("Please fix the highlighted event details first.");
+      setEventSubStep(hasBasicEventErrors() ? 0 : 1);
       setStep(0);
       return;
     }
     if (submitImmediately && !details.venuePincode.trim()) {
       setFieldErrors({ venue_pincode: "Add the venue pincode before sending." });
       setFormError("Add the venue pincode before sending.");
+      setEventSubStep(1);
       setStep(0);
       return;
     }
@@ -851,6 +875,9 @@ export function PackageBuilderPage() {
           ...listingFields(preferences(item)),
           quantity: Math.min(MAX_ITEM_QTY, Math.max(1, item.quantity)),
           notes: item.notes?.trim() ?? "",
+          ...((item as { selected_package_services?: unknown[] }).selected_package_services?.length
+            ? { selected_package_services: (item as { selected_package_services?: never[] }).selected_package_services }
+            : {}),
         });
       }
       savingItem = undefined;
@@ -1150,11 +1177,19 @@ export function PackageBuilderPage() {
   // Derived values for rendering
   // ---------------------------------------------------------------------------
   const hasServices = items.length > 0;
-  const nextStep = step === 0 && !hasServices ? 1 : 2;
-  const skipSelection = hasServices && (step === 0 || (step === 2 && reviewBack === 0));
-  const steps = skipSelection ? ["Event", "Review"] : WIZARD_STEPS;
-  const visibleStep = skipSelection && step === 2 ? 1 : step;
-  const progressPct = Math.round(((visibleStep + 1) / steps.length) * 100);
+  const nextStep = 2;
+  const skipSelection = true;
+  const steps = ["Event & Timing", "Location & Budget", "Review & Send"];
+  const visibleStep = step === 0 ? eventSubStep : 2;
+  const completedMilestones = [
+    Boolean(isOtherEventType ? customEventType.trim() : details.eventTypeId),
+    Boolean(details.eventDate && details.eventDate >= minDate),
+    guestsNum >= 1,
+    Boolean(details.stateId && details.cityId),
+    /^[1-9]\d{5}$/.test(details.venuePincode.trim()),
+    termsAccepted,
+  ].filter(Boolean).length;
+  const progressPct = Math.round((completedMilestones / 6) * 100);
   const budgetStatus =
     budgetTarget === 0
       ? null
@@ -1213,10 +1248,67 @@ export function PackageBuilderPage() {
           {items.map((item) => (
             <div key={item.id} className="pb-sum-item">
               <div className="pb-sum-item-top">
-                <div style={{ display: "grid", minWidth: 0 }}>
+                <div style={{ display: "grid", gap: "0.2rem", minWidth: 0 }}>
+                  <span className="badge" style={{ width: "fit-content", fontSize: "0.68rem" }}>
+                    {((item as { selected_package_services?: Array<{ category?: string }> }).selected_package_services || item.selectedPackageServices)?.length
+                      ? "Package"
+                      : item.categoryName}
+                  </span>
                   <strong className="ek-small">{item.title}</strong>
-                  {item.backups?.map((b, index) => <div key={b.id}>Choice {index + 2} &middot; {b.title}</div>)}
-                  <span className="ek-caption text-muted">{item.supplierName || item.categoryName}</span>
+                  {item.supplierName && (
+                    <span className="ek-caption" style={{ color: "var(--primary-dark)", fontWeight: 600 }}>
+                      Supplier: {item.supplierName}
+                    </span>
+                  )}
+                  {((item as { selected_package_services?: Array<{ category?: string; details?: string; price?: string | number; selected?: boolean }> }).selected_package_services || item.selectedPackageServices)?.length ? (
+                    <div style={{ display: "grid", gap: "0.25rem", marginTop: "0.25rem", paddingLeft: "0.5rem", borderLeft: "2px solid var(--border)" }}>
+                      {((item as { selected_package_services?: Array<{ category?: string; details?: string; price?: string | number; selected?: boolean }> }).selected_package_services || item.selectedPackageServices || []).map((svc, idx) => {
+                        const isChecked = svc.selected !== false;
+                        return (
+                          <label
+                            key={idx}
+                            className="ek-caption"
+                            style={{
+                              display: "flex",
+                              alignItems: "flex-start",
+                              gap: "0.4rem",
+                              cursor: "pointer",
+                              color: isChecked ? "var(--text)" : "var(--muted)",
+                              textDecoration: isChecked ? "none" : "line-through",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => {
+                                const list = ((item as { selected_package_services?: Array<{ category?: string; details?: string; price?: string | number; selected?: boolean }> }).selected_package_services || item.selectedPackageServices || []).map((s, sIdx) =>
+                                  sIdx === idx ? { ...s, selected: !isChecked } : s,
+                                );
+                                replaceItems(
+                                  items.map((row) =>
+                                    row.id === item.id
+                                      ? { ...row, selected_package_services: list } as typeof row
+                                      : row,
+                                  ),
+                                );
+                              }}
+                              style={{ width: "auto", marginTop: "0.15rem" }}
+                            />
+                            <span>
+                              <strong>{svc.category}</strong>
+                              {svc.details ? ` — ${svc.details}` : ""}
+                              {svc.price !== undefined && svc.price !== "" ? ` (${formatINR(Number(svc.price) || 0)})` : ""}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                  {item.backups?.map((b, index) => (
+                    <div key={b.id} className="ek-caption text-muted">
+                      Choice {index + 2} · {b.title}
+                    </div>
+                  ))}
                 </div>
                 <button
                   type="button"
@@ -1234,15 +1326,23 @@ export function PackageBuilderPage() {
                 {item.priceUnit === "PER_PLATE" ? (
                   <span className="ek-caption text-muted">{item.quantity.toLocaleString("en-IN")} plates (guests)</span>
                 ) : (
-                  <QuantityInput
-                    value={item.quantity}
-                    max={MAX_ITEM_QTY}
-                    label={quantityUnitLabel(item.priceUnit)}
-                    onCommit={(next) => setItemQuantity(item, next)}
-                  />
+                  <span />
                 )}
                 <strong style={{ color: "var(--primary)" }}>
-                  {item.price > 0 ? formatINR(item.price * item.quantity) : "Quote requested"}
+                  {(() => {
+                    const rawPkg = (item as { selected_package_services?: Array<{ category?: string; price?: string | number; price_unit?: string; selected?: boolean }> }).selected_package_services || item.selectedPackageServices;
+                    const activePkg = rawPkg?.filter((s) => s.selected !== false);
+                    if (activePkg && rawPkg?.length) {
+                      const tot = activePkg.reduce((sum, s) => {
+                        const up = Number(s.price) || 0;
+                        const u = (s.price_unit || "").toUpperCase();
+                        const perPlate = u === "PER_PLATE" || (!u && /cater/i.test(s.category || ""));
+                        return sum + (perPlate && guestsNum > 0 ? up * guestsNum : up);
+                      }, 0);
+                      return formatINR(tot);
+                    }
+                    return item.price > 0 ? formatINR(item.price * item.quantity) : "Quote requested";
+                  })()}
                 </strong>
               </div>
             </div>
@@ -1257,13 +1357,51 @@ export function PackageBuilderPage() {
       <div className="pb-sum-total">
         <div aria-live="polite" className="pb-sum-total-row">
           <span>Estimated total</span>
-          <strong>{formatINR(estimatedTotal)}</strong>
+          <strong>
+            {formatINR(
+              items.reduce((sum, it) => {
+                const rawPkg = (it as { selected_package_services?: Array<{ category?: string; price?: string | number; price_unit?: string; selected?: boolean }> }).selected_package_services || it.selectedPackageServices;
+                const activePkg = rawPkg?.filter((s) => s.selected !== false);
+                if (activePkg && rawPkg?.length) {
+                  return (
+                    sum +
+                    activePkg.reduce((sSum, s) => {
+                      const up = Number(s.price) || 0;
+                      const u = (s.price_unit || "").toUpperCase();
+                      const perPlate = u === "PER_PLATE" || (!u && /cater/i.test(s.category || ""));
+                      return sSum + (perPlate && guestsNum > 0 ? up * guestsNum : up);
+                    }, 0)
+                  );
+                }
+                return sum + (it.price > 0 ? it.price * it.quantity : 0);
+              }, 0),
+            )}
+          </strong>
         </div>
-        {estimatedTotal > 0 && items.length > 0 && (() => {
+        {items.length > 0 && (() => {
           const byCat = new Map<string, number>();
           for (const it of items) {
-            const amt = it.price > 0 ? it.price * it.quantity : 0;
-            if (amt > 0) byCat.set(it.categoryName, (byCat.get(it.categoryName) ?? 0) + amt);
+            const rawPkg = (it as { selected_package_services?: Array<{ category?: string; price?: string | number; price_unit?: string; selected?: boolean }> }).selected_package_services || it.selectedPackageServices;
+            const pkgServices = rawPkg?.filter((s) => s.selected !== false);
+            if (pkgServices && pkgServices.length > 0) {
+              const hasPrices = pkgServices.some((s) => Number(s.price) > 0);
+              if (hasPrices) {
+                for (const s of pkgServices) {
+                  const up = Number(s.price) || 0;
+                  const u = (s.price_unit || "").toUpperCase();
+                  const perPlate = u === "PER_PLATE" || (!u && /cater/i.test(s.category || ""));
+                  const sAmt = perPlate && guestsNum > 0 ? up * guestsNum : up;
+                  const cat = s.category || "Package";
+                  if (sAmt > 0) byCat.set(cat, (byCat.get(cat) ?? 0) + sAmt);
+                }
+              } else {
+                const amt = it.price > 0 ? it.price * it.quantity : 0;
+                if (amt > 0) byCat.set("Package", (byCat.get("Package") ?? 0) + amt);
+              }
+            } else if (!rawPkg?.length) {
+              const amt = it.price > 0 ? it.price * it.quantity : 0;
+              if (amt > 0) byCat.set(it.categoryName, (byCat.get(it.categoryName) ?? 0) + amt);
+            }
           }
           const entries = Array.from(byCat.entries());
           if (!entries.length) return null;
@@ -1331,7 +1469,8 @@ export function PackageBuilderPage() {
     <div className={`container ek-page pb-page${step === 0 ? " pb-step-event" : ""}`}>
       <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700&display=swap" />
       <style>{`
-        .pb-page { min-width: 0; }
+        .pb-page { min-width: 0; padding-top: 0; }
+        .pb-page > .ek-breadcrumbs { margin-top: 0; margin-bottom: .55rem; }
         .pb-page select,
         .pb-page input[type="text"],
         .pb-page input[type="date"],
@@ -1359,18 +1498,63 @@ export function PackageBuilderPage() {
         .pb-page [aria-invalid="true"] { border-color: var(--error); }
 
         .pb-head {
+          position: relative;
+          isolation: isolate;
           display: flex;
           justify-content: space-between;
-          align-items: flex-start;
-          gap: .75rem;
+          align-items: center;
+          gap: 1rem;
           flex-wrap: wrap;
-          margin-bottom: 1rem;
+          min-height: 7.5rem;
+          margin-bottom: .35rem;
+          margin-inline: calc(-1 * clamp(12px, 2vw, 32px));
+          margin-top: 0;
+          padding: .6rem clamp(12px, 2vw, 32px) .75rem !important;
+          border: none;
+          border-radius: 0;
+          background-image:
+            linear-gradient(90deg, var(--page) 0%, color-mix(in srgb, var(--page) 78%, transparent) 42%, color-mix(in srgb, var(--page) 16%, transparent) 100%),
+            linear-gradient(0deg, var(--page), transparent 62%),
+            url("${planningHeroImg}");
+          background-position: center, center, right center;
+          background-size: cover;
+          background-repeat: no-repeat;
+          box-shadow: none;
         }
-        .pb-head h1 { margin: 0; }
+        .pb-head-copy { max-width: 48rem; min-width: 0; color: var(--text); }
+        .pb-head .ek-breadcrumbs { margin: 0 0 .35rem; }
+        .pb-head-kicker { display: inline-flex; align-items: center; gap: .45rem; margin-bottom: .55rem; padding: .3rem .7rem; border: 1px solid rgba(177, 111, 39, .28); border-radius: 999px; background: rgba(255, 255, 255, .82); color: #80511f; font-size: .75rem; font-weight: 700; letter-spacing: .045em; text-transform: uppercase; }
+        .pb-head-kicker::before { content: ""; width: .42rem; height: .42rem; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent); }
+        .pb-head h1 { margin: 0; color: #261c27; font-size: clamp(1.8rem, 3.2vw, 2.5rem); line-height: 1.12; letter-spacing: -.035em; }
         .pb-head p { margin: .25rem 0 0; }
+        .pb-head-description { max-width: 40rem; color: #514650; font-size: .98rem; line-height: 1.55; }
+        .pb-head-progress { display: inline-flex; align-items: center; gap: .4rem; margin-top: .8rem !important; padding: .35rem .75rem; border: 1px solid rgba(85, 65, 64, .14); border-radius: 999px; background: rgba(255, 255, 255, .78); color: #554448; }
+        .pb-leave-row { display: flex; justify-content: flex-end; margin: -.55rem 0 .65rem; }
+        .pb-leave-action { min-height: 2rem; padding: .2rem .35rem; border: 0; background: transparent; color: var(--muted); box-shadow: none; }
+        .pb-leave-action:hover { color: var(--primary-dark); text-decoration: underline; }
 
-        .pb-progress { display: grid; gap: .75rem; margin-bottom: 1rem; scroll-margin-top: 6rem; outline: none; }
-        .pb-bar { height: 8px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+        .pb-progress {
+          position: sticky;
+          top: 4.5rem;
+          z-index: 30;
+          display: grid;
+          gap: .45rem;
+          margin-bottom: .9rem;
+          padding: .55rem .9rem !important;
+          border-radius: 12px !important;
+          background: color-mix(in srgb, var(--surface) 95%, transparent) !important;
+          backdrop-filter: blur(10px);
+          -webkit-backdrop-filter: blur(10px);
+          box-shadow: 0 6px 20px rgba(17, 24, 39, .08);
+          scroll-margin-top: 6rem;
+          outline: none;
+        }
+        .pb-progress .ek-step-pill {
+          min-height: 2.3rem !important;
+          padding: .25rem .65rem !important;
+          font-size: .84rem !important;
+        }
+        .pb-bar { height: 6px; border-radius: 999px; background: var(--soft); overflow: hidden; }
         .pb-bar > div {
           height: 100%;
           background: linear-gradient(90deg, var(--primary), var(--accent));
@@ -1485,11 +1669,27 @@ export function PackageBuilderPage() {
         .pb-muhurat-options { display: flex; flex-wrap: wrap; gap: .45rem; }
         .pb-muhurat .pb-chip { min-height: 36px; padding: .3rem .75rem; font-size: .82rem; background: var(--surface); }
         .pb-muhurat .pb-chip[aria-pressed="true"] { background: var(--primary); }
+        @media (max-width: 959px) {
+          .pb-page { padding-bottom: 5.5rem; }
+        }
         @media (max-width: 640px) {
+          .pb-page.container { padding-inline: 8px !important; }
+          .pb-main { padding: 0 !important; border: none !important; background: transparent !important; box-shadow: none !important; border-radius: 0 !important; }
+          .pb-head { min-height: 0; align-items: flex-start; gap: .6rem; margin-inline: 0; padding: .75rem !important; border-radius: 1rem; background-image: none; background-color: var(--soft); }
+          .pb-head-copy { flex: 1 1 100%; color: #261c27; }
+          .pb-head .ek-breadcrumbs, .pb-head .ek-breadcrumbs a { color: var(--muted); }
+          .pb-head h1 { max-width: 18ch; font-size: clamp(1.5rem, 7vw, 2rem); color: #261c27; }
+          .pb-head-description { max-width: 34rem; font-size: .9rem; color: #514650; }
+          .pb-head-kicker, .pb-head-progress { background: rgba(255, 255, 255, .8); color: #554448; border-color: rgba(85, 65, 64, .15); }
+          .pb-head-progress { max-width: 100%; flex-wrap: wrap; border-radius: .75rem; }
+          .pb-progress { padding: .5rem .65rem !important; top: 3.75rem; }
+          .pb-progress .ek-stepper { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: .3rem; }
+          .pb-progress .ek-step-pill { flex-direction: row !important; justify-content: center; align-items: center; text-align: left; gap: .3rem; padding: .35rem .3rem !important; font-size: .68rem !important; line-height: 1.15; min-height: 2.35rem !important; }
+          .pb-leave-row { margin: -.4rem 0 .55rem; }
           .pb-two { grid-template-columns: minmax(0, 1fr); }
           .pb-guests { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
           .pb-guests .pb-chips { min-height: 0; }
-          .pb-form > .pb-section { padding: .85rem; border-radius: .8rem; }
+          .pb-form > .pb-section { padding: .75rem; border-radius: .8rem; }
           .pb-form .location-fields { gap: .55rem; }
           .pb-form .pb-muhurat { padding: .6rem; }
           .pb-starters > div > div:last-child { grid-template-columns: minmax(0, 1fr) !important; }
@@ -1538,9 +1738,15 @@ export function PackageBuilderPage() {
           grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
           gap: .85rem;
         }
-        .pb-card { padding: .85rem; display: grid; gap: .55rem; align-content: start; min-width: 0; }
+        .pb-card { padding: .85rem; display: grid; gap: .7rem; align-content: start; min-width: 0; overflow: hidden; }
         .pb-card.is-added { border-color: var(--success); background: var(--success-bg); }
-        .pb-card-img { width: 100%; height: 8rem; object-fit: cover; border-radius: 10px; }
+        .pb-card-media { position: relative; isolation: isolate; height: 12rem; margin: -.85rem -.85rem 0; overflow: hidden; background: var(--soft); }
+        .pb-card-img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; border-radius: 0; opacity: 1 !important; filter: saturate(1.45) contrast(1.12) brightness(1.04) !important; }
+        .pb-card-media::after { content: ""; position: absolute; inset: 35% 0 0; z-index: 0; background: linear-gradient(180deg, transparent, rgba(20, 16, 18, .76)); pointer-events: none; }
+        .pb-card-media .pb-card-top { position: absolute; z-index: 1; inset: auto .75rem .75rem; color: #fff; align-items: end; }
+        .pb-card-media .pb-card-top strong { text-shadow: 0 1px 4px rgba(0,0,0,.65); }
+        .pb-card-media .ek-caption { color: #fff !important; }
+        .pb-card-media .badge { border-color: rgba(255,255,255,.55); box-shadow: 0 2px 10px rgba(0,0,0,.16); }
         .pb-card-top { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
         .pb-card-top strong { overflow-wrap: anywhere; }
         .pb-card .btn { width: 100%; min-height: 44px; }
@@ -1637,27 +1843,59 @@ export function PackageBuilderPage() {
         .pb-step-event .pb-aside .btn-secondary { min-height: 44px; }
       `}</style>
 
-      <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: "Event package" }]} />
-
-      <header className="pb-head">
-        <div>
-          <h1>{editingDraftId ? `Edit request #${editingDraftId}` : "Plan your event"}</h1>
-          <p className="text-muted">
-            Step {visibleStep + 1} of {steps.length} · Your progress is saved in this browser
+      <header
+        className="pb-head"
+        style={{
+          padding: "clamp(1rem, 3vw, 2rem)",
+          color: "#261c27",
+        }}
+      >
+        <div className="pb-head-copy">
+          <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: "Make Your Event Plan" }]} />
+          <h1>{editingDraftId ? `Edit request #${editingDraftId}` : "Make Your Event Plan"}</h1>
+          <p className="ek-small pb-head-description" style={{ margin: 0 }}>
+            Fill in your event details and send one request to verified suppliers.
           </p>
         </div>
-        {items.length > 0 && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLeaveConfirmOpen(true)}>
-            Leave
-          </button>
-        )}
       </header>
 
-      <div ref={progressRef} tabIndex={-1} className="pb-progress">
+      <div
+        ref={progressRef}
+        tabIndex={-1}
+        className="card pb-progress"
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
+            <strong style={{ fontSize: "0.9rem", color: "var(--text)" }}>
+              Step {visibleStep + 1} of {steps.length}: {steps[visibleStep]}
+            </strong>
+            <span className="badge badge-gold" style={{ fontSize: "0.76rem", fontWeight: 700 }}>
+              {progressPct}% completed
+            </span>
+          </div>
+          {items.length > 0 && (
+            <button type="button" className="btn btn-ghost btn-sm pb-leave-action" onClick={() => setLeaveConfirmOpen(true)}>
+              Leave
+            </button>
+          )}
+        </div>
         <div className="pb-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPct}>
           <div style={{ width: `${progressPct}%` }} />
         </div>
-        <Stepper steps={steps} currentStep={visibleStep} onSelectStep={index => goStep(skipSelection && index === 1 ? 2 : index)} />
+        <Stepper
+          steps={steps}
+          currentStep={visibleStep}
+          onSelectStep={(index) => {
+            if (index === 0) {
+              setEventSubStep(0);
+              goStep(0);
+            } else if (index === 1) {
+              goToLocationStep();
+            } else {
+              goStep(2);
+            }
+          }}
+        />
       </div>
 
       {catalogError && (
@@ -1799,83 +2037,22 @@ export function PackageBuilderPage() {
 
       <div className="pb-grid">
         <section className="card pb-main">
-          {/* ------------------------------------------------------------ STEP 1: EVENT */}
-          {step === 0 && (
+          {/* ------------------------------------------------------------ STEP 1: EVENT & TIMING */}
+          {step === 0 && eventSubStep === 0 && (
             <>
               <div>
-                <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Tell us about your event</h2>
+                <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Step 1: Tell us about your event</h2>
                 <p className="text-muted" style={{ margin: "0.25rem 0 0" }}>
-                  Add the event details first. Your venue pincode is required before you send the request.
+                  Choose your event type, date, guest count, and preferred timing.
                 </p>
               </div>
-
-              <details className="pb-starters">
-                <summary>
-                  <span><strong>Quick start with a sample event</strong><small>Pre-fill guest count, timing and budget</small></span>
-                  <span className="pb-starters-toggle" aria-hidden="true">+</span>
-                </summary>
-              <div
-                style={{
-                  display: "grid",
-                  gap: "0.55rem",
-                  padding: "0.85rem 1rem",
-                  borderRadius: "14px",
-                  background: "linear-gradient(120deg, var(--soft), var(--soft-gold))",
-                  border: "1px solid var(--line)",
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.4rem" }}>
-                  <strong style={{ fontSize: "0.88rem", color: "var(--primary-dark)" }}>
-                    ✨ 1-Click Starter Packages
-                  </strong>
-                  <span className="ek-caption text-muted">Pre-fill guests, timing &amp; budget</span>
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "0.5rem" }}>
-                  {STARTER_TEMPLATES.map((tpl) => (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{
-                        justifyContent: "flex-start",
-                        textAlign: "left",
-                        padding: "0.55rem 0.7rem",
-                        borderRadius: "10px",
-                        background: "var(--surface)",
-                        display: "grid",
-                        gap: "0.15rem",
-                      }}
-                      onClick={() => {
-                        const matchedType = eventTypes.find((ev) =>
-                          ev.name.toLowerCase().includes(tpl.eventKeyword),
-                        ) ?? eventTypes[0];
-                        setIsOtherEventType(false);
-                        setCustomEventType("");
-                        updateDetails({
-                          ...(matchedType ? { eventTypeId: matchedType.id, eventTypeName: matchedType.name } : {}),
-                          guestCount: tpl.guests,
-                          budget: tpl.budget,
-                          period: tpl.period,
-                        });
-                        showToast(`Applied "${tpl.title}" template!`, { tone: "info" });
-                      }}
-                    >
-                      <span style={{ fontWeight: 700, fontSize: "0.82rem", color: "var(--primary-dark)" }}>
-                        {tpl.icon} {tpl.title}
-                      </span>
-                      <span className="ek-caption text-muted">{tpl.subtitle}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-              </details>
 
               <form
                 noValidate
                 className="pb-form"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  goStep(nextStep);
+                  goToLocationStep();
                 }}
               >
                 <div className="pb-section">
@@ -2012,10 +2189,52 @@ export function PackageBuilderPage() {
                     ))}
                   </div>
                   </div>
+
+                  <div className="pb-guests">
+                    <label className="field">
+                      <span>Budget in ₹ (optional)</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        maxLength={10}
+                        value={details.budget}
+                        placeholder="e.g. 350000"
+                        aria-invalid={Boolean(shownErr("budget") || fieldErrors.budget)}
+                        onBlur={() => touch("budget")}
+                        onChange={(e) =>
+                          updateDetails({ budget: e.target.value.replace(/\D/g, "").replace(/^0+/, "") })
+                        }
+                      />
+                      {(shownErr("budget") || fieldErrors.budget) && (
+                        <span className="field-error" role="alert">
+                          {shownErr("budget") || fieldErrors.budget}
+                        </span>
+                      )}
+                    </label>
+
+                    <div className="pb-chips" role="group" aria-label="Quick budgets">
+                      <span>Quick pick</span>
+                      {[50000, 100000, 250000, 500000].map((amount) => (
+                        <button
+                          key={amount}
+                          type="button"
+                          className="pb-chip"
+                          aria-pressed={budgetTarget === amount}
+                          onClick={() => updateDetails({ budget: String(amount) })}
+                        >
+                          {formatINR(amount)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
-                <div className="pb-section">
-                  <h3>Function timing</h3>
+                <details className="pb-section">
+                  <summary style={{ display: "flex", alignItems: "center", justifyContent: "flex-start", gap: "0.6rem", cursor: "pointer", fontWeight: 700, color: "var(--primary-dark)", listStyle: "none" }}>
+                    <span>Function timing</span>
+                  </summary>
+                  <div style={{ display: "grid", gap: "0.75rem", marginTop: "0.75rem" }}>
                   <div className="field">
                     <span>Time of day *</span>
                     <div className="pb-chips" role="group" aria-label="Time of day" tabIndex={-1}
@@ -2063,8 +2282,43 @@ export function PackageBuilderPage() {
                       ? "This function ends the next day."
                       : "Use the venue’s local time. A start time updates the time of day automatically."}
                   </span>
-                </div>
+                  </div>
+                </details>
 
+                <div className="pb-actions">
+                  <div className="pb-right" style={{ width: "100%", justifyContent: "flex-end" }}>
+                    {user && (
+                      <button type="button" className="btn btn-secondary" disabled={submitting} onClick={() => void persistRequestOnBackend(false)}>
+                        Save draft
+                      </button>
+                    )}
+                    <button type="submit" className="btn btn-primary" disabled={submitting} style={{ whiteSpace: "nowrap" }}>
+                      Next: Location →
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </>
+          )}
+
+          {/* ------------------------------------------------------------ STEP 2: LOCATION & BUDGET */}
+          {step === 0 && eventSubStep === 1 && (
+            <>
+              <div>
+                <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Step 2: Event Location</h2>
+                <p className="text-muted" style={{ margin: "0.25rem 0 0" }}>
+                  Enter your venue pincode and address so suppliers can check availability.
+                </p>
+              </div>
+
+              <form
+                noValidate
+                className="pb-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  goStep(nextStep);
+                }}
+              >
                 <div className="pb-section">
                   <h3>Location</h3>
 
@@ -2091,84 +2345,16 @@ export function PackageBuilderPage() {
                     />
                   </label>
 
-                </div>
-
-                <details className="pb-section">
-                  <summary style={{ fontWeight: 700, color: "var(--primary-dark)", cursor: "pointer", display: "flex", justifyContent: "flex-start", alignItems: "center", gap: "0.6rem" }}>
-                    <span>Add venue details &amp; budget (optional)</span>
-                  </summary>
-                  <div style={{ display: "grid", gap: "1rem", marginTop: "0.85rem" }}>
-                <div className="pb-section">
-                  <h3>Venue and requirements (optional)</h3>
-                  <div className="pb-two">
-                    <label className="field">
-                      <span>Venue type</span>
-                      <SearchableSelect value={details.venueTypeId} disabled={(!venueTypes.length && !details.venueTypeId) || submitting}
-                        onChange={e => {
-                          const selected = venueTypes.find(type => type.id === Number(e.target.value));
-                          updateDetails({ venueTypeId: selected?.id ?? "", venueTypeName: selected?.name ?? "" });
-                        }}>
-                        <option value="">{venueTypes.length ? "Not decided" : catalogLoading ? "Loading…" : "Venue types unavailable"}</option>
-                        {details.venueTypeId && !venueTypes.some(type => type.id === details.venueTypeId) &&
-                          <option value={details.venueTypeId}>{details.venueTypeName}</option>}
-                        {venueTypes.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}
-                      </SearchableSelect>
-                    </label>
-                    <label className="field">
-                      <span>Venue name</span>
-                      <input value={details.venue} onChange={e => updateDetails({ venue: e.target.value })} />
-                    </label>
-                  </div>
                   <label className="field">
-                    <span>Special requirements</span>
-                    <textarea rows={3} value={details.notes} placeholder="Dietary needs, accessibility, setup time or other requests"
-                      onChange={e => updateDetails({ notes: e.target.value })} />
-                  </label>
-                </div>
-
-                <div className="pb-section">
-                  <h3>Budget (optional)</h3>
-                  <label className="field">
-                    <span>Total budget in ₹</span>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      maxLength={10}
-                      value={details.budget}
-                      placeholder="e.g. 500000"
-                      aria-invalid={Boolean(shownErr("budget") || fieldErrors.budget)}
-                      onBlur={() => touch("budget")}
-                      onChange={(e) => updateDetails({ budget: e.target.value.replace(/\D/g, "").replace(/^0+/, "") })}
+                    <span>Special notes (optional)</span>
+                    <textarea
+                      rows={2}
+                      value={details.notes}
+                      placeholder="Any special requests or venue details…"
+                      onChange={e => updateDetails({ notes: e.target.value })}
                     />
-                    <span className="field-hint">
-                      {budgetTarget > 0
-                        ? `${formatINR(budgetTarget)}. We will show how each vendor fits.`
-                        : "Add one to see how each vendor fits your budget."}
-                    </span>
-                    {(shownErr("budget") || fieldErrors.budget) && (
-                      <span className="field-error" role="alert">
-                        {shownErr("budget") || fieldErrors.budget}
-                      </span>
-                    )}
                   </label>
-                  <div className="pb-chips" role="group" aria-label="Quick budgets">
-                    <span>Quick pick</span>
-                    {[50000, 100000, 250000, 500000].map((amount) => (
-                      <button
-                        type="button"
-                        key={amount}
-                        className="pb-chip"
-                        aria-pressed={budgetTarget === amount}
-                        onClick={() => updateDetails({ budget: String(amount) })}
-                      >
-                        {formatINR(amount)}
-                      </button>
-                    ))}
-                  </div>
                 </div>
-                  </div>
-                </details>
 
                 <div
                 className="card"
@@ -2210,9 +2396,11 @@ export function PackageBuilderPage() {
               </div>
 
               <div className="pb-actions">
-                  {hasServices ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => goStep(1)}>
-                    Edit services ({items.length})
-                  </button> : <span />}
+                  <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <button type="button" className="btn btn-secondary" onClick={() => setEventSubStep(0)}>
+                      ← Back: Event
+                    </button>
+                  </div>
                   <div className="pb-right">
                     {user && (
                       <button type="button" className="btn btn-secondary" disabled={submitting} onClick={() => void persistRequestOnBackend(false)}>
@@ -2220,7 +2408,7 @@ export function PackageBuilderPage() {
                       </button>
                     )}
                     <button type="submit" className="btn btn-primary" disabled={submitting}>
-                      {hasServices ? "Review package" : "Choose services"}
+                      Next: Review &amp; Send →
                     </button>
                   </div>
                 </div>
@@ -2228,11 +2416,11 @@ export function PackageBuilderPage() {
             </>
           )}
 
-          {/* ------------------------------------------------------------ STEP 2: SERVICES */}
+          {/* ------------------------------------------------------------ STEP 3: SERVICES */}
           {step === 1 && (
             <>
               <div>
-                <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>{hasServices ? "Edit your services" : "Choose your services"}</h2>
+                <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Step 3: {hasServices ? "Edit your services" : "Choose your services"}</h2>
                 <p className="text-muted" style={{ margin: "0.25rem 0 0" }}>
                   {details.cityName ? `Vendors in ${details.cityName}` : "Vendors in all cities"} for {eventLabel}. Tap a
                   category to narrow the list.
@@ -2344,9 +2532,14 @@ export function PackageBuilderPage() {
                             }
                           }}
                         >
-                          {srv.cover?.file_url && (
-                            <img className="pb-card-img" src={srv.cover.file_url} alt={srv.title} loading="lazy" />
-                          )}
+                          <div className="pb-card-media">
+                            <img
+                              className="pb-card-img"
+                              src={srv.cover?.file_url || sampleImage(`${srv.category.name} ${srv.title}`)}
+                              alt={`${srv.category.name}: ${srv.title}`}
+                              loading="lazy"
+                            />
+                          </div>
                           <div className="pb-card-top">
                             <strong>{srv.business_name}</strong>
                             {srv.rating_average != null ? (
@@ -2391,7 +2584,7 @@ export function PackageBuilderPage() {
                               toggleListingInPackage(srv);
                             }}
                           >
-                            {added ? "Remove" : "Add to package"}
+                            {added ? "Remove" : "Add to cart"}
                           </button>
                           {!added && items.filter(item =>
                             item.listingId && item.categoryId === srv.category.id &&
@@ -2462,20 +2655,20 @@ export function PackageBuilderPage() {
               </div>
 
               <div className="pb-actions">
-                <button type="button" className="btn btn-secondary" onClick={() => goStep(0)}>
-                  Back
+                <button type="button" className="btn btn-secondary" onClick={() => { setEventSubStep(1); goStep(0); }}>
+                  ← Back: Location &amp; Budget
                 </button>
                 <button type="button" className="btn btn-primary" onClick={() => goStep(2)}>
-                  Review request
+                  Next: Review &amp; Send →
                 </button>
               </div>
             </>
           )}
 
-          {/* ------------------------------------------------------------ STEP 3: REVIEW */}
+          {/* ------------------------------------------------------------ STEP 4: REVIEW */}
           {step === 2 && (
             <>
-              <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Review and send</h2>
+              <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>Step 3: Review and send</h2>
 
               {!user && (
                 <div className="alert alert-warn" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
@@ -2491,26 +2684,34 @@ export function PackageBuilderPage() {
                 </div>
               )}
 
-              <div className="pb-box">
+              <div className="pb-box" style={{ padding: "0.7rem 0.9rem", gap: "0.25rem" }}>
                 <div className="pb-box-head">
-                  <strong>Event</strong>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => goStep(0)}>
-                    Edit
-                  </button>
-                </div>
-                <div className="ek-small">
-                  <strong>{details.eventTypeName}</strong> on <strong>{details.eventDate}</strong>
-                  <div>{describeTiming(details)}</div>
-                  <div style={{ overflowWrap: "anywhere" }}>
-                    {[details.venueTypeName, details.venue, details.venueAddress, details.landmark].filter(Boolean).join(", ")}
+                  <strong>Event &amp; Location</strong>
+                  <div style={{ display: "flex", gap: "0.35rem" }}>
+                    <button type="button" className="btn btn-ghost btn-sm" style={{ minHeight: "1.8rem", padding: "0.2rem 0.5rem" }} onClick={() => { setEventSubStep(0); goStep(0); }}>
+                      Edit Event
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm" style={{ minHeight: "1.8rem", padding: "0.2rem 0.5rem" }} onClick={() => { setEventSubStep(1); goStep(0); }}>
+                      Edit Location
+                    </button>
                   </div>
-                  {details.notes && <div style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{details.notes}</div>}
                 </div>
-                <div className="ek-small text-muted">
+                <div className="ek-small" style={{ lineHeight: 1.45 }}>
+                  <strong>{details.eventTypeName}</strong> on <strong>{details.eventDate}</strong> · {describeTiming(details)} ·{" "}
                   {guestsNum > 0 ? `${guestsNum.toLocaleString("en-IN")} guests` : "Guests not set"} · {details.cityName}
                   {details.venuePincode ? ` (${details.venuePincode})` : ""}
                   {budgetTarget > 0 ? ` · Budget ${formatINR(budgetTarget)}` : ""}
                 </div>
+                {[details.venueTypeName, details.venue, details.venueAddress, details.landmark].filter(Boolean).length > 0 && (
+                  <div className="ek-small text-muted" style={{ overflowWrap: "anywhere" }}>
+                    {[details.venueTypeName, details.venue, details.venueAddress, details.landmark].filter(Boolean).join(", ")}
+                  </div>
+                )}
+                {details.notes && (
+                  <div className="ek-small text-muted" style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>
+                    {details.notes}
+                  </div>
+                )}
               </div>
 
               <div className="pb-box" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
@@ -2520,14 +2721,80 @@ export function PackageBuilderPage() {
                     Edit
                   </button>
                 </div>
-                {items.map((i) => (
-                  <div key={i.id} className="pb-line">
-                    <span>
-                      {i.categoryName}: {i.title} × {i.quantity}
-                      {i.supplierName && (
-                        <span className="badge" style={{ marginLeft: "0.45rem", fontSize: "0.72rem" }}>
-                          Preferred: {i.supplierName}
-                        </span>
+                {items.map((i) => {
+                  const rawPkgServices = (i as { selected_package_services?: Array<{ category?: string; details?: string; price?: string | number; price_unit?: string; selected?: boolean }> }).selected_package_services || i.selectedPackageServices;
+                  const pkgServices = rawPkgServices?.filter((s) => s.selected !== false);
+                  const calcSvc = (svc: { category?: string; price?: string | number; price_unit?: string }) => {
+                    const unitPrice = Number(svc.price) || 0;
+                    const unit = (svc.price_unit || "").toUpperCase();
+                    const isPerPlate = unit === "PER_PLATE" || (!unit && /cater/i.test(svc.category || ""));
+                    if (isPerPlate && guestsNum > 0) {
+                      return {
+                        total: unitPrice * guestsNum,
+                        label: `${formatINR(unitPrice)}/plate × ${guestsNum.toLocaleString("en-IN")} guests`,
+                      };
+                    }
+                    const unitText = unit ? formatPriceUnit(unit as typeof i.priceUnit) : "per event";
+                    return {
+                      total: unitPrice,
+                      label: `${formatINR(unitPrice)} ${unitText}`,
+                    };
+                  };
+                  const pkgTotal = pkgServices && pkgServices.length > 0 && pkgServices.some((s) => Number(s.price) > 0)
+                    ? pkgServices.reduce((sum, s) => sum + calcSvc(s).total, 0)
+                    : i.price > 0 ? i.price * i.quantity : 0;
+
+                  return (
+                  <div key={i.id} className="pb-line" style={{ alignItems: "flex-start" }}>
+                    <div style={{ flex: 1, minWidth: 0, display: "grid", gap: "0.35rem" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                        <strong>{pkgServices?.length ? "Package" : i.categoryName}: {i.title}</strong>
+                        {i.supplierName && (
+                          <span className="badge" style={{ fontSize: "0.72rem" }}>
+                            Supplier: {i.supplierName}
+                          </span>
+                        )}
+                      </div>
+                      {pkgServices && pkgServices.length > 0 && (
+                        <div
+                          style={{
+                            display: "grid",
+                            gap: "0.3rem",
+                            padding: "0.55rem 0.7rem",
+                            borderRadius: "8px",
+                            background: "var(--page)",
+                            border: "1px solid var(--border)",
+                          }}
+                          className="ek-small"
+                        >
+                          {pkgServices.map((svc, idx) => {
+                            const row = calcSvc(svc);
+                            return (
+                              <div
+                                key={idx}
+                                style={{
+                                  display: "flex",
+                                  justifyContent: "space-between",
+                                  alignItems: "flex-start",
+                                  gap: "0.75rem",
+                                }}
+                              >
+                                <div>
+                                  <strong style={{ color: "var(--text)" }}>{svc.category}</strong>
+                                  {svc.details ? <span className="text-muted"> — {svc.details}</span> : null}
+                                  {Number(svc.price) > 0 && (
+                                    <div className="ek-caption text-muted">{row.label}</div>
+                                  )}
+                                </div>
+                                {Number(svc.price) > 0 && (
+                                  <strong style={{ whiteSpace: "nowrap", color: "var(--text)" }}>
+                                    {formatINR(row.total)}
+                                  </strong>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
                       {!i.listingId && <small> Remove this service and choose a supplier before sending.</small>}
                       {i.backups?.map((backup, index) => (
@@ -2539,13 +2806,33 @@ export function PackageBuilderPage() {
                               : item))}>Remove backup</button>
                         </span>
                       ))}
-                    </span>
-                    <strong style={{ whiteSpace: "nowrap" }}>{i.price > 0 ? formatINR(i.price * i.quantity) : "Quote requested"}</strong>
+                    </div>
+                    <strong style={{ whiteSpace: "nowrap" }}>{pkgTotal > 0 ? formatINR(pkgTotal) : "Quote requested"}</strong>
                   </div>
-                ))}
+                  );
+                })}
                 <div className="pb-line" style={{ borderTop: "1px solid var(--border)", paddingTop: "0.5rem" }}>
                   <span>Estimated total</span>
-                  <strong style={{ color: "var(--primary)" }}>{formatINR(estimatedTotal)}</strong>
+                  <strong style={{ color: "var(--primary)" }}>
+                    {formatINR(
+                      items.reduce((sum, i) => {
+                        const rawPkgServices = (i as { selected_package_services?: Array<{ category?: string; price?: string | number; price_unit?: string; selected?: boolean }> }).selected_package_services || i.selectedPackageServices;
+                        const pkgServices = rawPkgServices?.filter((s) => s.selected !== false);
+                        if (pkgServices && pkgServices.length > 0 && pkgServices.some((s) => Number(s.price) > 0)) {
+                          return (
+                            sum +
+                            pkgServices.reduce((sSum, svc) => {
+                              const unitPrice = Number(svc.price) || 0;
+                              const unit = (svc.price_unit || "").toUpperCase();
+                              const isPerPlate = unit === "PER_PLATE" || (!unit && /cater/i.test(svc.category || ""));
+                              return sSum + (isPerPlate && guestsNum > 0 ? unitPrice * guestsNum : unitPrice);
+                            }, 0)
+                          );
+                        }
+                        return sum + (i.price > 0 ? i.price * i.quantity : 0);
+                      }, 0),
+                    )}
+                  </strong>
                 </div>
               </div>
 
@@ -2573,7 +2860,7 @@ export function PackageBuilderPage() {
               {!details.venuePincode.trim() && (
                 <div className="alert alert-warn" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
                   <span>Add your venue pincode to send this request. You can still save a draft.</span>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => goStep(0)}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setEventSubStep(1); goStep(0); }}>
                     Add pincode
                   </button>
                 </div>
@@ -2646,8 +2933,8 @@ export function PackageBuilderPage() {
               </div>
 
               <div className="pb-actions">
-                <button type="button" className="btn btn-secondary" onClick={() => goStep(skipSelection ? 0 : 1)}>
-                  Back
+                <button type="button" className="btn btn-secondary" onClick={() => { setEventSubStep(1); goStep(0); }}>
+                  ← Back: Location &amp; Budget
                 </button>
                 <div className="pb-right">
                   <button type="button" className="btn btn-secondary" disabled={submitting || !user} onClick={() => void persistRequestOnBackend(false)}>
@@ -2663,7 +2950,7 @@ export function PackageBuilderPage() {
         </section>
 
         <aside className="card pb-aside">
-          {step !== 0 ? summary : (
+          {step !== 0 || items.length > 0 ? summary : (
             <>
               <h3 className="pb-aside-title">Your event so far</h3>
               {[
@@ -2678,8 +2965,21 @@ export function PackageBuilderPage() {
                   <span>{label}</span><strong>{value}</strong>
                 </div>
               ))}
-              <button type="button" className="btn btn-primary" disabled={submitting} onClick={() => goStep(nextStep)}>
-                {hasServices ? "Review package" : "Choose services"}
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={submitting}
+                onClick={() => (eventSubStep === 0 ? goToLocationStep() : goStep(nextStep))}
+              >
+                {eventSubStep === 0 ? "Next: Location & Budget →" : hasServices ? "Next: Review package →" : "Next: Choose services →"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={submitting}
+                onClick={() => navigate("/services")}
+              >
+                + Add Supplier / Services
               </button>
               {user && (
                 <button type="button" className="btn btn-secondary" disabled={submitting}
@@ -2692,25 +2992,18 @@ export function PackageBuilderPage() {
         </aside>
       </div>
 
-      {/* Phone: fixed bar with the total and the next action */}
+      {/* Phone: fixed bar with the total and summary trigger */}
       <div className="pb-mbar">
-        <button type="button" className="pb-mbar-sum" aria-haspopup="dialog" onClick={() => summaryDialog.current?.showModal()}>
+        <button
+          type="button"
+          className="pb-mbar-sum"
+          aria-haspopup="dialog"
+          onClick={() => summaryDialog.current?.showModal()}
+          style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center" }}
+        >
           <span>Package ({items.length}) · tap to view</span>
           <strong>{formatINR(estimatedTotal)}</strong>
         </button>
-        {step < 2 ? (
-          <button type="button" className="btn btn-primary" disabled={submitting} onClick={() => goStep(nextStep)}>
-            {nextStep === 1 ? "Services" : "Review"}
-          </button>
-        ) : user ? (
-          <button type="button" className="btn btn-primary" disabled={submitting || !canSend} onClick={() => setSubmitConfirmOpen(true)}>
-            {submitting ? "Sending…" : "Send request"}
-          </button>
-        ) : (
-          <Link className="btn btn-primary" to="/login?redirect=/package-builder">
-            Sign in
-          </Link>
-        )}
       </div>
 
       <dialog ref={summaryDialog} className="pb-sheet" aria-label="Package summary">
@@ -2889,7 +3182,7 @@ export function PackageBuilderPage() {
                     className={`btn btn-sm ${added ? "btn-secondary" : "btn-primary"}`}
                     onClick={() => toggleListingInPackage(srv)}
                   >
-                    {added ? "Remove from package" : "Add to package"}
+                    {added ? "Remove from cart" : "Add to cart"}
                   </button>
                 </div>
               </div>

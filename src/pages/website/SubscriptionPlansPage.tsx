@@ -78,27 +78,37 @@ export function SubscriptionPlansPage() {
         </div>
       )}
 
-      {subStatus?.has_active_plan && subStatus.current && (
-        <div
-          className="alert alert-success"
+      {subStatus?.has_active_plan && subStatus.current && !plans.some((plan) => plan.id === subStatus.current?.plan_id) && (
+        <section
+          className="card"
           role="status"
           style={{
             marginBottom: "1.25rem",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            gap: "0.75rem",
+            gap: "1rem",
             flexWrap: "wrap",
+            padding: "1.25rem 1.4rem",
+            border: "1px solid color-mix(in srgb, var(--success) 32%, var(--border))",
+            borderLeft: "5px solid var(--success)",
+            borderRadius: "16px",
+            background: "linear-gradient(110deg, color-mix(in srgb, var(--success) 8%, var(--surface)), var(--surface) 68%)",
           }}
         >
-          <span>
-            <strong>✓ Active Plan: {subStatus.current.plan_name}</strong> — Valid until{" "}
-            {new Date(subStatus.current.expires_at).toLocaleDateString()}. You can choose a new plan once it finishes.
-          </span>
+          <div style={{ display: "grid", gap: "0.4rem", minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.65rem" }}>
+              <span className="badge" style={{ background: "var(--success)", color: "#fff", fontWeight: 700 }}>Active</span>
+              <h2 style={{ margin: 0, color: "var(--text)", fontSize: "1.12rem" }}>{subStatus.current.plan_name}</h2>
+            </div>
+            <p className="text-muted ek-small" style={{ margin: 0, lineHeight: 1.6 }}>
+              Your current plan is active until <strong>{new Date(subStatus.current.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</strong>. You can apply for a different plan while this one is active.
+            </p>
+          </div>
           <Link className="btn btn-primary btn-sm" to="/supplier/subscription">
-            Manage Subscription →
+            Manage Subscription &rarr;
           </Link>
-        </div>
+        </section>
       )}
 
       {loading ? (
@@ -115,6 +125,9 @@ export function SubscriptionPlansPage() {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 18rem), 1fr))", gap: "1.35rem", marginBottom: "2.5rem", alignItems: "stretch" }}>
             {plans.map((plan) => {
               const isRecommended = Boolean(plan.is_featured);
+              const isActivePlan = Boolean(
+                subStatus?.has_active_plan && subStatus.current?.plan_id === plan.id,
+              );
               const ctaPath = !user
                 ? `/login?redirect=${encodeURIComponent("/supplier/subscription?plan_id=" + plan.id)}`
                 : isApprovedSupplier
@@ -129,8 +142,14 @@ export function SubscriptionPlansPage() {
                     display: "grid",
                     gap: "0.9rem",
                     alignContent: "space-between",
-                    border: isRecommended ? "2px solid var(--accent)" : undefined,
-                    background: isRecommended
+                    border: isActivePlan
+                      ? "2px solid var(--success)"
+                      : isRecommended
+                        ? "2px solid var(--accent)"
+                        : undefined,
+                    background: isActivePlan
+                      ? "linear-gradient(180deg, color-mix(in srgb, var(--success) 9%, var(--surface)) 0%, var(--surface) 36%)"
+                      : isRecommended
                       ? "linear-gradient(180deg, var(--soft-gold) 0%, var(--surface) 32%)"
                       : "var(--surface)",
                   }}
@@ -138,7 +157,9 @@ export function SubscriptionPlansPage() {
                   <div style={{ display: "grid", gap: "0.6rem" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>{plan.name}</h2>
-                      {isRecommended && <span className="badge badge-gold">Featured</span>}
+                      {isActivePlan ? (
+                        <span className="badge" style={{ background: "var(--success)", color: "#fff", fontWeight: 700 }}>Active</span>
+                      ) : isRecommended ? <span className="badge badge-gold">Featured</span> : null}
                     </div>
                     {plan.description && (
                       <p className="text-muted ek-small" style={{ margin: 0 }}>{plan.description}</p>
@@ -151,6 +172,11 @@ export function SubscriptionPlansPage() {
                         / {plan.duration_months} {plan.duration_months === 1 ? "month" : "months"}
                       </span>
                     </div>
+                    {isActivePlan && subStatus?.current && (
+                      <p className="text-muted ek-small" style={{ margin: 0 }}>
+                        Active until <strong>{new Date(subStatus.current.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</strong>
+                      </p>
+                    )}
                     <ul style={{ margin: 0, paddingLeft: "1.1rem", display: "grid", gap: "0.4rem", color: "var(--muted)", fontSize: "0.88rem" }}>
                       <li>✓ Up to {plan.max_active_listings} active listings</li>
                       <li>✓ Photo &amp; video portfolio gallery</li>
@@ -158,9 +184,15 @@ export function SubscriptionPlansPage() {
                       <li>✓ Lead management &amp; analytics dashboard</li>
                     </ul>
                   </div>
-                  <Link className={`btn ${isRecommended ? "btn-accent" : "btn-primary"}`} to={ctaPath}>
-                    {isApprovedSupplier ? "Subscribe Now →" : "Apply / Sign In to Subscribe →"}
-                  </Link>
+                  {isActivePlan ? (
+                    <button type="button" className="btn btn-secondary" disabled aria-label={`${plan.name} is your active plan`}>
+                      Active Plan
+                    </button>
+                  ) : (
+                    <Link className={`btn ${isRecommended ? "btn-accent" : "btn-primary"}`} to={ctaPath}>
+                      {isApprovedSupplier ? "Subscribe Now" : "Apply / Sign In to Subscribe"} &rarr;
+                    </Link>
+                  )}
                 </article>
               );
             })}

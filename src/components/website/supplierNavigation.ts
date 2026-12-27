@@ -5,7 +5,6 @@ const pages: PortalLink[] = [
     { label: "Leads & jobs", to: "/supplier/leads", icon: "leads" },
     { label: "My listings", to: "/supplier/listings", icon: "listings" },
     { label: "New listing", to: "/supplier/listings/create", icon: "add" },
-    { label: "KYC verification", to: "/supplier/kyc", icon: "verify" },
     { label: "Subscription & billing", to: "/supplier/subscription", icon: "plan" },
     { label: "Reviews", to: "/supplier/reviews", icon: "reviews" },
     { label: "Business Profile", to: "/supplier/profile", icon: "account" },

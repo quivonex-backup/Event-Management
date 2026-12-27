@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { createSupportTicket, type TicketCategory } from "../../api/platform";
+import { Breadcrumbs } from "../../components/ui/PlatformUI";
 import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
 import "./contact.css";
@@ -71,10 +72,17 @@ export default function ContactPage() {
 
   return (
     <section className="container ek-page contact-page">
+      <div className="contact-breadcrumbs">
+        <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: "Contact us" }]} />
+      </div>
       <div className="contact-intro">
         <span className="badge">Event Karya support</span>
         <h1>Contact us</h1>
         <p>Planning an event or managing your business? Choose a topic and tell us where you need help.</p>
+        <div className="contact-hours">
+          <span><strong>Support hours:</strong> Mon–Sat, 9:00 AM – 7:00 PM IST</span>
+          <span><strong>Typical reply:</strong> Within a few hours</span>
+        </div>
         <div className="contact-links">
           <a href={"mailto:" + email}>
             <Icon path="M3 5h18v14H3zM3 6l9 7 9-7" />
@@ -97,6 +105,7 @@ export default function ContactPage() {
           <button className="btn btn-secondary" onClick={() => { setSent(false); setTopic(topics[0]); }}>New message</button>
         </div> : <form onSubmit={submit} aria-busy={busy} onChange={clearFeedback}>
           <h2>How can we help?</h2>
+          <p className="contact-form-lede">Choose the closest topic and share the details you have so we can direct your message to the right place.</p>
           <fieldset disabled={busy}>
             <legend>Choose a topic</legend>
             <div className="contact-topics">

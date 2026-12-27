@@ -1,14 +1,11 @@
-import LocationFields from "./LocationFields";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { VenueBusinesses } from "./VenueBusinesses";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 
 import {
   fetchBrowseCategories,
-  fetchStates,
   getUnreadNotificationCount,
   type CategoryItem,
-  type StateItem,
 } from "../../api/platform";
 import { useAuth } from "../../context/AuthContext";
 import { LANGUAGE_LABELS, useLanguage, type AppLanguage } from "../../context/LanguageContext";
@@ -81,11 +78,10 @@ export function WebsiteHeader() {
     portalView,
     setPortalView,
     location: siteLocation,
-    setLocation: setSiteLocation,
     openWelcome,
     logout,
   } = useAuth();
-  const { shortlistIds } = usePackage();
+  const { shortlistIds, items } = usePackage();
   const { lang, setLang, t } = useLanguage();
   const inWorkspace = !routerLocation.state?.standalone &&
     (/^\/(customer|supplier)\//.test(routerLocation.pathname) ||
@@ -96,20 +92,17 @@ export function WebsiteHeader() {
   const [scrolled, setScrolled] = useState(false);
   const [openMenuPath, setOpenMenuPath] = useState<string | null>(null);
   const [openAccountPath, setOpenAccountPath] = useState<string | null>(null);
-  const [openLocationPath, setOpenLocationPath] = useState<string | null>(null);
   const [openSearchPath, setOpenSearchPath] = useState<string | null>(null);
   const [openMega, setOpenMega] = useState<{ path: string; key: MegaKey } | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [notificationRefresh, setNotificationRefresh] = useState(0);
 
 
-  const [states, setStates] = useState<StateItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [notificationCount, setNotificationCount] = useState<{ key: string; supplier: number; customer: number }>();
 
   const menuOpen = openMenuPath === currentPath;
   const accountOpen = openAccountPath === currentPath;
-  const locationOpen = openLocationPath === currentPath;
   const searchOpen = openSearchPath === currentPath;
   useEffect(() => {
     const dialog = searchDialog.current;
@@ -194,25 +187,12 @@ export function WebsiteHeader() {
         !headerRef.current.contains(event.target)
       ) {
         setOpenAccountPath(null);
-        setOpenLocationPath(null);
         setOpenSearchPath(null);
         setOpenMega(null);
       }
     }
     document.addEventListener("mousedown", handleOutsideClick);
     return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    fetchStates()
-      .then((res) => {
-        if (active && Array.isArray(res)) setStates(res);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
   }, []);
 
   useEffect(() => {
@@ -234,7 +214,6 @@ export function WebsiteHeader() {
   function closeMenus() {
     setOpenMenuPath(null);
     setOpenAccountPath(null);
-    setOpenLocationPath(null);
     setOpenSearchPath(null);
     setOpenMega(null);
   }
@@ -342,28 +321,34 @@ export function WebsiteHeader() {
     return () => window.removeEventListener("website-notifications-updated", refreshBadge);
   }, [notificationAccount]);
 
-  const favouritesLink = shortlistIds.length > 0 && (
+  const favouritesLink = (
     <Link
-      to="/customer/saved" state={navbarState}
+      to="/package-builder"
+      state={{ standaloneBuilder: true }}
       className="ek-wmg-icon-btn ek-wmg-tile ek-wmg-shortlist-btn"
-      aria-label={`${shortlistIds.length} shortlisted vendors`}
-      title="Shortlisted vendors"
+      aria-label={`Cart (${items.length} items)`}
+      title="Cart"
       onClick={closeMenus}
     >
       <svg
         width="20"
         height="20"
         viewBox="0 0 24 24"
-        fill="currentColor"
+        fill="none"
         stroke="currentColor"
-        strokeWidth="1.6"
+        strokeWidth="2"
+        strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
       >
-        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+        <circle cx="9" cy="21" r="1" />
+        <circle cx="20" cy="21" r="1" />
+        <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
       </svg>
-      <span className="ek-wmg-btn-label">Saved</span>
-      <span className="ek-bell-badge" aria-hidden="true">{shortlistIds.length > 99 ? "99+" : shortlistIds.length}</span>
+      <span className="ek-wmg-btn-label">Cart</span>
+      {items.length > 0 && (
+        <span className="ek-bell-badge" aria-hidden="true">{items.length > 99 ? "99+" : items.length}</span>
+      )}
     </Link>
   );
 
@@ -396,8 +381,9 @@ export function WebsiteHeader() {
   const drawerLinks: { label: string; to: string; icon: keyof typeof drawerIcons; count?: number }[] = [
     { label: "Venues", to: venueBase, icon: "venue" },
     { label: "Find vendors", to: "/services", icon: "search" },
-    { label: "Packages", to: "/package-builder", icon: "plan" },
-    { label: "Plans", to: "/subscription-plans", icon: "plan" },
+    { label: "Ready-made packages", to: "/services?package=1", icon: "plan" },
+    { label: "Cart", to: "/package-builder", icon: "plan" },
+    { label: "Pricing", to: "/subscription-plans", icon: "plan" },
     { label: "E-invite", to: "/invitations", icon: "invite" },
     { label: "Compare suppliers", to: "/compare", icon: "search" },
     ...(user ? [
@@ -413,16 +399,6 @@ export function WebsiteHeader() {
     ? siteLocation.city_name
     : siteLocation.state_name || "All Cities";
 
-  function applyLocation() {
-    setOpenLocationPath(null);
-    if (routerLocation.pathname !== "/services" && routerLocation.pathname !== "/venues") return;
-    const params = new URLSearchParams(routerLocation.search);
-    params.delete("state_id");
-    params.delete("city_id");
-    params.delete("page");
-    const filters = params.toString();
-    navigate(`${routerLocation.pathname}${filters ? `?${filters}` : ""}`, { replace: true });
-  }
 
   function toggleMega(key: MegaKey) {
     setOpenMega(megaKey === key ? null : { path: currentPath, key });
@@ -495,23 +471,6 @@ export function WebsiteHeader() {
           text-overflow: ellipsis;
           opacity: 0.9;
         }
-        .ek-wmg-city-trigger {
-          display: inline-flex;
-          align-items: center;
-          gap: 0.35rem;
-          padding: 0.22rem 0.65rem;
-          border-radius: 6px;
-          border: 1px solid rgba(255, 255, 255, 0.24);
-          background: rgba(255, 255, 255, 0.12);
-          color: #ffffff;
-          font-size: 0.78rem;
-          font-weight: 600;
-          cursor: pointer;
-          white-space: nowrap;
-        }
-        .ek-wmg-city-trigger:hover {
-          background: rgba(255, 255, 255, 0.22);
-        }
         .ek-wmg-top-right {
           display: flex;
           align-items: center;
@@ -535,17 +494,18 @@ export function WebsiteHeader() {
 
         /* Tier 2: Signature Main Colored Navigation Bar */
         .ek-wmg-mainbar {
-          background: var(--header-bg, var(--primary));
+          background: linear-gradient(115deg, var(--header-bg, var(--primary)) 0%, var(--primary-dark, #8a1644) 100%);
           color: #ffffff;
+          box-shadow: 0 4px 20px rgba(17, 24, 39, 0.14);
         }
         .ek-wmg-main-inner {
           position: relative;
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 1rem;
-          min-height: 3.85rem;
-          padding-block: 0.4rem;
+          gap: 1.15rem;
+          min-height: 4.5rem;
+          padding-block: 0.55rem;
         }
 
         .ek-wmg-brand {
@@ -615,22 +575,23 @@ export function WebsiteHeader() {
         .ek-wmg-link {
           display: inline-flex;
           align-items: center;
-          gap: 0.3rem;
-          min-height: 2.5rem;
-          padding: 0.35rem 0.4rem;
+          gap: 0.35rem;
+          min-height: 2.65rem;
+          padding: 0.42rem 0.65rem;
           border-bottom: 2px solid transparent;
           color: #ffffff;
-          font-size: 18px;
+          font-size: 17px;
           font-weight: 500;
           text-decoration: none;
           white-space: nowrap;
-          transition: background-color 140ms ease, border-color 140ms ease;
+          transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
         }
         .ek-wmg-item:hover .ek-wmg-link, .ek-wmg-link:focus-visible {
-          background-color: rgb(255 255 255 / 9%);
+          background-color: rgb(255 255 255 / 14%);
           color: #ffffff;
-          border-bottom-color: rgb(255 255 255 / 60%);
-          border-radius: .4rem .4rem 0 0;
+          border-bottom-color: var(--header-highlight, rgb(255 255 255 / 75%));
+          border-radius: .5rem .5rem 0 0;
+          transform: translateY(-1px);
         }
         .ek-wmg-link[aria-current="page"] {
           color: var(--header-highlight, #b9ffea);
@@ -738,7 +699,7 @@ export function WebsiteHeader() {
           border-color: var(--header-highlight, #b9ffea);
           color: var(--header-highlight, #b9ffea);
         }
-        .ek-wmg-header :is(.ek-wmg-top-link, .ek-wmg-city-trigger, .ek-theme-trigger, .ek-wmg-link, .ek-wmg-caret, .ek-wmg-icon-btn, .ek-wmg-login-btn):focus-visible {
+        .ek-wmg-header :is(.ek-wmg-top-link, .ek-theme-trigger, .ek-wmg-link, .ek-wmg-caret, .ek-wmg-icon-btn, .ek-wmg-login-btn):focus-visible {
           outline: 2px solid var(--header-highlight, #b9ffea);
           outline-offset: 3px;
         }
@@ -799,7 +760,6 @@ export function WebsiteHeader() {
           white-space: nowrap;
         }
 
-        .ek-dropdown-wrap { position: relative; }
         .ek-popover {
           position: absolute;
           top: calc(100% + 0.5rem);
@@ -1009,20 +969,6 @@ export function WebsiteHeader() {
           .ek-wmg-tagline { display: none; }
           .ek-wmg-top-right a:first-child { display: none; }
           .ek-wmg-top-right { gap: 0.8rem; }
-          .ek-wmg-city-trigger { max-width: 11rem; }
-          .ek-wmg-city-trigger span:nth-child(2) {
-            overflow: hidden;
-            text-overflow: ellipsis;
-          }
-          /* keep the city picker floating instead of pushing the top strip */
-          .ek-wmg-topbar .ek-popover {
-            position: absolute;
-            top: calc(100% + 0.5rem);
-            left: 0;
-            right: auto;
-            margin-top: 0;
-            box-shadow: var(--shadow-hover);
-          }
 
           .ek-wmg-main-inner {
             display: flex;
@@ -1046,7 +992,6 @@ export function WebsiteHeader() {
           .ek-wmg-brand-emblem { width: 46px; height: 37px; }
           .ek-wmg-top-right { gap: 0.45rem; }
           .ek-wmg-top-link { font-size: 0.72rem; }
-          .ek-wmg-city-trigger { max-width: min(8.5rem, 32vw); }
         }
         @media (max-width: 22rem) {
           .ek-wmg-brand { gap: .3rem; }
@@ -1225,7 +1170,7 @@ export function WebsiteHeader() {
         </div>
       </dialog>
 
-      {/* Tier 1: WedMeGood-style Top Strip (City Selector + Reviews + Vendor CTA + Theme) */}
+      {/* Tier 1: Utility strip (Reviews + Vendor CTA + Theme) */}
       <div className="ek-wmg-topbar" ref={topbarRef}>
         <div className="container ek-wmg-topbar-inner">
           <div className="ek-wmg-top-left">
@@ -1233,64 +1178,7 @@ export function WebsiteHeader() {
               India&apos;s Event &amp; Wedding Planning Platform
             </span>
 
-            <div className="ek-dropdown-wrap">
-              <button
-                type="button"
-                className="ek-wmg-city-trigger"
-                aria-expanded={locationOpen}
-                onClick={() => {
-                  setOpenAccountPath(null);
-                  setOpenMega(null);
-                  setOpenLocationPath(locationOpen ? null : currentPath);
-                }}
-              >
-                <span aria-hidden="true">📍</span>
-                <span>{locationLabel}</span>
-                <span aria-hidden="true" style={{ fontSize: "0.65rem" }}>▾</span>
-              </button>
 
-              <div
-                className="ek-popover ek-popover-left"
-                style={{ width: "min(21rem, calc(100vw - 1.5rem))", maxHeight: "75dvh", overflowY: "auto" }}
-                hidden={!locationOpen}
-              >
-                <div className="ek-account-header">
-                  <strong>Select Event City</strong>
-                  <span className="text-muted ek-caption">
-                    Updates vendor &amp; venue search across all pages
-                  </span>
-                </div>
-                {locationOpen && <LocationFields states={states} stateId={siteLocation.state_id}
-                  cityId={siteLocation.city_id} cityName={siteLocation.city_name}
-                  onChange={value => setSiteLocation({
-                    state_id: value.stateId || undefined,
-                    state_name: states.find(s => s.id === value.stateId)?.name,
-                    city_id: value.cityId || undefined,
-                    city_name: value.cityName || undefined,
-                  })} />}
-                <div style={{ display: "flex", gap: "0.45rem" }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    style={{ flex: 1 }}
-                    onClick={() => {
-                      setSiteLocation({});
-                      applyLocation();
-                    }}
-                  >
-                    Reset
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    style={{ flex: 1 }}
-                    onClick={applyLocation}
-                  >
-                    Apply
-                  </button>
-                </div>
-              </div>
-            </div>
           </div>
 
           <div className="ek-wmg-top-right">
@@ -1514,26 +1402,31 @@ export function WebsiteHeader() {
                     </div>
                   </div>
                   <div className="ek-wmg-mega-promo">
-                    <strong>Compare Quotes Side by Side</strong>
-                    <p>Shortlist vendors and submit one unified event brief.</p>
-                    <Link
-                      to="/package-builder"
-                      state={{ standaloneBuilder: true }}
-                      className="btn btn-primary btn-sm"
-                      onClick={closeMenus}
-                    >
-                      Build Package
-                    </Link>
-
+                    <strong>Ready-Made Vendor Packages</strong>
+                    <p>Book all-in-one multi-service packages created by verified vendors.</p>
+                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                      <Link
+                        to="/services?package=1"
+                        className="btn btn-primary btn-sm"
+                        onClick={closeMenus}
+                      >
+                        Browse Packages →
+                      </Link>
+                      <Link
+                        to="/package-builder"
+                        state={{ standaloneBuilder: true }}
+                        className="btn btn-secondary btn-sm"
+                        onClick={closeMenus}
+                      >
+                        Build Custom Plan
+                      </Link>
+                    </div>
                   </div>
                 </div>
               </div>
 
               <div className="ek-wmg-item">
-                <NavLink to="/package-builder" state={{ standaloneBuilder: true }} className="ek-wmg-link" onClick={closeMenus}>{t("nav.packages", "Packages")}</NavLink>
-              </div>
-              <div className="ek-wmg-item">
-                <NavLink to="/subscription-plans" className="ek-wmg-link" onClick={closeMenus}>{t("nav.plans", "Plans")}</NavLink>
+                <NavLink to="/subscription-plans" className="ek-wmg-link" onClick={closeMenus}>{t("nav.plans", "Pricing")}</NavLink>
               </div>
               {user && (
                 <div className="ek-wmg-item">
