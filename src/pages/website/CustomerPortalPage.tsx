@@ -719,25 +719,53 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                             {lead.customer_rejection_reason && <p>{lead.customer_rejection_reason}</p>}
                             {item.selection_status === "WAITING_CUSTOMER" && lead.customer_decision_status === "PENDING" && (
                               <>
-                                {lead.customer_decision_deadline && <p>Decide by {new Date(lead.customer_decision_deadline).toLocaleString()}</p>}
-                                {(["ACCEPT", "REJECT"] as const).map(decision => (
-                                  <button key={decision} disabled={deciding} className="btn btn-secondary btn-sm"
-                                    onClick={async () => {
-                                      const reason = decision === "REJECT"
-                                        ? window.prompt("Reject this reply and move to the next choice? Optional reason", "")
-                                        : window.confirm("Confirm this supplier and share contact details?") ? "" : null;
-                                      if (reason === null) return;
-                                      setDeciding(true);
-                                      try {
-                                        setDetail(await decideCustomerLead(lead.id, decision, reason));
-                                        await Promise.all([loadPortalLists(), loadRequestDetail(detail.id)]);
-                                      } catch (err) {
-                                        showToast(err instanceof Error ? err.message : "Decision failed.", { tone: "error" });
-                                      } finally {
-                                        setDeciding(false);
-                                      }
-                                    }}>{decision === "ACCEPT" ? "Accept and connect" : "Reject"}</button>
-                                ))}
+                                <div
+                                  role="status"
+                                  aria-label="Supplier decision prompt"
+                                  style={{
+                                    position: "fixed",
+                                    top: "6.75rem",
+                                    right: "1.25rem",
+                                    zIndex: 90,
+                                    width: "min(340px, calc(100vw - 2rem))",
+                                    padding: "1rem 1.1rem",
+                                    borderRadius: "18px",
+                                    border: "1px solid color-mix(in srgb, var(--primary) 30%, var(--border))",
+                                    background: "var(--surface)",
+                                    boxShadow: "0 14px 36px rgba(18, 22, 33, 0.16)",
+                                    display: "grid",
+                                    gap: "0.55rem",
+                                  }}
+                                >
+                                  <strong style={{ fontSize: "0.92rem", color: "var(--primary-dark)" }}>
+                                    {lead.business_name || "A supplier"} accepted your request
+                                  </strong>
+                                  {lead.customer_decision_deadline && (
+                                    <p className="ek-small text-muted" style={{ margin: 0 }}>
+                                      Decide by {new Date(lead.customer_decision_deadline).toLocaleString()}
+                                    </p>
+                                  )}
+                                  <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                                    {(["ACCEPT", "REJECT"] as const).map(decision => (
+                                      <button key={decision} disabled={deciding} className={decision === "ACCEPT" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"}
+                                        onClick={async () => {
+                                          const reason = decision === "REJECT"
+                                            ? window.prompt("Reject this reply and move to the next choice? Optional reason", "")
+                                            : window.confirm("Confirm this supplier and share contact details?") ? "" : null;
+                                          if (reason === null) return;
+                                          setDeciding(true);
+                                          try {
+                                            setDetail(await decideCustomerLead(lead.id, decision, reason));
+                                            await Promise.all([loadPortalLists(), loadRequestDetail(detail.id)]);
+                                          } catch (err) {
+                                            showToast(err instanceof Error ? err.message : "Decision failed.", { tone: "error" });
+                                          } finally {
+                                            setDeciding(false);
+                                          }
+                                        }}>{decision === "ACCEPT" ? "Accept and connect" : "Reject"}</button>
+                                    ))}
+                                  </div>
+                                </div>
                               </>
                             )}
                           </div>

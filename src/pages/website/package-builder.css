@@ -1,4 +1,4 @@
-﻿.container.ek-builder-dropdowns {
+.container.ek-builder-dropdowns {
   max-width: 92rem;
   overflow-wrap: anywhere;
   padding-block: 1.4rem 4rem;
@@ -94,4 +94,18 @@ html:has(.builder-sheet[open]) { overflow: hidden; }
 @media (min-width: 960px) and (max-width: 1250px) {
   #main-content .ek-portal .ek-wizard-grid { grid-template-columns: minmax(0, 1fr); }
   .ek-portal .ek-wizard-sidebar { position: static; max-height: none; }
+}
+
+/* Keep package builder detail modal compact so it fits without scrolling */
+.pb-modal,
+[role="dialog"].card {
+  max-height: calc(100vh - 2.5rem);
+  padding: 1rem 1.15rem;
+  gap: 0.6rem;
+}
+
+.pb-modal img,
+[role="dialog"] img {
+  max-height: clamp(115px, 20vh, 160px);
+  object-fit: cover;
 }

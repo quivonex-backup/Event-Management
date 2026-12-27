@@ -9,7 +9,13 @@ import { BackToTopButton } from "../components/ui/PlatformUI";
 
 import { formatINR } from "../api/platform";
 import { useAuth } from "../context/AuthContext";
-import { getSupplierSubscription } from "../api/platform";
+import {
+  decideCustomerLead,
+  getCustomerRequestDetail,
+  getSupplierSubscription,
+  searchCustomerRequests,
+  type CustomerRequestDetail,
+} from "../api/platform";
 import { usePackage } from "../context/PackageContext";
 import venuesHero from "../assets/hero-venues-generated.png";
 import ideasHero from "../assets/hero-ideas-generated.png";
@@ -82,6 +88,41 @@ export function WebsiteLayout() {
   const { user, portalView, isApprovedSupplier } = useAuth();
   const [needsPlanPayment, setNeedsPlanPayment] = useState(false);
   const [planBannerDismissed, setPlanBannerDismissed] = useState(false);
+  const [pendingLead, setPendingLead] = useState<{
+    requestId: number;
+    lead: NonNullable<CustomerRequestDetail["items"][number]["leads"]>[number];
+  } | null>(null);
+  const [decidingLead, setDecidingLead] = useState(false);
+
+  useEffect(() => {
+    if (!user) {
+      setPendingLead(null);
+      return;
+    }
+    let cancelled = false;
+    searchCustomerRequests({})
+      .then(async (res) => {
+        const list = Array.isArray(res) ? res : (res?.results ?? []);
+        const activeFirst = [
+          ...list.filter((r) => r.status === "SUPPLIERS_CONTACTED" || r.status === "WAITING_CUSTOMER"),
+          ...list.filter((r) => r.status !== "SUPPLIERS_CONTACTED" && r.status !== "WAITING_CUSTOMER"),
+        ];
+        for (const req of activeFirst.slice(0, 10)) {
+          const detail = await getCustomerRequestDetail(req.id).catch(() => null);
+          const lead = detail?.items
+            ?.filter((item) => item.selection_status === "WAITING_CUSTOMER")
+            .flatMap((item) => item.leads ?? [])
+            .find((l) => l.customer_decision_status === "PENDING");
+          if (lead && !cancelled) {
+            setPendingLead({ requestId: req.id, lead });
+            return;
+          }
+        }
+        if (!cancelled) setPendingLead(null);
+      })
+      .catch(() => { if (!cancelled) setPendingLead(null); });
+    return () => { cancelled = true; };
+  }, [user, pathname]);
 
   useEffect(() => {
     if (!isApprovedSupplier) {
@@ -526,6 +567,70 @@ export function WebsiteLayout() {
         style={{ "--site-hero-image": `url("${heroArtworkFor(pathname)}")` } as CSSProperties}
         tabIndex={-1}
       >
+        {pendingLead && (
+          <aside
+            role="status"
+            aria-label="Supplier decision prompt"
+            style={{
+              position: "fixed",
+              top: "6.75rem",
+              right: "1.25rem",
+              zIndex: 85,
+              width: "min(340px, calc(100vw - 2rem))",
+              padding: "1rem 1.1rem",
+              borderRadius: "18px",
+              border: "1px solid color-mix(in srgb, var(--primary) 30%, var(--border))",
+              background: "var(--surface)",
+              boxShadow: "0 14px 36px rgba(18, 22, 33, 0.16)",
+              display: "grid",
+              gap: "0.55rem",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
+              <strong style={{ fontSize: "0.92rem", color: "var(--primary-dark)" }}>
+                {pendingLead.lead.business_name || "A supplier"} accepted your request
+              </strong>
+              <button
+                type="button"
+                aria-label="Dismiss supplier decision prompt"
+                onClick={() => setPendingLead(null)}
+                style={{ background: "transparent", border: "none", color: "var(--muted)", fontSize: "1.15rem", lineHeight: 1, cursor: "pointer", padding: "0.1rem 0.25rem" }}
+              >
+                ×
+              </button>
+            </div>
+            {pendingLead.lead.customer_decision_deadline && (
+              <p className="ek-small text-muted" style={{ margin: 0 }}>
+                Decide by {new Date(pendingLead.lead.customer_decision_deadline).toLocaleString()}
+              </p>
+            )}
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              {(["ACCEPT", "REJECT"] as const).map((decision) => (
+                <button
+                  key={decision}
+                  type="button"
+                  disabled={decidingLead}
+                  className={decision === "ACCEPT" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"}
+                  onClick={async () => {
+                    const reason = decision === "REJECT"
+                      ? window.prompt("Reject this reply and move to the next choice? Optional reason", "")
+                      : window.confirm("Confirm this supplier and share contact details?") ? "" : null;
+                    if (reason === null) return;
+                    setDecidingLead(true);
+                    try {
+                      await decideCustomerLead(pendingLead.lead.id, decision, reason);
+                      setPendingLead(null);
+                    } finally {
+                      setDecidingLead(false);
+                    }
+                  }}
+                >
+                  {decision === "ACCEPT" ? "Accept and connect" : "Reject"}
+                </button>
+              ))}
+            </div>
+          </aside>
+        )}
         {isApprovedSupplier && needsPlanPayment && !planBannerDismissed && !pathname.startsWith("/supplier/subscription") && (
           <aside
             role="status"

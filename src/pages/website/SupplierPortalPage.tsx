@@ -2335,9 +2335,6 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                               An active subscription is required to accept or quote this lead.
                             </p>
                           )}
-                          <button type="button" className="btn btn-primary btn-sm" disabled={subStatus?.has_active_plan === false} onClick={() => setQuoteDrawerOpen(true)}>
-                            💬 Send Quote
-                          </button>
                           <button
                             type="button"
                             className="btn btn-accent btn-sm"

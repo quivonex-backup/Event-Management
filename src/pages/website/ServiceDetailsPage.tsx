@@ -38,6 +38,7 @@ export function ServiceDetailsPage() {
   const {
     shortlistIds,
     toggleShortlist,
+    items,
     addItem,
     details,
     updateDetails,
@@ -653,7 +654,14 @@ export function ServiceDetailsPage() {
               <small className="sd-note">Estimate only. Confirm inclusions and any additional costs with the supplier.</small>
 
               <button type="button" className="sd-go" onClick={handleBuildWithListing}>Continue to package builder →</button>
-              <button type="button" className="sd-go sd-alt" onClick={handleAddToPackage}>+ Add to cart</button>
+              <button
+                type="button"
+                className="sd-go sd-alt"
+                onClick={handleAddToPackage}
+                style={items.some((item) => item.listing.id === listing.id) ? { background: "var(--soft)", borderColor: "var(--primary)", color: "var(--primary-dark)" } : undefined}
+              >
+                {items.some((item) => item.listing.id === listing.id) ? "✓ Added to cart" : "+ Add to cart"}
+              </button>
               <small className="sd-note">Review your request before sending. Contact details unlock once our team connects you.</small>
               <div className="sd-compare"><CompareToggle listing={listing} /> <ComparisonLinks /></div>
               <Link to="/contact" className="sd-report">Report an existing issue during the payment process</Link>
