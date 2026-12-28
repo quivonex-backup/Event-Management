@@ -352,6 +352,8 @@ class _PlaceFieldsState extends ConsumerState<PlaceFields> {
         value: widget.city?.label,
         icon: Icons.search_rounded,
         error: widget.cityError,
+        validator: (_) =>
+            widget.city == null ? 'Choose the city or village.' : null,
         onTap: _pickCity,
       ),
     ],

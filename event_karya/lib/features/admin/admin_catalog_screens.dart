@@ -525,10 +525,6 @@ class _RowFormState extends ConsumerState<_RowForm> with FormErrors {
         };
 
   Future<void> _save() async {
-    if (_isPincode && _city == null) {
-      setState(() => errors = {'city_id': 'Choose the city.'});
-      return;
-    }
     final done = await submitForm(
       () => ref
           .read(adminRepositoryProvider)
@@ -561,6 +557,8 @@ class _RowFormState extends ConsumerState<_RowForm> with FormErrors {
               value: _city?.label,
               icon: Icons.search_rounded,
               error: errors['city_id'],
+              validator: (_) =>
+                  _city == null ? 'Choose the city or village.' : null,
               onTap: () async {
                 final city = await pickCity(context);
                 if (city != null) setState(() => _city = city);
@@ -580,7 +578,7 @@ class _RowFormState extends ConsumerState<_RowForm> with FormErrors {
               maxLength: 100,
               capital: TextCapitalization.words,
               error: errors['name'],
-              validator: (value) => Validators.required(value, 'Name'),
+              validator: (value) => Validators.title(value, 'Name'),
             ),
           if (states.isNotEmpty)
             AppDropdown<int>(
@@ -599,7 +597,7 @@ class _RowFormState extends ConsumerState<_RowForm> with FormErrors {
               maxLength: 5,
               capital: TextCapitalization.characters,
               error: errors['code'],
-              validator: (value) => Validators.required(value, 'Short code'),
+              validator: (value) => Validators.title(value, 'Short code'),
             ),
             AppField(
               controller: _gst,
@@ -618,7 +616,7 @@ class _RowFormState extends ConsumerState<_RowForm> with FormErrors {
               controller: _about,
               label: 'Description (optional)',
               lines: 2,
-              maxLength: 500,
+              maxLength: 255,
               capital: TextCapitalization.sentences,
               error: errors['description'],
             ),

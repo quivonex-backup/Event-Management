@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
+import '../../../core/utils/validators.dart';
 import '../../../shared/components/device_actions.dart';
 import '../../../shared/widgets/async_view.dart';
 import '../../../shared/widgets/feedback.dart';
@@ -79,7 +80,8 @@ class InvitationScreen extends ConsumerStatefulWidget {
   ConsumerState<InvitationScreen> createState() => _InvitationScreenState();
 }
 
-class _InvitationScreenState extends ConsumerState<InvitationScreen> {
+class _InvitationScreenState extends ConsumerState<InvitationScreen>
+    with FormErrors {
   static const _fallbackEvents = [
     'Wedding',
     'Engagement',
@@ -106,8 +108,8 @@ class _InvitationScreenState extends ConsumerState<InvitationScreen> {
   }
 
   Future<void> _share() async {
-    if (_names.text.trim().isEmpty || _date == null) {
-      showToast(context, 'Add the names and the date first.', error: true);
+    if (!validateForm()) {
+      showToast(context, 'Please check the marked fields.', error: true);
       return;
     }
     final boundary =
@@ -143,109 +145,118 @@ class _InvitationScreenState extends ConsumerState<InvitationScreen> {
         children: [
           PageWidth(
             max: 520,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                RepaintBoundary(
-                  key: _card,
-                  child: InvitationCard(
-                    design: _design,
-                    event: _event,
-                    names: _names.text.trim(),
-                    venue: _venue.text.trim(),
-                    date: _date,
-                    saveTheDate: _saveTheDate,
+            child: Form(
+              key: formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  RepaintBoundary(
+                    key: _card,
+                    child: InvitationCard(
+                      design: _design,
+                      event: _event,
+                      names: _names.text.trim(),
+                      venue: _venue.text.trim(),
+                      date: _date,
+                      saveTheDate: _saveTheDate,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  height: 104,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: designs.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 10),
-                    itemBuilder: (context, index) {
-                      final design = designs[index];
-                      final active = design == _design;
-                      return Semantics(
-                        button: true,
-                        selected: active,
-                        label: design,
-                        child: GestureDetector(
-                          onTap: () => setState(() => _design = design),
-                          child: Container(
-                            padding: const EdgeInsets.all(3),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                width: 2,
-                                color: active
-                                    ? context.scheme.primary
-                                    : Colors.transparent,
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    height: 104,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: designs.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 10),
+                      itemBuilder: (context, index) {
+                        final design = designs[index];
+                        final active = design == _design;
+                        return Semantics(
+                          button: true,
+                          selected: active,
+                          label: design,
+                          child: GestureDetector(
+                            onTap: () => setState(() => _design = design),
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  width: 2,
+                                  color: active
+                                      ? context.scheme.primary
+                                      : Colors.transparent,
+                                ),
                               ),
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.asset(
-                                InvitationCard.artwork(design),
-                                width: 75,
-                                fit: BoxFit.cover,
-                                cacheWidth: 220,
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Image.asset(
+                                  InvitationCard.artwork(design),
+                                  width: 75,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 220,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
-                ),
-                const SizedBox(height: 18),
-                AppDropdown<String>(
-                  label: 'Event',
-                  value: _event,
-                  options: {for (final event in events) event: event},
-                  onChanged: (value) => setState(() {
-                    _event = value!;
-                    if (!_designsFor(_event).contains(_design)) {
-                      _design = _designsFor(_event).first;
-                    }
-                  }),
-                ),
-                AppField(
-                  controller: _names,
-                  label: 'Names',
-                  hint: 'Veera & Aarav',
-                  maxLength: 60,
-                  capital: TextCapitalization.words,
-                  onChanged: (_) => setState(() {}),
-                ),
-                DateField(
-                  label: 'Date',
-                  value: _date,
-                  first: DateTime.now(),
-                  onChanged: (value) => setState(() => _date = value),
-                ),
-                AppField(
-                  controller: _venue,
-                  label: 'Place',
-                  hint: 'Udaipur, Rajasthan',
-                  maxLength: 80,
-                  capital: TextCapitalization.words,
-                  onChanged: (_) => setState(() {}),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Save the date card'),
-                  value: _saveTheDate,
-                  onChanged: (value) => setState(() => _saveTheDate = value),
-                ),
-                const SizedBox(height: 8),
-                BusyButton(
-                  label: 'Share the card',
-                  icon: Icons.ios_share_rounded,
-                  onPressed: _share,
-                ),
-              ],
+                  const SizedBox(height: 18),
+                  AppDropdown<String>(
+                    label: 'Event',
+                    value: _event,
+                    options: {for (final event in events) event: event},
+                    onChanged: (value) => setState(() {
+                      _event = value!;
+                      if (!_designsFor(_event).contains(_design)) {
+                        _design = _designsFor(_event).first;
+                      }
+                    }),
+                  ),
+                  AppField(
+                    controller: _names,
+                    label: 'Names',
+                    hint: 'Veera & Aarav',
+                    maxLength: 60,
+                    capital: TextCapitalization.words,
+                    validator: (value) => (value ?? '').trim().isEmpty
+                        ? 'Add the names.'
+                        : Validators.title(value, 'This text'),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  DateField(
+                    label: 'Date',
+                    value: _date,
+                    first: DateTime.now(),
+                    validator: (value) =>
+                        value == null ? 'Choose the date.' : null,
+                    onChanged: (value) => setState(() => _date = value),
+                  ),
+                  AppField(
+                    controller: _venue,
+                    label: 'Place',
+                    hint: 'Udaipur, Rajasthan',
+                    maxLength: 80,
+                    capital: TextCapitalization.words,
+                    validator: (value) => Validators.title(value, 'Place'),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Save the date card'),
+                    value: _saveTheDate,
+                    onChanged: (value) => setState(() => _saveTheDate = value),
+                  ),
+                  const SizedBox(height: 8),
+                  BusyButton(
+                    label: 'Share the card',
+                    icon: Icons.ios_share_rounded,
+                    onPressed: _share,
+                  ),
+                ],
+              ),
             ),
           ),
         ],

@@ -144,7 +144,7 @@ class _BroadcastScreenState extends ConsumerState<BroadcastScreen>
   }
 
   Future<void> _send() async {
-    if (!formKey.currentState!.validate()) return;
+    if (!validateForm()) return;
     final sure = await confirmDialog(
       context,
       title: 'Send to ${_audiences[_audience]!.toLowerCase()}?',
@@ -196,7 +196,7 @@ class _BroadcastScreenState extends ConsumerState<BroadcastScreen>
                 maxLength: 150,
                 capital: TextCapitalization.sentences,
                 error: errors['title'],
-                validator: (value) => Validators.required(value, 'Title'),
+                validator: (value) => Validators.title(value, 'Title'),
               ),
               AppField(
                 controller: _body,
@@ -205,7 +205,7 @@ class _BroadcastScreenState extends ConsumerState<BroadcastScreen>
                 maxLength: 2000,
                 capital: TextCapitalization.sentences,
                 error: errors['body'],
-                validator: (value) => Validators.required(value, 'Message'),
+                validator: (value) => Validators.title(value, 'Message'),
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

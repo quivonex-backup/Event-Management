@@ -123,6 +123,9 @@ class _ReportState extends ConsumerState<_Report> {
     _data = _load();
   });
 
+  DateTime? _day(String name) =>
+      _filters[name] == null ? null : DateTime.parse('${_filters[name]}');
+
   Widget _filter(ReportFilter filter) {
     final value = _filters[filter.name];
     final label = humanize(filter.name);
@@ -130,7 +133,11 @@ class _ReportState extends ConsumerState<_Report> {
       return DateField(
         label: label,
         value: value == null ? null : DateTime.parse('$value'),
-        last: DateTime.now(),
+        // The server refuses a range that ends before it starts.
+        first: filter.name == 'date_to' ? _day('date_from') : null,
+        last: filter.name == 'date_from'
+            ? _day('date_to') ?? DateTime.now()
+            : DateTime.now(),
         clearable: true,
         onChanged: (date) =>
             _set(filter.name, date == null ? null : apiDate(date)),

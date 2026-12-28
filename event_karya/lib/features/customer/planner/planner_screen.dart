@@ -394,18 +394,8 @@ class _DetailsStepState extends ConsumerState<_DetailsStep> with FormErrors {
       notes: _notes.text.trim(),
       items: ref.read(plannerProvider).items,
     );
-    final valid = formKey.currentState!.validate();
-    setState(
-      () => errors = {
-        if (!widget.place) ...{
-          if (_plan.eventType == null) 'event': 'Choose an event type.',
-          if (_plan.date == null) 'date': 'Choose the date.',
-        } else if (_plan.city == null)
-          'city': 'Choose the city or village.',
-      },
-    );
     ref.read(plannerProvider.notifier).setDetails(_plan);
-    return valid && errors.isEmpty;
+    return validateForm();
   }
 
   Future<void> _pickTime({required bool start}) async {
@@ -462,7 +452,8 @@ class _DetailsStepState extends ConsumerState<_DetailsStep> with FormErrors {
                 for (final event in events.value ?? <Named>[])
                   event: event.name,
               },
-              error: errors['event'],
+              validator: (value) =>
+                  value == null ? 'Choose an event type.' : null,
               onChanged: (value) =>
                   setState(() => _plan = _plan.copyWith(eventType: value)),
             ),
@@ -470,7 +461,12 @@ class _DetailsStepState extends ConsumerState<_DetailsStep> with FormErrors {
               label: 'Event date',
               value: _plan.date,
               first: DateTime.now().add(const Duration(days: 1)),
-              error: errors['date'],
+              validator: (value) => value == null
+                  ? 'Choose the date.'
+                  // A saved plan can hold a date that has passed.
+                  : DateUtils.dateOnly(value).isAfter(DateTime.now())
+                  ? null
+                  : 'Choose a date from tomorrow.',
               onChanged: (value) =>
                   setState(() => _plan = _plan.copyWith(date: () => value)),
             ),
@@ -532,6 +528,10 @@ class _DetailsStepState extends ConsumerState<_DetailsStep> with FormErrors {
                       icon: Icons.schedule_rounded,
                       enabled: timing.start.isNotEmpty,
                       helper: timing.endsNextDay ? 'Next day' : null,
+                      validator: (value) =>
+                          timing.start.isNotEmpty && value == timing.start
+                          ? 'Choose another time than the start.'
+                          : null,
                       onTap: () => _pickTime(start: false),
                     ),
                   ),
@@ -549,9 +549,8 @@ class _DetailsStepState extends ConsumerState<_DetailsStep> with FormErrors {
               key: ValueKey(_plan.city?.stateId),
               city: _plan.city,
               pincode: _pincode,
-              pincodeLabel: 'Venue pincode',
+              pincodeLabel: 'Venue pincode (needed to send)',
               pincodeOptional: true,
-              cityError: errors['city'],
               onCity: (city) =>
                   setState(() => _plan = _plan.copyWith(city: () => city)),
             ),
@@ -949,6 +948,9 @@ class QuantityStepper extends StatelessWidget {
     action: 'Set',
     initial: '$value',
     maxLength: 4,
+    digits: AppField.digits(4),
+    validator: (value) =>
+        Validators.wholeNumber(value, min: 1, max: Limits.maxQuantity),
     onSubmit: (text) async {
       final number = int.tryParse(text);
       if (number != null) onChanged(number.clamp(1, Limits.maxQuantity));

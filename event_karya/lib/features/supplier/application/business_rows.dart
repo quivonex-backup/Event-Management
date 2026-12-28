@@ -252,13 +252,13 @@ class _BusinessCard extends StatelessWidget {
               child: TextFormField(
                 initialValue: row.category,
                 maxLength: 100,
+                autovalidateMode: AutovalidateMode.onUserInteractionIfError,
                 textCapitalization: TextCapitalization.words,
                 decoration: const InputDecoration(
                   labelText: 'Name of the category',
                   counterText: '',
                 ),
-                validator: (value) =>
-                    Validators.required(value, 'The category'),
+                validator: (value) => Validators.title(value, 'The category'),
                 onChanged: (value) {
                   row
                     ..typed = true
@@ -268,7 +268,7 @@ class _BusinessCard extends StatelessWidget {
             ),
           AppField(
             controller: row.details,
-            label: 'What is included',
+            label: 'What is included (optional)',
             hint: 'Hours, team, equipment, menu',
             lines: 2,
             maxLength: 1000,

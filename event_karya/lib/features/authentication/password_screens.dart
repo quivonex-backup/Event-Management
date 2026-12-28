@@ -186,15 +186,22 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen>
                 obscure: true,
                 autofill: const [AutofillHints.newPassword],
                 error: errors['new_password'],
-                validator: Validators.password,
+                validator: (value) =>
+                    Validators.password(value) ??
+                    (value == _old.text
+                        ? 'Choose a password that is different from the old one.'
+                        : null),
               ),
               AppField(
                 controller: _again,
                 label: 'New password again',
                 obscure: true,
                 action: TextInputAction.done,
-                validator: (value) =>
-                    value == _next.text ? null : 'The passwords do not match.',
+                validator: (value) => (value ?? '').isEmpty
+                    ? 'Enter the new password again.'
+                    : value == _next.text
+                    ? null
+                    : 'The passwords do not match.',
               ),
               const SizedBox(height: 6),
               BusyButton(label: 'Change password', onPressed: _save),

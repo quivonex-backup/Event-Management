@@ -237,7 +237,7 @@ class _NewTicketScreenState extends ConsumerState<NewTicketScreen>
                 maxLength: 150,
                 capital: TextCapitalization.sentences,
                 error: errors['subject'],
-                validator: (value) => Validators.required(value, 'A subject'),
+                validator: (value) => Validators.title(value, 'A subject'),
               ),
               AppField(
                 controller: _message,
@@ -247,7 +247,7 @@ class _NewTicketScreenState extends ConsumerState<NewTicketScreen>
                 maxLength: 5000,
                 capital: TextCapitalization.sentences,
                 error: errors['message'],
-                validator: (value) => Validators.required(value, 'A message'),
+                validator: (value) => Validators.title(value, 'A message'),
               ),
               _AttachmentPicker(
                 file: _file,
@@ -505,6 +505,7 @@ class _ReplyBarState extends ConsumerState<_ReplyBar> {
   final _text = TextEditingController();
   UploadFile? _file;
   bool _busy = false;
+  bool _missing = false;
 
   @override
   void dispose() {
@@ -514,7 +515,11 @@ class _ReplyBarState extends ConsumerState<_ReplyBar> {
 
   Future<void> _send() async {
     final text = _text.text.trim();
-    if (text.isEmpty || _busy) return;
+    if (_busy) return;
+    if (text.isEmpty) {
+      setState(() => _missing = true);
+      return;
+    }
     setState(() => _busy = true);
     final sent = await runAction(context, () async {
       await ref
@@ -577,8 +582,12 @@ class _ReplyBarState extends ConsumerState<_ReplyBar> {
                       maxLines: 5,
                       maxLength: 5000,
                       textCapitalization: TextCapitalization.sentences,
-                      decoration: const InputDecoration(
+                      onChanged: (_) {
+                        if (_missing) setState(() => _missing = false);
+                      },
+                      decoration: InputDecoration(
                         hintText: 'Write a reply',
+                        errorText: _missing ? 'Write a message first.' : null,
                         counterText: '',
                       ),
                     ),

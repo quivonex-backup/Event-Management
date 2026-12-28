@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/constants/app_config.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
@@ -202,21 +203,26 @@ class _ListingFormState extends ConsumerState<_ListingForm> with FormErrors {
 
   Future<void> _save() async {
     if (_isPackage) _category = _packageCategory();
+    // The fields show their own messages. These have no field.
     final chosen = {
-      if (_category == null)
-        'category_id': _isPackage
-            ? 'Choose at least one category from the list.'
-            : 'Choose the category.',
+      if (_category == null && _isPackage)
+        'category_id': 'Choose at least one category from the list.',
       if (!_allCities && _cities.isEmpty)
         'city_ids': _isVenue
             ? 'Choose the city of this venue.'
             : 'Choose at least one city, or all cities.',
-      if (_isVenue && _setting.isEmpty) 'setting': 'Choose the setting.',
+      if (!_allCities && _cities.length > Limits.citiesPerListing)
+        'city_ids':
+            'Choose up to ${Limits.citiesPerListing} cities, or all cities.',
     };
     if (chosen.isNotEmpty) {
-      formKey.currentState!.validate();
+      final valid = validateForm();
       setState(() => errors = chosen);
-      showToast(context, chosen.values.first, error: true);
+      showToast(
+        context,
+        valid ? chosen.values.first : 'Please check the marked fields.',
+        error: true,
+      );
       return;
     }
     late ListingDetail saved;
@@ -251,6 +257,22 @@ class _ListingFormState extends ConsumerState<_ListingForm> with FormErrors {
       router.pushReplacement('/supplier/listing/${saved.id}');
       await router.push('/supplier/listing/${saved.id}/media');
     }
+  }
+
+  /// Menus, venue details and package rows are sent inside the description.
+  String? _checkDescription(String? value) {
+    final problem = Validators.title(value, 'This text');
+    if (problem != null) return problem;
+    final text = _text().encode();
+    final length = _isPackage
+        ? PackageText.write(text, [
+            for (final row in _services) row.value,
+          ]).length
+        : text.length;
+    return length > Limits.listingText
+        ? 'All texts of this listing together are '
+              '${length - Limits.listingText} letters too long.'
+        : null;
   }
 
   ListingText _text() => ListingText(
@@ -339,6 +361,8 @@ class _ListingFormState extends ConsumerState<_ListingForm> with FormErrors {
                       category: category.name,
                   },
                   error: errors['category_id'],
+                  validator: (value) =>
+                      value == null ? 'Choose the category.' : null,
                   onChanged: _chooseCategory,
                 ),
               AppField(
@@ -353,11 +377,11 @@ class _ListingFormState extends ConsumerState<_ListingForm> with FormErrors {
                     : _isVenue
                     ? 'Grand Garden Banquet Hall'
                     : 'Candid wedding photography',
-                maxLength: 200,
+                maxLength: 150,
                 capital: TextCapitalization.words,
                 error: errors['title'],
                 validator: (value) =>
-                    Validators.required(value, _isVenue ? 'Name' : 'Title'),
+                    Validators.title(value, _isVenue ? 'Name' : 'Title'),
               ),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -394,7 +418,7 @@ class _ListingFormState extends ConsumerState<_ListingForm> with FormErrors {
                 maxLength: 4000,
                 capital: TextCapitalization.sentences,
                 error: errors['description'],
-                validator: (value) => Validators.required(value, 'This text'),
+                validator: _checkDescription,
               ),
               if (_isVenue) ..._venueFields(context),
               if (_perPlate) ..._menuFields(context),
@@ -472,7 +496,7 @@ class _ListingFormState extends ConsumerState<_ListingForm> with FormErrors {
         hint: 'Banquet hall, lawn, resort',
         maxLength: 80,
         capital: TextCapitalization.sentences,
-        validator: (value) => Validators.required(value, 'Venue type'),
+        validator: (value) => Validators.title(value, 'Venue type'),
         suffix: types.isEmpty
             ? null
             : IconButton(
@@ -497,7 +521,7 @@ class _ListingFormState extends ConsumerState<_ListingForm> with FormErrors {
           'Outdoor': 'Outdoor',
           'Indoor and outdoor': 'Indoor and outdoor',
         },
-        error: errors['setting'],
+        validator: (value) => value == null ? 'Choose the setting.' : null,
         onChanged: (value) => setState(() => _setting = value!),
       ),
       AppField(
@@ -514,7 +538,7 @@ class _ListingFormState extends ConsumerState<_ListingForm> with FormErrors {
         lines: 2,
         maxLength: 300,
         capital: TextCapitalization.sentences,
-        validator: (value) => Validators.required(value, 'Address'),
+        validator: (value) => Validators.title(value, 'Address'),
       ),
       rate(_veg, ListingText.vegLabel),
       rate(_nonVeg, ListingText.nonVegLabel),
@@ -536,7 +560,7 @@ class _ListingFormState extends ConsumerState<_ListingForm> with FormErrors {
             label: 'Menu name',
             maxLength: 120,
             capital: TextCapitalization.words,
-            validator: (value) => Validators.required(value, 'Menu name'),
+            validator: (value) => Validators.title(value, 'Menu name'),
           ),
           AppField(
             controller: row.second,
@@ -581,7 +605,7 @@ class _ListingFormState extends ConsumerState<_ListingForm> with FormErrors {
             label: 'Venue or area',
             maxLength: 120,
             capital: TextCapitalization.words,
-            validator: (value) => Validators.required(value, 'Venue or area'),
+            validator: (value) => Validators.title(value, 'Venue or area'),
           ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,

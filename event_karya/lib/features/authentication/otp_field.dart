@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/validators.dart';
 
-class OtpField extends StatelessWidget {
+class OtpField extends StatefulWidget {
   const OtpField({
     super.key,
     required this.controller,
@@ -19,10 +19,23 @@ class OtpField extends StatelessWidget {
   final VoidCallback? onDone;
 
   @override
+  State<OtpField> createState() => _OtpFieldState();
+}
+
+class _OtpFieldState extends State<OtpField> {
+  late String? _serverError = widget.error;
+
+  @override
+  void didUpdateWidget(OtpField old) {
+    super.didUpdateWidget(old);
+    if (old.error != widget.error) _serverError = widget.error;
+  }
+
+  @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 14),
     child: TextFormField(
-      controller: controller,
+      controller: widget.controller,
       keyboardType: TextInputType.number,
       autofillHints: const [AutofillHints.oneTimeCode],
       inputFormatters: [
@@ -34,14 +47,16 @@ class OtpField extends StatelessWidget {
         letterSpacing: 12,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
+      autovalidateMode: AutovalidateMode.onUserInteractionIfError,
       validator: Validators.otp,
       decoration: InputDecoration(
         hintText: '••••••',
-        errorText: error,
+        errorText: _serverError,
         semanticCounterText: '',
       ),
       onChanged: (value) {
-        if (value.length == 6) onDone?.call();
+        if (_serverError != null) setState(() => _serverError = null);
+        if (value.length == 6) widget.onDone?.call();
       },
     ),
   );

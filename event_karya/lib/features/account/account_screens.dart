@@ -454,21 +454,30 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> with FormErrors {
               capital: TextCapitalization.words,
               error: errors['first_name'] ?? errors['full_name'],
               maxLength: 150,
-              validator: (value) => Validators.required(value, 'First name'),
+              validator: (value) =>
+                  Validators.personName(value, label: 'First name', min: 1),
             ),
             AppField(
               controller: _last,
-              label: 'Last name',
+              label: 'Last name (optional)',
               capital: TextCapitalization.words,
               error: errors['last_name'],
               maxLength: 150,
+              validator: (value) => Validators.personName(
+                value,
+                label: 'Last name',
+                min: 1,
+                optional: true,
+              ),
             ),
             AppField(
               controller: _phone,
               label: 'Phone number',
               keyboard: TextInputType.phone,
               error: errors['phone'],
-              validator: (value) => Validators.phone(value, optional: true),
+              // Customers and suppliers are called on it, as on the website.
+              validator: (value) =>
+                  Validators.phone(value, optional: widget.profile == null),
             ),
             InfoRow('Email', widget.user.email),
             if (widget.profile != null) ...[
@@ -483,7 +492,6 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> with FormErrors {
               PlaceFields(
                 city: _city,
                 pincode: _pincode,
-                pincodeOptional: true,
                 cityError: errors['city_id'],
                 pincodeError: errors['pincode'],
                 onCity: (city) => setState(() => _city = city),
@@ -492,8 +500,10 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> with FormErrors {
                 controller: _address,
                 label: 'Address',
                 lines: 2,
+                maxLength: 500,
                 capital: TextCapitalization.sentences,
                 error: errors['address'],
+                validator: (value) => Validators.title(value, 'Address'),
               ),
             ],
             const SizedBox(height: 8),

@@ -45,5 +45,10 @@ abstract final class Limits {
   static const maxQuantity = 1000;
   static const maxGuests = 100000;
   static const maxBudget = 9999999999.0;
+
+  /// Listing, package and plan prices.
+  static const maxPrice = 99999999.99;
+  static const listingText = 5000;
+  static const citiesPerListing = 100;
   static const suppliersPerService = 20;
 }
