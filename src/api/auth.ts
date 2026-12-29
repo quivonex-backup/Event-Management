@@ -144,10 +144,23 @@ export async function logout(sessionType: SessionType = "user"): Promise<void> {
   if (getSession(sessionType)?.refresh === session?.refresh) clearSession(sessionType);
 }
 
+const inFlightCurrentUser = new Map<SessionType, Promise<AuthUser>>();
+
 export function getCurrentUser(
   sessionType: SessionType = "user",
   signal?: AbortSignal,
 ): Promise<AuthUser> {
+  if (!signal) {
+    const existing = inFlightCurrentUser.get(sessionType);
+    if (existing) return existing;
+    const request = apiRequest<AuthUser>("auth/me/", {
+      session: sessionType,
+    }).finally(() => {
+      inFlightCurrentUser.delete(sessionType);
+    });
+    inFlightCurrentUser.set(sessionType, request);
+    return request;
+  }
   return apiRequest<AuthUser>("auth/me/", {
     session: sessionType,
     signal,

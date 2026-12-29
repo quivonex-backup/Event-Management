@@ -91,9 +91,9 @@ export function WebsiteFooter() {
         }
         .ek-footer {
           margin-top: auto;
-          background: var(--surface);
+          background: linear-gradient(180deg, color-mix(in srgb, var(--soft) 52%, var(--surface)) 0%, var(--surface) 100%);
           color: var(--text);
-          border-top: 1px solid var(--border);
+          border-top: 3px solid var(--primary);
         }
         .ek-footer-main > * {
           animation: ekFooterUp 460ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
@@ -193,13 +193,16 @@ export function WebsiteFooter() {
         }
 
         .ek-social-pill:hover {
-          border-color: var(--plum);
-          color: var(--plum);
+          background: var(--primary);
+          border-color: var(--primary);
+          color: #ffffff;
           transform: translateY(-2px);
         }
 
         .ek-footer-heading {
           margin: 0 0 0.85rem;
+          padding-bottom: 0.4rem;
+          border-bottom: 1px solid color-mix(in srgb, var(--primary) 16%, transparent);
           font-family: var(--font-display);
           font-size: 1.05rem;
           font-weight: 700;

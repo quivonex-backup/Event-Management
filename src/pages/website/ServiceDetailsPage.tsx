@@ -229,11 +229,6 @@ export function ServiceDetailsPage() {
     ? [listing.cities[0].name, listing.cities[0].state].filter(Boolean).join(", ")
     : "";
   const city = venueCity || listingCity || [listing?.supplier?.city || listing?.supplier_city, listing?.supplier?.state].filter(Boolean).join(", ");
-  const supplierPhone = listing?.supplier?.whatsapp_number || listing?.supplier?.phone || listing?.supplier?.phone_number || listing?.supplier?.mobile || "";
-  const supplierPhoneDigits = supplierPhone.replace(/\D/g, "");
-  const whatsappNumber = supplierPhoneDigits.length === 10 ? `91${supplierPhoneDigits}` : supplierPhoneDigits;
-  const dialNumber = supplierPhoneDigits.length === 10 ? `+91${supplierPhoneDigits}` : `+${supplierPhoneDigits}`;
-  const contactMessage = encodeURIComponent(`Hi ${name || listing?.title || "there"}, I’m interested in your event service.`);
   const rating = reviewSummary?.average ?? listing?.rating_average;
   const count = reviewSummary?.count ?? listing?.rating_count ?? reviews.length;
   const unit = formatPriceUnit(listing?.price_unit);
@@ -331,33 +326,54 @@ export function ServiceDetailsPage() {
         <article>
           {/* Identity card */}
           <header className="sd-ident">
-            <div>
-              {listing.is_package && listing.package_businesses?.length ? (
-                listing.package_businesses
-                  .map((b) => b.category)
-                  .filter(Boolean)
-                  .map((cat, idx) => (
-                    <span key={idx} className="sd-pill">{cat}</span>
-                  ))
-              ) : (
-                <span className="sd-pill">{listing.category.name}</span>
-              )}
-              <span className="sd-pill sd-ok">✓ KYC Verified</span>
-              <h1>{name || listing.title}</h1>
-              {city && (
-                <a href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(city)} target="_blank" rel="noreferrer">
-                  📍 {city} · View map ↗
-                </a>
-              )}
+            <div className="sd-ident-lead">
+              <div className="sd-ident-thumb" aria-hidden="true">
+                <img
+                  src={portfolioImages[0]?.url || sampleImage(`${listing.category.name} ${listing.title}`)}
+                  alt=""
+                />
+              </div>
+              <div className="sd-ident-info">
+                <div className="sd-ident-pills">
+                  {listing.is_package && listing.package_businesses?.length ? (
+                    listing.package_businesses
+                      .map((b) => b.category)
+                      .filter(Boolean)
+                      .map((cat, idx) => (
+                        <span key={idx} className="sd-pill">{cat}</span>
+                      ))
+                  ) : (
+                    <span className="sd-pill">{listing.category.name}</span>
+                  )}
+                  <span className="sd-pill sd-ok">✓ KYC Verified</span>
+                </div>
+                <h1>{name || listing.title}</h1>
+                {city && (
+                  <a className="sd-ident-loc" href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(city)} target="_blank" rel="noreferrer">
+                    📍 {city} · View map ↗
+                  </a>
+                )}
+                <div className="sd-ident-meta">
+                  <a href="#reviews" className="sd-meta-item sd-meta-rating">
+                    {rating != null ? (
+                      <><b>★ {Number(rating).toFixed(1)}</b> <span>({count} {count === 1 ? "review" : "reviews"})</span></>
+                    ) : (
+                      <><b>★ New</b> <span>vendor</span></>
+                    )}
+                  </a>
+                  <span className="sd-meta-item">
+                    {listing.is_package ? "📦 Ready-Made Package" : `🏷 ${listing.category.name}`}
+                  </span>
+                </div>
+              </div>
             </div>
             <div className="sd-ident-side">
               <button type="button" className="sd-btn" aria-pressed={saved} onClick={() => toggleShortlist(listing.id, listing.business_name)}>
                 {saved ? "♥ Saved" : "♡ Shortlist"}
               </button>
               <button type="button" className="sd-btn" onClick={share}>↗ Share</button>
-              <a href="#reviews" className="sd-score">
-                {rating != null ? <b>★ {Number(rating).toFixed(1)}</b> : <b>New</b>}
-                <small>{rating != null ? `${count} ${count === 1 ? "review" : "reviews"}` : "Vendor"}</small>
+              <a href="#enquiry" className="sd-btn sd-btn-quote">
+                Request a quote
               </a>
             </div>
             <div className="sd-ident-contact" aria-label="Contact this supplier">
@@ -376,7 +392,18 @@ export function ServiceDetailsPage() {
           <div className="sd-grid">
             <main>
               <section id="projects" className="sd-sec">
-                <h2>Portfolio</h2>
+                <div className="sd-portfolio-head">
+                  <h2>Portfolio</h2>
+                  {portfolioImages.length > 0 && (
+                    <button
+                      type="button"
+                      className="sd-all-photos-link"
+                      onClick={() => { setVideos(false); setLightboxIndex(0); }}
+                    >
+                      All Photos ({portfolioImages.length}) →
+                    </button>
+                  )}
+                </div>
                 {mediaCount > 0 ? (
                   <>
                     <div className="sd-chips">
@@ -523,7 +550,20 @@ export function ServiceDetailsPage() {
             <aside id="enquiry" className="sd-book">
               <small>{venue ? venueUnits[listing.price_unit] : listing.title}</small>
               <div className="sd-price">{formatINR(listing.price)} <small>{unit}</small></div>
-              <div className="sd-trust"><span>✓ Zero booking fee</span><span>⚡ Quotes in 24h</span></div>
+              <button
+                type="button"
+                className={items.some((item) => item.listingId === listing.id) ? "sd-go sd-alt" : "sd-go"}
+                onClick={handleAddToPackage}
+                style={{
+                  marginTop: "0.65rem",
+                  ...(items.some((item) => item.listingId === listing.id)
+                    ? { background: "var(--soft)", borderColor: "var(--primary)", color: "var(--primary-dark)" }
+                    : undefined),
+                }}
+              >
+                {items.some((item) => item.listingId === listing.id) ? "✓ Added to cart" : "+ Add to cart"}
+              </button>
+              <div className="sd-trust"><span>⚡ Quotes in 24h</span></div>
 
               {venue && otherRates.length > 0 && (
                 <div className="sd-rates">
@@ -654,14 +694,6 @@ export function ServiceDetailsPage() {
               <small className="sd-note">Estimate only. Confirm inclusions and any additional costs with the supplier.</small>
 
               <button type="button" className="sd-go" onClick={handleBuildWithListing}>Continue to package builder →</button>
-              <button
-                type="button"
-                className="sd-go sd-alt"
-                onClick={handleAddToPackage}
-                style={items.some((item) => item.listing.id === listing.id) ? { background: "var(--soft)", borderColor: "var(--primary)", color: "var(--primary-dark)" } : undefined}
-              >
-                {items.some((item) => item.listing.id === listing.id) ? "✓ Added to cart" : "+ Add to cart"}
-              </button>
               <small className="sd-note">Review your request before sending. Contact details unlock once our team connects you.</small>
               <div className="sd-compare"><CompareToggle listing={listing} /> <ComparisonLinks /></div>
               <Link to="/contact" className="sd-report">Report an existing issue during the payment process</Link>
@@ -670,18 +702,57 @@ export function ServiceDetailsPage() {
                 <section className="sd-sec sd-similar-section">
                   <h2>{listing.is_package ? "Similar packages" : `Similar suppliers in ${listing.category.name}`}</h2>
                   <div className="sd-scroll">
-                    {relatedListings.map(sim => (
-                      <Link key={sim.id} to={"/services/" + sim.id} className="sd-sim">
-                        {sim.cover?.file_url && sim.cover.media_type !== "VIDEO"
-                          ? <img src={sim.cover.file_url} alt={sim.title} loading="lazy" />
-                          : <img src={sampleImage(`${sim.category.name} ${sim.title}`)} alt="" loading="lazy" />}
-                        <p>
-                          <b>{sim.business_name || sim.title}</b>
-                          <small>{sim.supplier_city} {sim.rating_average != null && "★ " + Number(sim.rating_average).toFixed(1)}</small>
-                          {formatINR(sim.price)} {formatPriceUnit(sim.price_unit)}
-                        </p>
-                      </Link>
-                    ))}
+                    {relatedListings.map(sim => {
+                      const inPackage = items.some((it) => it.listingId === sim.id);
+                      const simImage = sim.cover?.file_url && sim.cover.media_type !== "VIDEO"
+                        ? sim.cover.file_url
+                        : sampleImage(`${sim.category.name} ${sim.title}`);
+                      return (
+                        <div key={sim.id} className="sd-sim" style={{ display: "flex", flexDirection: "column" }}>
+                          <Link
+                            to={"/services/" + sim.id}
+                            style={{ textDecoration: "none", color: "inherit", display: "block", flex: 1 }}
+                          >
+                            <img src={simImage} alt={sim.title} loading="lazy" />
+                            <p>
+                              <b>{sim.business_name || sim.title}</b>
+                              <small>{sim.supplier_city} {sim.rating_average != null && "★ " + Number(sim.rating_average).toFixed(1)}</small>
+                              {formatINR(sim.price)} {formatPriceUnit(sim.price_unit)}
+                            </p>
+                          </Link>
+                          <div style={{ padding: "0 0.75rem 0.75rem" }}>
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${inPackage ? "btn-secondary" : "btn-primary"}`}
+                              disabled={inPackage}
+                              style={{ width: "100%", justifyContent: "center", fontWeight: 600 }}
+                              onClick={() => {
+                                if (inPackage) return;
+                                addItem({
+                                  listingId: sim.id,
+                                  ...(sim.is_package && sim.package_businesses?.length
+                                    ? { selected_package_services: sim.package_businesses }
+                                    : {}),
+                                  rating_average: sim.rating_average,
+                                  rating_count: sim.rating_count,
+                                  categoryId: sim.category.id,
+                                  categoryName: sim.category.name,
+                                  title: sim.title,
+                                  supplierName: sim.business_name,
+                                  city: sim.supplier_city || "India",
+                                  price: Number(sim.price) || 0,
+                                  priceUnit: sim.price_unit,
+                                  imageUrl: sim.cover?.file_url ?? null,
+                                });
+                                showToast(`Added "${sim.title}" to your package`);
+                              }}
+                            >
+                              {inPackage ? "✓ In package" : "+ Add to package"}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                   <Link className="sd-more" to={listing.is_package ? "/services?package=1" : "/services?category=" + listing.category.id}>
                     {listing.is_package ? "View more packages" : "View more suppliers"}

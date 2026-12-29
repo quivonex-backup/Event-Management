@@ -90,6 +90,14 @@ export function WebsiteHeader() {
   const currentPath = `${routerLocation.pathname}${routerLocation.search}`;
 
   const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    document.documentElement.dataset.colorMode = "light";
+    try {
+      localStorage.setItem("ek_theme", "light");
+    } catch {
+      // ignore
+    }
+  }, []);
   const [openMenuPath, setOpenMenuPath] = useState<string | null>(null);
   const [openAccountPath, setOpenAccountPath] = useState<string | null>(null);
   const [openSearchPath, setOpenSearchPath] = useState<string | null>(null);

@@ -93,6 +93,9 @@ export function CustomerPortalPage({ section }: { section: Section }) {
   const [cancelTargetId, setCancelTargetId] = useState<number | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [deleteDraftId, setDeleteDraftId] = useState<number | null>(null);
+  const [submitDraftDetail, setSubmitDraftDetail] = useState<CustomerRequestDetail | null>(null);
+  const [leadDecisionModal, setLeadDecisionModal] = useState<{ leadId: number; decision: "ACCEPT" | "REJECT" } | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
 
   // Reviews
   const [toReview, setToReview] = useState<PendingReviewTarget[]>([]);
@@ -151,12 +154,11 @@ export function CustomerPortalPage({ section }: { section: Section }) {
     setDetail(null);
     setTimeline([]);
     try {
-      const [detRes, tlRes] = await Promise.all([
-        getCustomerRequestDetail(id),
-        getCustomerRequestTimeline(id).catch(() => null),
-      ]);
+      const detRes = await getCustomerRequestDetail(id);
       if (version !== detailVersion.current) return;
       setDetail(detRes);
+      const tlRes = await getCustomerRequestTimeline(id).catch(() => null);
+      if (version !== detailVersion.current) return;
       setTimelineUnavailable(tlRes === null);
       setTimeline(tlRes ?? []);
     } catch (err) {
@@ -290,6 +292,16 @@ export function CustomerPortalPage({ section }: { section: Section }) {
         : section === "saved" ? <Link className="btn btn-primary" to="/services">Browse services</Link>
         : section === "detail"
         ? <Link className="btn btn-secondary" to="/customer/requests">Back to requests</Link>
+        : section === "reviews"
+        ? (
+          <a
+            className="btn btn-primary"
+            href="#write-review-section"
+            onClick={() => void loadPortalLists()}
+          >
+            Write a Review
+          </a>
+        )
         : <Link className="btn btn-primary" to="/package-builder">New event request</Link>}
     >
       {section === "packages" && (
@@ -309,11 +321,29 @@ export function CustomerPortalPage({ section }: { section: Section }) {
       {/* REVIEWS */}
       {section === "reviews" && (
         <div style={{ display: "grid", gap: "1.25rem" }}>
-          <section className="card" style={{ display: "grid", gap: "0.85rem" }}>
+          <section id="write-review-section" className="card" style={{ display: "grid", gap: "0.85rem" }}>
             <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>
               Rate Your Completed Suppliers ({toReview.length})
             </h2>
-            {toReview.length === 0 ? (
+            {loading ? (
+              <p role="status" className="text-muted" style={{ margin: 0 }}>
+                Loading completed suppliers...
+              </p>
+            ) : reviewError ? (
+              <div style={{ display: "grid", gap: "0.5rem" }}>
+                <p className="text-muted" style={{ margin: 0 }}>
+                  Could not load your completed bookings right now.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ width: "fit-content" }}
+                  onClick={() => void loadPortalLists()}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : toReview.length === 0 ? (
               <p className="text-muted" style={{ margin: 0 }}>
                 No completed vendor bookings awaiting your review.
               </p>
@@ -570,19 +600,12 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
-                            onClick={async () => {
-                              try {
-                                if (detail.items.some(i => !i.preferred_listing && !i.supplier_preferences?.length)) {
-                                  throw new Error("Edit the draft and choose a supplier for every service.");
-                                }
-                                if (!window.confirm("Contact one supplier at a time per service in your chosen order? A decline, rejection or timeout moves to the next choice.")) return;
-                                const updated = await submitCustomerRequest(detail.id);
-                                setDetail(updated);
-                                await loadPortalLists();
-                                showToast("Draft submitted!", { tone: "success" });
-                              } catch (err) {
-                                showToast(err instanceof Error ? err.message : "Could not submit draft.", { tone: "error" });
+                            onClick={() => {
+                              if (detail.items.some(i => !i.preferred_listing && !i.supplier_preferences?.length)) {
+                                showToast("Edit the draft and choose a supplier for every service.", { tone: "error" });
+                                return;
                               }
+                              setSubmitDraftDetail(detail);
                             }}
                           >
                             Submit Draft Now ✓
@@ -747,22 +770,17 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                                   )}
                                   <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
                                     {(["ACCEPT", "REJECT"] as const).map(decision => (
-                                      <button key={decision} disabled={deciding} className={decision === "ACCEPT" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"}
-                                        onClick={async () => {
-                                          const reason = decision === "REJECT"
-                                            ? window.prompt("Reject this reply and move to the next choice? Optional reason", "")
-                                            : window.confirm("Confirm this supplier and share contact details?") ? "" : null;
-                                          if (reason === null) return;
-                                          setDeciding(true);
-                                          try {
-                                            setDetail(await decideCustomerLead(lead.id, decision, reason));
-                                            await Promise.all([loadPortalLists(), loadRequestDetail(detail.id)]);
-                                          } catch (err) {
-                                            showToast(err instanceof Error ? err.message : "Decision failed.", { tone: "error" });
-                                          } finally {
-                                            setDeciding(false);
-                                          }
-                                        }}>{decision === "ACCEPT" ? "Accept and connect" : "Reject"}</button>
+                                      <button
+                                        key={decision}
+                                        disabled={deciding}
+                                        className={decision === "ACCEPT" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"}
+                                        onClick={() => {
+                                          setRejectReason("");
+                                          setLeadDecisionModal({ leadId: lead.id, decision });
+                                        }}
+                                      >
+                                        {decision === "ACCEPT" ? "Accept and connect" : "Reject"}
+                                      </button>
                                     ))}
                                   </div>
                                 </div>
@@ -848,8 +866,15 @@ export function CustomerPortalPage({ section }: { section: Section }) {
             ) : (
               <section className="card" role="alert">
                 <h2>Request unavailable</h2>
-                <p>Check the request number or try loading the details again.</p>
-                <button className="btn btn-secondary" onClick={() => void loadRequestDetail(Number(requestId))}>Retry</button>
+                <p>This request may have been deleted or belongs to a different account.</p>
+                <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", justifyContent: "center" }}>
+                  <Link className="btn btn-primary" to="/customer/requests">
+                    ← Back to requests
+                  </Link>
+                  <button className="btn btn-secondary" onClick={() => void loadRequestDetail(Number(requestId))}>
+                    Retry
+                  </button>
+                </div>
               </section>
             )
           )}
@@ -917,6 +942,97 @@ export function CustomerPortalPage({ section }: { section: Section }) {
         }}
         onCancel={() => setDeleteDraftId(null)}
       />
+
+      <ConfirmModal
+        open={Boolean(submitDraftDetail)}
+        title="Submit event request?"
+        message="We will contact one supplier at a time per service in your chosen order. A decline, rejection, or timeout moves to the next choice."
+        confirmLabel="Submit request"
+        onConfirm={async () => {
+          const target = submitDraftDetail;
+          setSubmitDraftDetail(null);
+          if (!target) return;
+          try {
+            const updated = await submitCustomerRequest(target.id);
+            setDetail(updated);
+            await loadPortalLists();
+            showToast("Draft submitted!", { tone: "success" });
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : "Could not submit draft.", { tone: "error" });
+          }
+        }}
+        onCancel={() => setSubmitDraftDetail(null)}
+      />
+
+      {leadDecisionModal && (
+        <div
+          className="ek-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !deciding && setLeadDecisionModal(null)}
+        >
+          <div className="ek-modal-dialog" style={{ maxWidth: "28rem" }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ margin: "0 0 0.5rem" }}>
+              {leadDecisionModal.decision === "ACCEPT" ? "Confirm & connect supplier?" : "Reject supplier reply?"}
+            </h3>
+            <p className="text-muted" style={{ margin: "0 0 0.9rem" }}>
+              {leadDecisionModal.decision === "ACCEPT"
+                ? "Confirm this supplier and share contact details so you can finalize your booking."
+                : "Reject this reply and move to the next choice. You can add an optional reason below."}
+            </p>
+            {leadDecisionModal.decision === "REJECT" && (
+              <textarea
+                rows={3}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Optional reason (e.g. budget mismatch, unavailable date)…"
+                style={{
+                  width: "100%",
+                  marginBottom: "1rem",
+                  padding: "0.6rem 0.75rem",
+                  borderRadius: "10px",
+                  border: "1px solid var(--border)",
+                  background: "var(--surface)",
+                  color: "var(--text)",
+                  font: "inherit",
+                  resize: "vertical",
+                }}
+              />
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.6rem" }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={deciding}
+                onClick={() => setLeadDecisionModal(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${leadDecisionModal.decision === "REJECT" ? "btn-danger" : "btn-primary"}`}
+                disabled={deciding}
+                onClick={async () => {
+                  const current = leadDecisionModal;
+                  setDeciding(true);
+                  try {
+                    setDetail(await decideCustomerLead(current.leadId, current.decision, current.decision === "REJECT" ? rejectReason.trim() : ""));
+                    if (detail) await Promise.all([loadPortalLists(), loadRequestDetail(detail.id)]);
+                    setLeadDecisionModal(null);
+                    setRejectReason("");
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : "Decision failed.", { tone: "error" });
+                  } finally {
+                    setDeciding(false);
+                  }
+                }}
+              >
+                {deciding ? "Saving…" : leadDecisionModal.decision === "ACCEPT" ? "Confirm & connect" : "Reject reply"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </PortalWorkspace>
   );
 }

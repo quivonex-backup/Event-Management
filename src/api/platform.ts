@@ -80,6 +80,8 @@ export type PublicListingCard = {
   business_name: string;
   supplier_city?: string | null;
   cover?: MediaItem | null;
+  cover_photo_url?: string | null;
+  city_name?: string | null;
   rating_average?: number | null;
   rating_count?: number;
   latitude?: number | null;
@@ -1003,6 +1005,7 @@ export type SupplierDashboard = {
   profile: {
     business_name: string;
     approval_status: Exclude<SupplierApprovalStatus, null>;
+    business_details?: Array<{ category?: string; details?: string }>;
   };
   subscription: {
     has_active_plan: boolean;
@@ -1074,6 +1077,8 @@ export type SupplierListingCard = {
   price_unit: string;
   status: SupplierListingStatus;
   cover?: MediaItem | null;
+  cover_photo_url?: string | null;
+  city_name?: string | null;
   created_at: string;
 };
 
@@ -1116,6 +1121,8 @@ export async function createSupplierListing(payload: {
   event_type_ids?: number[];
   serves_all_cities?: boolean;
   city_ids?: number[];
+  is_package?: boolean;
+  package_businesses?: Array<{ category: string; details: string; price?: string; price_unit?: string }>;
 }): Promise<SupplierListingDetail> {
   await requireListingAccess();
   return apiRequest("supplier/listings/create/", {
@@ -1145,6 +1152,8 @@ export async function updateSupplierListing(payload: {
   event_type_ids?: number[];
   serves_all_cities?: boolean;
   city_ids?: number[];
+  is_package?: boolean;
+  package_businesses?: Array<{ category: string; details: string; price?: string; price_unit?: string }>;
 }): Promise<SupplierListingDetail> {
   await requireListingAccess();
   return apiRequest("supplier/listings/update/", {

@@ -740,12 +740,29 @@ export function AccountPage({
           min-width: 0;
         }
         .account-panel {
-          padding: clamp(1.15rem, 2.5vw, 1.75rem);
-          border-radius: 16px;
+          padding: clamp(1.25rem, 2.8vw, 1.9rem);
+          border-radius: 14px;
           border: 1px solid var(--border);
-          background: var(--surface);
-          box-shadow: var(--shadow);
+          border-top: 3px solid var(--primary);
+          background: linear-gradient(180deg, color-mix(in srgb, var(--soft) 28%, var(--surface)) 0%, var(--surface) 140px);
+          box-shadow: 0 10px 30px rgba(18, 22, 33, 0.06);
           animation: settingsFadeIn 300ms cubic-bezier(.22, 1, .36, 1);
+        }
+        .account-panel h2 {
+          padding-bottom: 0.45rem;
+          border-bottom: 1px solid color-mix(in srgb, var(--primary) 15%, transparent);
+          margin-bottom: 0.5rem;
+        }
+        .account-panel input:focus,
+        .account-panel select:focus,
+        .account-panel textarea:focus {
+          border-color: var(--primary);
+          box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 15%, transparent);
+          outline: none;
+        }
+        @media (max-width: 40rem) {
+          .account-panel { padding: 1rem; border-radius: 12px; }
+          .account-grid { grid-template-columns: 1fr; }
         }
 
         .account-banner {
@@ -2083,6 +2100,9 @@ export function AccountPage({
                   <div
                     className="account-security"
                     style={{
+                      position: "relative",
+                      zIndex: 20,
+                      overflow: "visible",
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",

@@ -124,20 +124,22 @@
   color: var(--text);
 }
 .ek-panel-drawer::backdrop { background: #10345488; }
-.ek-panel-drawer > div { padding: .75rem; min-height: 100%; }
+.ek-panel-drawer > div { padding: .65rem .75rem; min-height: 100%; }
+.ek-panel-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .6rem; padding-bottom: .5rem; border-bottom: 1px solid var(--border); }
+.ek-panel-drawer-head strong { font-size: 1rem; font-weight: 700; color: var(--primary-dark); }
 .ek-panel-drawer button,.ek-portal-mobile-menu button {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 38px;
+  height: 38px;
   border-radius: .55rem;
   border: none;
   background: var(--primary);
   color: white;
-  font-size: 1.5rem;
+  font-size: 1.4rem;
   cursor: pointer;
 }
-.ek-panel-drawer button { margin: 0 0 .65rem auto; background: var(--soft); color: var(--primary); }
+.ek-panel-drawer button { margin: 0; background: var(--soft); color: var(--primary); }
 body:has(.ek-panel-drawer[open]) { overflow: hidden; }
 @media (min-width: 960px) and (max-width: 1100px) {
   .ek-portal { grid-template-columns: 17rem minmax(0,1fr); }
@@ -148,14 +150,19 @@ body:has(.ek-panel-drawer[open]) { overflow: hidden; }
   .ek-panel-drawer { width: min(94vw,20rem); }
   .ek-portal { grid-template-columns: minmax(0,1fr); gap: .65rem; }
   .ek-portal-sidebar { display: none; }
+  .ek-portal-header { display: none; }
   .ek-portal .ek-portal-mobile-menu { display: flex; align-items: center; gap: .6rem; padding: .35rem .5rem; }
   .ek-portal-mobile-menu small { margin-left: auto; color: var(--primary-dark); background: var(--soft); padding: .25rem .5rem; border-radius: 1rem; }
   .ek-portal .btn { min-height: 44px; }
 }
 @media (max-width: 42rem) {
-  .ek-panel-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .ek-portal .ek-panel-metric { padding: .6rem; gap: .4rem; font-size: .78rem; }
-  .ek-panel-metric svg { padding: .3rem; width: 16px; height: 16px; }
+  .container.ek-portal { padding-inline: 6px; }
+  .ek-panel-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; }
+  .ek-portal .ek-panel-metric { flex-direction: row !important; align-items: center !important; padding: .6rem .65rem; gap: .55rem; font-size: .76rem; border-radius: .85rem; }
+  .ek-panel-metric strong { font-size: 1.15rem; line-height: 1.15; }
+  .ek-panel-metric span { font-size: .76rem; line-height: 1.25; display: block; }
+  .ek-panel-metric small { font-size: .68rem; line-height: 1.25; }
+  .ek-panel-metric svg { padding: .35rem; width: 15px; height: 15px; }
 }
 .ek-portal-section-heading { margin: 0; font-size: 1.25rem; }
 .ek-portal-toolbar {

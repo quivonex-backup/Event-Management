@@ -4,6 +4,7 @@ import { createSupportTicket, type TicketCategory } from "../../api/platform";
 import { Breadcrumbs } from "../../components/ui/PlatformUI";
 import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
+import { MotionSection } from "../../components/ui/MotionPrimitives";
 import "./contact.css";
 
 const email = "support@eventkarya.in";
@@ -75,7 +76,7 @@ export default function ContactPage() {
       <div className="contact-breadcrumbs">
         <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: "Contact us" }]} />
       </div>
-      <div className="contact-intro">
+      <MotionSection className="contact-intro">
         <span className="badge">Event Karya support</span>
         <h1>Contact us</h1>
         <p>Planning an event or managing your business? Choose a topic and tell us where you need help.</p>
@@ -94,9 +95,9 @@ export default function ContactPage() {
           </a>
           {user && <Link to={supportPath}><Icon path={topics[4].icon} /><span>Track your support tickets</span>→</Link>}
         </div>
-      </div>
+      </MotionSection>
 
-      <div className="card contact-form">
+      <MotionSection delay={0.06} className="card contact-form">
         {sent ? <div className="contact-success" role="status">
           <Icon path="M4 12l5 5L20 6" />
           <h2>Message sent</h2>
@@ -133,9 +134,9 @@ export default function ContactPage() {
           {draft && !user && <small role="status">Finish sending in your email app. If it didn’t open, copy your message to {email}.</small>}
           <button disabled={busy} className="btn btn-primary">{busy ? "Sending…" : user ? "Send message →" : "Open email draft →"}</button>
         </form>}
-      </div>
+      </MotionSection>
 
-      <div className="contact-faq">
+      <MotionSection delay={0.1} className="contact-faq">
         <h2>Quick answers</h2>
         <details>
           <summary>How do I compare photographers?</summary>
@@ -152,7 +153,7 @@ export default function ContactPage() {
           <p>Complete your profile, select Become a supplier and submit your business details. After approval, choose a subscription to publish listings.</p>
           <Link to={user ? "/customer/profile" : "/register"}>Get started →</Link>
         </details>
-      </div>
+      </MotionSection>
     </section>
   );
 }

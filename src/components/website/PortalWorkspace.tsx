@@ -113,7 +113,10 @@ export default function PortalWorkspace({ mode, title, description, links, actio
         if (event.target === event.currentTarget || (event.target instanceof Element && event.target.closest("a"))) drawer.current?.close();
       }}>
         <div>
-          <button type="button" aria-label="Close workspace menu" onClick={() => drawer.current?.close()}>×</button>
+          <div className="ek-panel-drawer-head">
+            <strong>{role} Menu</strong>
+            <button type="button" aria-label="Close workspace menu" onClick={() => drawer.current?.close()}>×</button>
+          </div>
           {navigation}
         </div>
       </dialog>

@@ -82,7 +82,7 @@ export default function RegisterPage() {
   const [step, setStep] = useState<Step>("email");
 
   const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("+91");
+  const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
   const [otpToken, setOtpToken] = useState("");
   const [otpTokenExpires, setOtpTokenExpires] = useState(0);
@@ -135,6 +135,11 @@ export default function RegisterPage() {
   async function handleSendOtp() {
     if (pending.current || Date.now() < resendAt) return;
 
+    if (!/^\d{10}$/.test(phone.trim())) {
+      setFieldErrors((prev) => ({ ...prev, phone: "Enter a valid 10-digit mobile number." }));
+      return;
+    }
+
     pending.current = true;
     setIsSubmitting(true);
     clearFeedback();
@@ -173,6 +178,11 @@ export default function RegisterPage() {
 
     if (!/^\d{6}$/.test(otp)) {
       setError("Enter the complete six-digit verification code.");
+      return;
+    }
+
+    if (!/^\d{10}$/.test(phone.trim())) {
+      setFieldErrors((prev) => ({ ...prev, phone: "Enter a valid 10-digit mobile number." }));
       return;
     }
 
@@ -222,6 +232,11 @@ export default function RegisterPage() {
       setFieldErrors({
         confirm_password: "Passwords do not match.",
       });
+      return;
+    }
+
+    if (!/^\d{10}$/.test(phone.trim())) {
+      setFieldErrors((prev) => ({ ...prev, phone: "Enter a valid 10-digit mobile number." }));
       return;
     }
 
@@ -774,22 +789,22 @@ export default function RegisterPage() {
                 </div>
 
                 <div className="registration-field">
-                  <label htmlFor="reg-phone">Mobile number (optional)</label>
+                  <label htmlFor="reg-phone">Mobile number *</label>
                   <input
                     id="reg-phone"
                     type="tel"
                     autoComplete="tel"
+                    required
                     value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
-                    placeholder="+919876543210"
+                    maxLength={10}
+                    inputMode="numeric"
+                    onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 10))}
+                    placeholder="Enter 10-digit mobile number"
                     aria-invalid={Boolean(fieldErrors.phone)}
                     aria-describedby={
-                      fieldErrors.phone ? "reg-error-phone" : "reg-phone-hint"
+                      fieldErrors.phone ? "reg-error-phone" : undefined
                     }
                   />
-                  <span id="reg-phone-hint" className="registration-hint">
-                    Include your country code.
-                  </span>
                   {renderFieldError("phone")}
                 </div>
 
@@ -902,15 +917,18 @@ export default function RegisterPage() {
 
                 <div className="registration-field">
                   <label htmlFor="reg-details-phone">
-                    Mobile number (optional)
+                    Mobile number *
                   </label>
                   <input
                     id="reg-details-phone"
                     type="tel"
                     autoComplete="tel"
+                    required
                     value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
-                    placeholder="+919876543210"
+                    maxLength={10}
+                    inputMode="numeric"
+                    onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 10))}
+                    placeholder="Enter 10-digit mobile number"
                     aria-invalid={Boolean(fieldErrors.phone)}
                     aria-describedby={
                       fieldErrors.phone ? "reg-error-phone" : undefined

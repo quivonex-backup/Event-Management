@@ -591,7 +591,7 @@ export default function ComparePage() {
           ) : (
             <div style={{ display: "grid", gap: "0.4rem", minWidth: 0 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                <label style={{ fontWeight: 700, color: "var(--primary-dark)", fontSize: "0.9rem" }}>
+                <label style={{ fontWeight: 700, color: "var(--primary-dark)", fontSize: "0.82rem" }}>
                   2. Select Suppliers
                 </label>
                 <div className="compare-picker-status">
@@ -612,13 +612,14 @@ export default function ComparePage() {
                   alignItems: "center",
                   justifyContent: "space-between",
                   gap: "0.5rem",
-                  minHeight: "2.85rem",
-                  padding: "0.55rem 0.9rem",
+                  minHeight: "2.5rem",
+                  padding: "0.45rem 0.85rem",
                   border: "1px solid color-mix(in srgb, var(--primary) 22%, var(--border))",
                   borderRadius: "10px",
                   background: "var(--surface)",
                   color: "var(--text)",
                   cursor: "pointer",
+                  fontSize: "0.86rem",
                   fontWeight: 600,
                   listStyle: "none",
                 }}
@@ -731,14 +732,14 @@ export default function ComparePage() {
         </div>
       </div>
       {!group.length ? (
-        <div className="card compare-empty">
-          <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <div className="card compare-empty" style={{ padding: "1.75rem 1.25rem" }}>
+          <svg width="38" height="38" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <rect x="4" y="7" width="17" height="34" rx="4"/><rect x="27" y="7" width="17" height="34" rx="4"/>
             <path d="M9 16h7M9 23h7M9 30h4M32 16h7M32 23h7M32 30h4"/>
           </svg>
-          <h2>See suppliers side by side</h2>
-          <p>Select <strong>Compare</strong> on two or more listings in the same category to review prices, ratings and services.</p>
-          <Link className="btn btn-primary" to="/services">
+          <h2 style={{ fontSize: "1.12rem", margin: 0 }}>See suppliers side by side</h2>
+          <p style={{ fontSize: "0.86rem", margin: 0 }}>Select <strong>Compare</strong> on two or more listings in the same category to review prices, ratings and services.</p>
+          <Link className="btn btn-primary btn-sm" to="/services">
             Find suppliers
           </Link>
         </div>

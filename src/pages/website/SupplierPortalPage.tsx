@@ -14,6 +14,7 @@ import ProfileSummary from "../../components/website/ProfileSummary";
 import { SupplierOverview } from "../../components/website/DashboardOverview";
 import { supplierNavigation } from "../../components/website/supplierNavigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 
 
@@ -44,6 +45,7 @@ import {
   quoteSupplierLead,
   reorderListingMedia,
   replySupplierReview,
+  searchCities,
   searchSupplierLeads,
   searchSupplierListings,
   searchSupplierPayments,
@@ -150,10 +152,47 @@ export function SupplierPortalPage({ section }: { section: Section }) {
 
   // Pickers
   const [states, setStates] = useState<StateItem[]>([]);
-  const [allCities, setAllCities] = useState<CityItem[]>([]);
+  const [cityQuery, setCityQuery] = useState("");
+  const [cityResults, setCityResults] = useState<CityItem[]>([]);
+  const [cityLoading, setCityLoading] = useState(false);
+  const [cityDropdownOpen, setCityDropdownOpen] = useState(false);
+  const cityCacheRef = useRef<Map<string, CityItem[]>>(new Map());
+  const cityReqIdRef = useRef(0);
+
   useEffect(() => {
-    fetchCities().then((res) => setAllCities(Array.isArray(res) ? res : [])).catch(() => {});
-  }, []);
+    if (!cityDropdownOpen) return;
+    const q = cityQuery.trim();
+    const key = q.toLowerCase();
+    if (q.length < 2) {
+      setCityLoading(false);
+      setCityResults([]);
+      return;
+    }
+    const cached = cityCacheRef.current.get(key);
+    if (cached) {
+      setCityLoading(false);
+      setCityResults(cached);
+      return;
+    }
+    setCityLoading(true);
+    const reqId = ++cityReqIdRef.current;
+    const timer = window.setTimeout(() => {
+      searchCities({ search: q, page_size: 20 })
+        .then((res) => {
+          if (reqId !== cityReqIdRef.current) return;
+          const rows = Array.isArray(res?.results) ? res.results : [];
+          cityCacheRef.current.set(key, rows);
+          setCityResults(rows);
+        })
+        .catch(() => {
+          if (reqId === cityReqIdRef.current) setCityResults([]);
+        })
+        .finally(() => {
+          if (reqId === cityReqIdRef.current) setCityLoading(false);
+        });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [cityQuery, cityDropdownOpen]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [eventTypes, setEventTypes] = useState<EventTypeItem[]>([]);
 
@@ -224,7 +263,84 @@ export function SupplierPortalPage({ section }: { section: Section }) {
   const [listingFormError, setListingFormError] = useState("");
   const [listingStep, setListingStep] = useState(0);
   const [confirmSubmitListing, setConfirmSubmitListing] = useState(false);
+  const [missingListingFields, setMissingListingFields] = useState<Array<{ label: string; step: number }>>([]);
   const [openListingMenuId, setOpenListingMenuId] = useState<number | null>(null);
+  const listingDraftKey = `ek_supplier_listing_draft_${user?.id || "anon"}`;
+
+  useEffect(() => {
+    if (editingListing) return;
+    try {
+      const raw = localStorage.getItem(listingDraftKey);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (typeof d.lTitle === "string") setLTitle(d.lTitle);
+      if (typeof d.lIsPackage === "boolean") setLIsPackage(d.lIsPackage);
+      if (typeof d.lCatId === "number" || d.lCatId === "") setLCatId(d.lCatId);
+      if (typeof d.lPrice === "string") setLPrice(d.lPrice);
+      if (typeof d.lPriceUnit === "string") setLPriceUnit(d.lPriceUnit);
+      if (typeof d.lDesc === "string") setLDesc(d.lDesc);
+      if (Array.isArray(d.listingEvents)) setListingEvents(d.listingEvents);
+      if (typeof d.allCitiesSelected === "boolean") setAllCitiesSelected(d.allCitiesSelected);
+      if (Array.isArray(d.listingCities)) setListingCities(d.listingCities);
+      if (typeof d.listingStep === "number") setListingStep(d.listingStep);
+      if (Array.isArray(d.lPackageBusinesses) && d.lPackageBusinesses.length > 0) {
+        setLPackageBusinesses(
+          d.lPackageBusinesses.map((b: { category?: string; details?: string; price?: string; price_unit?: string }) => ({
+            category: b.category || "",
+            details: b.details || "",
+            price: b.price || "",
+            price_unit: b.price_unit || "PER_EVENT",
+            files: [],
+          })),
+        );
+      }
+    } catch {
+      // ignore corrupted draft
+    }
+  }, [listingDraftKey, editingListing]);
+
+  useEffect(() => {
+    if (editingListing) return;
+    try {
+      localStorage.setItem(
+        listingDraftKey,
+        JSON.stringify({
+          lTitle,
+          lIsPackage,
+          lCatId,
+          lPrice,
+          lPriceUnit,
+          lDesc,
+          listingEvents,
+          allCitiesSelected,
+          listingCities,
+          listingStep,
+          lPackageBusinesses: lPackageBusinesses.map(({ category, details, price, price_unit }) => ({
+            category,
+            details,
+            price,
+            price_unit,
+          })),
+        }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [
+    listingDraftKey,
+    editingListing,
+    lTitle,
+    lIsPackage,
+    lCatId,
+    lPrice,
+    lPriceUnit,
+    lDesc,
+    listingEvents,
+    allCitiesSelected,
+    listingCities,
+    listingStep,
+    lPackageBusinesses,
+  ]);
 
   // Leads (Page 13)
   const [leadError, setLeadError] = useState(false);
@@ -495,16 +611,66 @@ export function SupplierPortalPage({ section }: { section: Section }) {
     }
   }
 
+  function handleAttemptSubmitListing() {
+    const missing: Array<{ label: string; step: number }> = [];
+    const packageFiles = lIsPackage ? lPackageBusinesses.flatMap((b) => b.files) : [];
+    const allMediaFiles = [...listingMediaFiles, ...packageFiles];
+    const hasPhoto = Boolean(editingListing?.media.some((item) => item.media_type !== "VIDEO"))
+      || allMediaFiles.some((file) => file.type.startsWith("image/"));
+    const packageTotalVal = lPackageBusinesses.reduce((sum, item) => sum + (Number(item.price) || 0), 0);
+
+    if (!lTitle.trim()) {
+      missing.push({ label: lIsPackage ? "Package title" : "Listing title", step: 0 });
+    }
+    if (!lIsPackage && !lCatId) {
+      missing.push({ label: "Category", step: 0 });
+    }
+    if (!venueListing && !nationwide && lCityIds.length === 0) {
+      missing.push({ label: "Service coverage (choose All cities or select a city)", step: 0 });
+    }
+    if (venueListing && !venueReady(venue)) {
+      missing.push({ label: "Venue details (type, setting, address & guest capacity)", step: 0 });
+    }
+    if (lIsPackage) {
+      if (packageTotalVal <= 0) {
+        missing.push({ label: "At least one package service with a valid price", step: 0 });
+      }
+    } else {
+      if (!lPrice.trim() || Number(lPrice) <= 0) {
+        missing.push({ label: "Price (must be greater than 0)", step: 1 });
+      }
+      if (needsPriceUnit || lPriceUnit === "__other__" || !lPriceUnit.trim()) {
+        missing.push({ label: "Price unit", step: 1 });
+      }
+    }
+    if (!hasPhoto) {
+      missing.push({
+        label: lIsPackage ? "At least one photo (add inside a package category)" : "At least one photo",
+        step: lIsPackage ? 0 : 2,
+      });
+    }
+
+    if (missing.length > 0) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      setMissingListingFields(missing);
+      return;
+    }
+    setConfirmSubmitListing(true);
+  }
+
   async function handleSaveOrSubmitListing(submitForApproval: boolean) {
     if (!canPost || busy) return;
     setListingFormError("");
+    const packageFiles = lIsPackage ? lPackageBusinesses.flatMap((b) => b.files) : [];
+    const allMediaFiles = [...listingMediaFiles, ...packageFiles];
+    const packageTotalVal = lPackageBusinesses.reduce((sum, item) => sum + (Number(item.price) || 0), 0);
     if (submitForApproval && !editingListing?.media.some(item => item.media_type !== "VIDEO")
-      && !listingMediaFiles.some(file => file.type.startsWith("image/"))) {
+      && !allMediaFiles.some(file => file.type.startsWith("image/"))) {
       setListingFormError("Add at least one photo before submitting, or save as a draft.");
       return;
     }
-    if (!lTitle.trim() || !lCatId || !lPrice.trim()) {
-      setListingFormError("Title, category, and price are required.");
+    if (!lTitle.trim() || (!lIsPackage && (!lCatId || !lPrice.trim())) || (lIsPackage && packageTotalVal <= 0)) {
+      setListingFormError(lIsPackage ? "Package title and at least one business price are required." : "Title, category, and price are required.");
       return;
     }
     if (venueListing && submitForApproval && !venueReady(venue)) {
@@ -541,50 +707,80 @@ export function SupplierPortalPage({ section }: { section: Section }) {
       return;
     }
     const coverage = { serves_all_cities: nationwide, city_ids: nationwide ? [] : lCityIds };
-    if (needsPriceUnit) {
-      setListingFormError("Choose a price unit for this category and check the price before saving.");
+    const packageTotal = lPackageBusinesses.reduce((sum, item) => sum + (Number(item.price) || 0), 0);
+    const effectivePrice = lIsPackage ? String(packageTotal) : lPrice.trim();
+    const effectiveUnit = lIsPackage ? "PER_PACKAGE" : lPriceUnit;
+    if (!lIsPackage && (needsPriceUnit || lPriceUnit === "__other__" || !lPriceUnit.trim())) {
+      setListingFormError(
+        lPriceUnit === "__other__" || !lPriceUnit.trim()
+          ? "Please enter your custom price unit."
+          : "Choose a price unit for this category and check the price before saving.",
+      );
       return;
     }
+    if (lIsPackage && packageTotal <= 0) {
+      setListingFormError("Enter a valid price for at least one business in the package.");
+      return;
+    }
+    const packagePayload = lIsPackage
+      ? {
+          is_package: true,
+          package_businesses: lPackageBusinesses
+            .filter((b) => b.category.trim() && b.category !== "__other__")
+            .map(({ category, details, price, price_unit }) => ({
+              category: category.trim(),
+              details: details.trim(),
+              ...(price.trim() ? { price: price.trim() } : {}),
+              ...(price_unit && price_unit !== "__other__" ? { price_unit } : {}),
+            })),
+        }
+      : { is_package: false };
+    const effectiveCatId = Number(lCatId) || categories[0]?.id || 1;
     setBusy(true);
     try {
       let current: SupplierListingDetail;
       if (editingListing) {
         current = await updateSupplierListing({
           id: editingListing.id,
-          category_id: Number(lCatId),
+          category_id: effectiveCatId,
           title: lTitle.trim(),
-          price: lPrice.trim(),
-          price_unit: lPriceUnit,
+          price: effectivePrice,
+          price_unit: effectiveUnit,
           description: listingDescription,
           event_type_ids: lEventTypeIds,
           ...coverage,
+          ...packagePayload,
         });
       } else {
         current = await createSupplierListing({
-          category_id: Number(lCatId),
+          category_id: effectiveCatId,
           title: lTitle.trim(),
-          price: lPrice.trim(),
-          price_unit: lPriceUnit,
+          price: effectivePrice,
+          price_unit: effectiveUnit,
           description: listingDescription,
           ...(lEventTypeIds.length ? { event_type_ids: lEventTypeIds } : {}),
           ...coverage,
+          ...packagePayload,
         });
       }
 
       // Keep the draft ID and remove each successful upload so retrying cannot duplicate them.
       setEditingListing(current);
-      const uploadedImageCount = listingMediaFiles.filter((file) => file.type.startsWith("image/")).length;
+      const uploadedImageCount = allMediaFiles.filter((file) => file.type.startsWith("image/")).length;
       if ((current.serves_all_cities ?? false) !== nationwide) {
         setListingFormError("The server did not confirm your selected service coverage. Check the listing before submitting it for approval.");
         return;
       }
-      for (const [index, file] of listingMediaFiles.entries()) {
-        setMediaProgress("Uploading " + (index + 1) + " of " + listingMediaFiles.length + " · " + file.name);
+      for (const [index, file] of allMediaFiles.entries()) {
+        setMediaProgress("Uploading " + (index + 1) + " of " + allMediaFiles.length + " · " + file.name);
         try {
           const uploaded = await uploadListingMedia({ listing_id: current.id, file });
           current = { ...current, media: [...(current.media ?? []), uploaded] };
           setEditingListing(current);
           setListingMediaFiles(remaining => remaining.filter(item => item !== file));
+          if (lIsPackage) {
+            setLPackageBusinesses(prev => prev.map(b => ({ ...b, files: b.files.filter(f => f !== file) })));
+          }
         } catch (error) {
           setListingFormError("Listing saved. Could not upload " + file.name + ". " +
             (error instanceof Error ? error.message : "Try saving again."));
@@ -595,6 +791,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
 
       if (submitForApproval) {
         current = await submitSupplierListing(current.id);
+        try { localStorage.removeItem(listingDraftKey); } catch { /* ignore */ }
         showToast(
           `${uploadedImageCount ? `${uploadedImageCount} image${uploadedImageCount === 1 ? "" : "s"} uploaded successfully. ` : ""}Listing submitted for admin approval!`,
           { tone: "success" },
@@ -1639,7 +1836,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     </>
                   )}
                 </section>
-              ) : canPost && (
+              ) : canPost ? (
                 <div style={{ display: "grid", gap: "1rem" }}>
                   {/* Listing Form */}
 
@@ -1660,7 +1857,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       <strong>Rejected Reason:</strong> {editingListing.status_reason}
                     </div>
                   )}
-                  {true && (
+                  {listingStep === 0 && (
                     <>
                   <div style={{ display: "grid", gap: "0.5rem", marginBottom: "0.5rem" }}>
                     <span style={{ fontWeight: 600, fontSize: "0.9rem" }}>Listing Type *</span>
@@ -1703,6 +1900,200 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       </button>
                     </div>
                   </div>
+
+                  <div className={lIsPackage ? undefined : "ek-grid-2"}>
+                    {!lIsPackage && (
+                      <label className="field">
+                        <span>Category *</span>
+                        <SearchableSelect value={lCatId} onChange={e => { setLCatId(Number(e.target.value)); setListingFormError(""); }}>
+                          {categories.filter(c => !isVenueCategory(c.name) || c.id === editingListing?.category.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </SearchableSelect>
+                      </label>
+                    )}
+                    <label className="field">
+                      <span>{lIsPackage ? "Package title" : venueListing ? "Venue name" : "Listing title"} *</span>
+                      <input list={venueListing ? "venue-names" : undefined} value={lTitle} onChange={(e) => setLTitle(e.target.value)} placeholder={lIsPackage ? "Complete Wedding Package" : venueListing ? "Grand Garden Banquet Hall" : "Wedding Candid Photography"} />
+                    </label>
+                  </div>
+
+                  {venueListing && listingCities.length > 1 && <small role="status">Choose one city for this venue or remove the extra service cities.</small>}
+                  {venueListing && <datalist id="venue-names">
+                    {listings.filter(item => isVenueCategory(item.category.name)).map(item => <option key={item.id} value={item.title} />)}
+                  </datalist>}
+                  {!venueListing && (
+                    <div className="field" style={{ display: "grid", gap: "0.45rem" }}>
+                      <span style={{ fontWeight: 600 }}>Service coverage</span>
+                      <div style={{ position: "relative" }}>
+                        <input
+                          type="text"
+                          disabled={busy}
+                          value={cityQuery}
+                          onFocus={() => setCityDropdownOpen(true)}
+                          onBlur={() => setTimeout(() => setCityDropdownOpen(false), 180)}
+                          onChange={(e) => {
+                            setCityQuery(e.target.value);
+                            setCityDropdownOpen(true);
+                          }}
+                          style={{ paddingRight: "2.25rem" }}
+                          placeholder={nationwide ? "All cities (Pan India) selected — type to switch to a city…" : "Type city name to search, or select All cities…"}
+                        />
+                        <button
+                          type="button"
+                          aria-label="Toggle service coverage list"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => setCityDropdownOpen((v) => !v)}
+                          style={{
+                            position: "absolute",
+                            right: "0.5rem",
+                            top: "50%",
+                            transform: "translateY(-50%)",
+                            background: "transparent",
+                            border: "none",
+                            color: "var(--muted)",
+                            cursor: "pointer",
+                            fontSize: "0.9rem",
+                            padding: "0.25rem 0.4rem",
+                          }}
+                        >
+                          ▾
+                        </button>
+                      </div>
+                      {cityDropdownOpen && (
+                        <div
+                          role="listbox"
+                          aria-label="Service coverage options"
+                          style={{
+                            maxHeight: "230px",
+                            overflowY: "auto",
+                            background: "var(--surface)",
+                            border: "1px solid var(--border)",
+                            borderRadius: "12px",
+                            boxShadow: "0 8px 24px rgba(18, 22, 33, 0.1)",
+                            display: "grid",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={nationwide}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setAllCitiesSelected(true);
+                              setCityQuery("");
+                              setCityDropdownOpen(false);
+                            }}
+                            style={{
+                              textAlign: "left",
+                              padding: "0.65rem 0.9rem",
+                              border: "none",
+                              borderBottom: "1px solid var(--border)",
+                              background: nationwide ? "var(--soft)" : "transparent",
+                              fontWeight: 700,
+                              color: "var(--primary-dark)",
+                              cursor: "pointer",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "0.6rem",
+                            }}
+                          >
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                width: "16px",
+                                height: "16px",
+                                borderRadius: "999px",
+                                border: nationwide ? "5px solid var(--primary)" : "1.5px solid var(--border)",
+                                background: "#fff",
+                                flexShrink: 0,
+                              }}
+                            />
+                            <span>All cities (Pan India)</span>
+                          </button>
+                          {cityQuery.trim().length < 2 ? (
+                            <div style={{ padding: "0.7rem 0.9rem", fontSize: "0.84rem", color: "var(--muted)" }}>
+                              Type at least 2 letters to search cities.
+                            </div>
+                          ) : cityLoading ? (
+                            <div style={{ padding: "0.7rem 0.9rem", fontSize: "0.84rem", color: "var(--muted)" }}>
+                              Searching cities…
+                            </div>
+                          ) : cityResults.length === 0 ? (
+                            <div style={{ padding: "0.7rem 0.9rem", fontSize: "0.84rem", color: "var(--muted)" }}>
+                              No cities found for &ldquo;{cityQuery.trim()}&rdquo;.
+                            </div>
+                          ) : cityResults.map((c) => {
+                            const extra = c as CityItem & { district?: string; taluka?: string };
+                            const fullLabel = [c.name, extra.taluka, extra.district, c.state].filter(Boolean).join(", ");
+                            const isSelected = !nationwide && listingCities.some((p) => p.id === c.id);
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  setAllCitiesSelected(false);
+                                  setListingCities((prev) =>
+                                    prev.some((p) => p.id === c.id)
+                                      ? prev.filter((p) => p.id !== c.id)
+                                      : [...prev, { id: c.id, name: fullLabel }],
+                                  );
+                                }}
+                                style={{
+                                  textAlign: "left",
+                                  padding: "0.6rem 0.9rem",
+                                  border: "none",
+                                  borderBottom: "1px solid var(--border)",
+                                  background: isSelected ? "var(--soft)" : "transparent",
+                                  cursor: "pointer",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: "0.6rem",
+                                }}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  style={{
+                                    width: "16px",
+                                    height: "16px",
+                                    borderRadius: "999px",
+                                    border: isSelected ? "5px solid var(--primary)" : "1.5px solid var(--border)",
+                                    background: "#fff",
+                                    flexShrink: 0,
+                                  }}
+                                />
+                                <span style={{ display: "grid", gap: "0.1rem" }}>
+                                  <strong style={{ fontSize: "0.9rem", color: "var(--text)" }}>{c.name}</strong>
+                                  <span className="ek-small text-muted" style={{ fontSize: "0.78rem" }}>{fullLabel}</span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {nationwide ? (
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                          <span className="badge badge-gold">All cities (Pan India)</span>
+                          <small className="text-muted">Customers in any city in India can request this service.</small>
+                        </div>
+                      ) : (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: ".4rem" }}>
+                          {listingCities.map((city, index) => (
+                            <button
+                              key={city.id ?? city.name}
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              aria-label={"Remove " + city.name}
+                              onClick={() => setListingCities((previous) => previous.filter((_, i) => i !== index))}
+                            >
+                              {city.name} &times;
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {lIsPackage && (
                     <fieldset style={{ border: "1px solid var(--border)", borderRadius: "12px", padding: "0.9rem", display: "grid", gap: "0.65rem", marginBottom: "0.5rem" }}>
@@ -1808,19 +2199,41 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                             <label className="field">
                               <span>Charge Basis</span>
                               <select
-                                value={row.price_unit}
-                                onChange={(e) =>
+                                value={["PER_EVENT", "PER_PLATE", "PER_DAY", "PER_HOUR", "PER_PACKAGE"].includes(row.price_unit) ? row.price_unit : "__other__"}
+                                onChange={(e) => {
+                                  const val = e.target.value;
                                   setLPackageBusinesses((prev) =>
-                                    prev.map((item, i) => (i === idx ? { ...item, price_unit: e.target.value } : item)),
-                                  )
-                                }
+                                    prev.map((item, i) => (i === idx ? { ...item, price_unit: val === "__other__" ? "__other__" : val } : item)),
+                                  );
+                                }}
                               >
                                 <option value="PER_EVENT">Per Event</option>
                                 <option value="PER_PLATE">Per Plate (Catering)</option>
                                 <option value="PER_DAY">Per Day</option>
                                 <option value="PER_HOUR">Per Hour</option>
                                 <option value="PER_PACKAGE">Per Package</option>
+                                <option value="__other__">Other</option>
                               </select>
+                              {!["PER_EVENT", "PER_PLATE", "PER_DAY", "PER_HOUR", "PER_PACKAGE"].includes(row.price_unit) && (
+                                <div style={{ display: "grid", gap: "0.25rem", marginTop: "0.45rem" }}>
+                                  <input
+                                    type="text"
+                                    required
+                                    maxLength={40}
+                                    placeholder="Enter custom unit (e.g. Per Sq Ft, Per Person)"
+                                    value={row.price_unit === "__other__" ? "" : row.price_unit}
+                                    onChange={(e) => {
+                                      const cleaned = e.target.value.replace(/[^a-zA-Z\s/-]/g, "");
+                                      setLPackageBusinesses((prev) =>
+                                        prev.map((item, i) => (i === idx ? { ...item, price_unit: cleaned || "__other__" } : item)),
+                                      );
+                                    }}
+                                  />
+                                  {(row.price_unit === "__other__" || !row.price_unit.trim()) && (
+                                    <small className="field-error">Enter a custom unit (letters only, e.g. Per Sq Ft).</small>
+                                  )}
+                                </div>
+                              )}
                             </label>
                           </div>
                           <label className="field">
@@ -1831,15 +2244,18 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                               accept="image/jpeg,image/png,image/webp,video/mp4"
                               onChange={(e) => {
                                 const picked = Array.from(e.target.files ?? []);
-                                setLPackageBusinesses((prev) =>
-                                  prev.map((item, i) => (i === idx ? { ...item, files: [...item.files, ...picked] } : item)),
-                                );
+                                if (picked.length > 0) {
+                                  setLPackageBusinesses((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, files: [...item.files, ...picked] } : item)),
+                                  );
+                                  showToast(`${picked.length} image${picked.length === 1 ? "" : "s"} uploaded successfully.`, { tone: "success" });
+                                }
                                 e.target.value = "";
                               }}
                             />
                             {row.files.length > 0 && (
-                              <small className="text-muted">
-                                {row.files.length} file(s) selected: {row.files.map((f) => f.name).join(", ")}
+                              <small role="status" style={{ color: "var(--success)", fontWeight: 600 }}>
+                                ✓ {row.files.length} image{row.files.length === 1 ? "" : "s"} uploaded successfully: {row.files.map((f) => f.name).join(", ")}
                               </small>
                             )}
                           </label>
@@ -1866,85 +2282,6 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                         </strong>
                       </div>
                     </fieldset>
-                  )}
-
-                  <div className={lIsPackage ? undefined : "ek-grid-2"}>
-                    {!lIsPackage && (
-                      <label className="field">
-                        <span>Category *</span>
-                        <SearchableSelect value={lCatId} onChange={e => { setLCatId(Number(e.target.value)); setListingFormError(""); }}>
-                          {categories.filter(c => !isVenueCategory(c.name) || c.id === editingListing?.category.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                        </SearchableSelect>
-                      </label>
-                    )}
-                    <label className="field">
-                      <span>{lIsPackage ? "Package title" : venueListing ? "Venue name" : "Listing title"} *</span>
-                      <input list={venueListing ? "venue-names" : undefined} value={lTitle} onChange={(e) => setLTitle(e.target.value)} placeholder={lIsPackage ? "Complete Wedding Package" : venueListing ? "Grand Garden Banquet Hall" : "Wedding Candid Photography"} />
-                    </label>
-                  </div>
-
-                  {venueListing && listingCities.length > 1 && <small role="status">Choose one city for this venue or remove the extra service cities.</small>}
-                  {venueListing && <datalist id="venue-names">
-                    {listings.filter(item => isVenueCategory(item.category.name)).map(item => <option key={item.id} value={item.title} />)}
-                  </datalist>}
-                  {!venueListing && (
-                    <label className="field">
-                      <span>Service coverage</span>
-                      <select
-                        value={nationwide ? "all" : listingCities.length === 1 ? String(listingCities[0].id) : "selected"}
-                        onChange={event => {
-                          const val = event.target.value;
-                          if (val === "all") {
-                            setAllCitiesSelected(true);
-                          } else if (val === "selected") {
-                            setAllCitiesSelected(false);
-                          } else {
-                            const chosen = allCities.find((c) => String(c.id) === val);
-                            setAllCitiesSelected(false);
-                            if (chosen) {
-                              setListingCities((prev) =>
-                                prev.some((p) => p.id === chosen.id) ? prev : [...prev, { id: chosen.id, name: chosen.name }],
-                              );
-                            }
-                          }
-                        }}
-                      >
-                        <option value="selected">Selected cities</option>
-                        <option value="all">All cities (Pan India)</option>
-                        {allCities.map((c) => (
-                          <option key={c.id} value={String(c.id)}>
-                            {c.name}{c.state ? ` (${c.state})` : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {nationwide ? (
-                    <small role="status">Customers in any city in India can request this service.</small>
-                  ) : (
-                    <>
-                      <LocationFields states={states} {...listingPlace} disabled={busy}
-                        onChange={value => {
-                          setListingPlace(value);
-                          if (!value.cityId) {
-                            if (venueListing) setListingCities([]);
-                            return;
-                          }
-                          const state = states.find(s => s.id === value.stateId);
-                          const choice = { id: value.cityId, name: [value.cityName, state?.name].filter(Boolean).join(", ") };
-                          setListingCities(previous => venueListing ? [choice] :
-                            previous.some(c => c.id === choice.id) ? previous : [...previous, choice]);
-                        }} />
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: ".4rem" }}>
-                        {listingCities.map((city, index) => (
-                          <button key={city.id ?? city.name} type="button" className="btn btn-secondary btn-sm"
-                            aria-label={"Remove " + city.name} onClick={() => {
-                              setListingCities(previous => previous.filter((_, i) => i !== index));
-                              if (city.id === listingPlace.cityId) setListingPlace({ pincode: "", stateId: "", cityId: "", cityName: "" });
-                            }}>{city.name} &times;</button>
-                        ))}
-                      </div>
-                    </>
                   )}
 
                   {venueListing && (
@@ -2001,7 +2338,8 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                         </div>
                       </details>
                     </fieldset>
-                  ) : (
+                  ) : !lIsPackage ? (
+                    <>
                     <div className="ek-grid-2">
                     <label className="field">
                       <span>Price (₹) *</span>
@@ -2009,17 +2347,41 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     </label>
                     <label className="field">
                       <span>Price Unit</span>
-                      <SearchableSelect value={needsPriceUnit ? "" : lPriceUnit} onChange={(e) => setLPriceUnit(e.target.value)}>
+                      <select
+                        value={needsPriceUnit ? "" : (["PER_EVENT", "PER_DAY", "PER_HOUR", "PER_PLATE", "PER_PACKAGE"].includes(lPriceUnit) ? lPriceUnit : "__other__")}
+                        onChange={(e) => setLPriceUnit(e.target.value)}
+                      >
                         {needsPriceUnit && <option value="" disabled>Choose a price unit</option>}
                         <option value="PER_EVENT">Per Event</option>
                         <option value="PER_DAY">Per Day</option>
                         <option value="PER_HOUR">Per Hour</option>
                         {allowPerPlate && <option value="PER_PLATE">Per Plate</option>}
                         <option value="PER_PACKAGE">Per Package</option>
-                      </SearchableSelect>
+                        <option value="__other__">Other</option>
+                      </select>
                     </label>
                   </div>
+                  {!["PER_EVENT", "PER_DAY", "PER_HOUR", "PER_PLATE", "PER_PACKAGE"].includes(lPriceUnit) && (
+                    <label className="field">
+                      <span>Custom Price Unit *</span>
+                      <input
+                        type="text"
+                        required
+                        maxLength={40}
+                        placeholder="e.g. Per Sq Ft, Per Person"
+                        value={lPriceUnit === "__other__" ? "" : lPriceUnit}
+                        onChange={(e) => {
+                          const cleaned = e.target.value.replace(/[^a-zA-Z\s/-]/g, "");
+                          setLPriceUnit(cleaned || "__other__");
+                        }}
+                      />
+                      {(lPriceUnit === "__other__" || !lPriceUnit.trim()) && (
+                        <small className="field-error">Enter a custom price unit (letters only, e.g. Per Sq Ft).</small>
+                      )}
+                    </label>
                   )}
+                    </>
+                  ) : null}
                   <div style={{ display: "flex", justifyContent: "flex-end", paddingTop: "0.5rem" }}>
                     <button type="button" className="btn btn-primary" onClick={() => setListingStep(1)}>
                       Next: Pricing & Description →
@@ -2027,7 +2389,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                   </div>
                   </>
                   )}
-                  {true && (
+                  {listingStep === 1 && (
                     <>
 
                   <fieldset className="venue-fields listing-menus location-rates">
@@ -2108,9 +2470,28 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     </div>
                     </>
                   )}
-                  {true && (
+                  {listingStep === 2 && (
                     <>
-                  <div style={{ display: "grid", gap: "0.75rem", borderTop: "1px solid var(--border)", paddingTop: "1rem" }}>
+                  {lIsPackage && (
+                    <div className="card" style={{ padding: "1rem", borderRadius: "12px", background: "var(--page)", border: "1px solid var(--border)", display: "grid", gap: "0.55rem" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
+                        <strong style={{ color: "var(--primary-dark)" }}>Package Price Summary</strong>
+                        <strong style={{ fontSize: "1.1rem", color: "var(--primary)" }}>
+                          Total: {formatINR(lPackageBusinesses.reduce((sum, item) => sum + (Number(item.price) || 0), 0))}
+                        </strong>
+                      </div>
+                      <div style={{ display: "grid", gap: "0.35rem" }}>
+                        {lPackageBusinesses.map((b, i) => (
+                          <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.86rem" }}>
+                            <span>{b.category && b.category !== "__other__" ? b.category : `Business #${i + 1}`}</span>
+                            <strong>{formatINR(Number(b.price) || 0)}</strong>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {!lIsPackage && (
+                    <div style={{ display: "grid", gap: "0.75rem", borderTop: "1px solid var(--border)", paddingTop: "1rem" }}>
                     <ListingMediaPicker
                       saved={editingListing?.media ?? []}
                       files={listingMediaFiles}
@@ -2174,6 +2555,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       </div>
                     )}
                   </div>
+                  )}
 
                   <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.65rem", borderTop: "1px solid var(--border)", paddingTop: "1rem" }}>
                     {listingFormError && <p className="alert alert-error" role="alert" style={{ width: "100%", margin: 0 }}>{listingFormError}</p>}
@@ -2183,7 +2565,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void handleSaveOrSubmitListing(false)}>
                       Save Draft
                     </button>
-                    <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setConfirmSubmitListing(true)}>
+                    <button type="button" className="btn btn-primary" disabled={busy} onClick={handleAttemptSubmitListing}>
                       {busy ? "Saving…" : "Submit for Approval ✓"}
                     </button>
                   </div>
@@ -2221,7 +2603,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       <strong>{listingMediaFiles.length + (editingListing?.media?.length ?? 0)} added</strong>
                     </div>
                   </div>
-                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setConfirmSubmitListing(true)}>
+                  <button type="button" className="btn btn-primary" disabled={busy} onClick={handleAttemptSubmitListing}>
                     {busy ? "Saving…" : "Submit for Approval →"}
                   </button>
                   <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={resetListingForm}>
@@ -2229,6 +2611,111 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                   </button>
                 </aside>
                   </div>
+                  {missingListingFields.length > 0 && createPortal(
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Required fields remaining"
+                      onClick={() => setMissingListingFields([])}
+                      style={{
+                        position: "fixed",
+                        inset: 0,
+                        zIndex: 10000,
+                        background: "rgba(15, 23, 42, 0.58)",
+                        display: "grid",
+                        alignItems: "start",
+                        justifyItems: "center",
+                        padding: "5.5rem 1rem 1rem",
+                        overflowY: "auto",
+                      }}
+                    >
+                      <div
+                        className="card"
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          width: "min(94vw, 26rem)",
+                          padding: "1.25rem",
+                          borderRadius: "16px",
+                          background: "var(--surface)",
+                          border: "1px solid var(--border)",
+                          boxShadow: "0 20px 48px rgba(0,0,0,0.22)",
+                          display: "grid",
+                          gap: "0.85rem",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                          <h3 style={{ margin: 0, fontSize: "1.05rem", color: "var(--primary-dark)" }}>
+                            Please complete these fields
+                          </h3>
+                          <button
+                            type="button"
+                            aria-label="Close"
+                            onClick={() => setMissingListingFields([])}
+                            style={{
+                              width: "30px",
+                              height: "30px",
+                              borderRadius: "999px",
+                              border: "1px solid var(--border)",
+                              background: "var(--surface)",
+                              color: "var(--text)",
+                              cursor: "pointer",
+                              fontWeight: 700,
+                            }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                        <p className="ek-small text-muted" style={{ margin: 0 }}>
+                          Complete the following required {missingListingFields.length === 1 ? "field" : "fields"} before submitting for approval:
+                        </p>
+                        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: "0.45rem" }}>
+                          {missingListingFields.map((field) => (
+                            <li key={field.label}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setListingStep(field.step);
+                                  setMissingListingFields([]);
+                                  window.scrollTo({ top: 0, behavior: "smooth" });
+                                }}
+                                style={{
+                                  width: "100%",
+                                  textAlign: "left",
+                                  padding: "0.55rem 0.75rem",
+                                  borderRadius: "10px",
+                                  border: "1px solid color-mix(in srgb, var(--error, #b42318) 28%, var(--border))",
+                                  background: "color-mix(in srgb, var(--error, #b42318) 6%, var(--surface))",
+                                  color: "var(--error, #b42318)",
+                                  font: "inherit",
+                                  fontSize: "0.86rem",
+                                  fontWeight: 600,
+                                  cursor: "pointer",
+                                  display: "flex",
+                                  justifyContent: "space-between",
+                                  alignItems: "center",
+                                  gap: "0.5rem",
+                                }}
+                              >
+                                <span>• {field.label}</span>
+                                <span style={{ fontSize: "0.76rem", whiteSpace: "nowrap", opacity: 0.85 }}>
+                                  Go →
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => setMissingListingFields([])}
+                          >
+                            OK
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  , document.body)}
                   <ConfirmModal
                     open={confirmSubmitListing}
                     title="Submit listing for approval?"
@@ -2241,6 +2728,27 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                     onCancel={() => setConfirmSubmitListing(false)}
                   />
                 </div>
+              ) : (
+                <section className="card" style={{ display: "grid", gap: "0.75rem", padding: "1.25rem", textAlign: "center", justifyItems: "center" }}>
+                  <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>
+                    {subStatus === null ? "Checking subscription…" : "Active subscription required"}
+                  </h2>
+                  <p className="text-muted" style={{ margin: 0, maxWidth: "30rem" }}>
+                    {subStatus === null
+                      ? "Please wait while we verify your active plan."
+                      : "You need an active subscription plan before creating or editing a service listing."}
+                  </p>
+                  {subStatus !== null && (
+                    <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", justifyContent: "center", marginTop: "0.25rem" }}>
+                      <Link className="btn btn-primary" to="/supplier/subscription">
+                        View Subscription Plans →
+                      </Link>
+                      <Link className="btn btn-secondary" to="/supplier/listings">
+                        ← Back to Listings
+                      </Link>
+                    </div>
+                  )}
+                </section>
               )}
             </div>
           )}

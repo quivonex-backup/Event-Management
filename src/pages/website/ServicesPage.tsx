@@ -1,4 +1,26 @@
 import { sampleImage } from "../../lib/serviceImage";
+import { AnimatedCategoryCard } from "../../components/website/AnimatedCategoryCard";
+import catPhotoImg from "../../assets/categories/category-photography.jpg";
+import catVideoImg from "../../assets/categories/category-videography.jpg";
+import catBandImg from "../../assets/categories/category-band.jpg";
+import catDjImg from "../../assets/categories/category-dj.jpg";
+import catDecorImg from "../../assets/categories/category-decoration.jpg";
+import catCateringImg from "../../assets/categories/category-catering.jpg";
+import catMehndiImg from "../../assets/category-mehndi.jpg";
+import catVenueImg from "../../assets/hero-venue.jpg";
+
+function categoryCardImage(name: string): string {
+  const lower = name.toLowerCase();
+  if (/photo/.test(lower)) return catPhotoImg;
+  if (/video|film|cinema/.test(lower)) return catVideoImg;
+  if (/band|music|singer|orchestra/.test(lower)) return catBandImg;
+  if (/dj|sound/.test(lower)) return catDjImg;
+  if (/decor|mandap|flower|floral/.test(lower)) return catDecorImg;
+  if (/cater|food/.test(lower)) return catCateringImg;
+  if (/mehndi|mehendi|henna/.test(lower)) return catMehndiImg;
+  if (/venue|hall|banquet|resort|lawn/.test(lower)) return catVenueImg;
+  return sampleImage(name);
+}
 import { CompareToggle } from "../../components/website/ComparisonControls";
 import { isVenueCategory, VENUE_SEARCH_TYPES } from "../../lib/venue";
 import { searchVenueListings } from "../../api/venueListings";
@@ -189,10 +211,13 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const [eventTypes, setEventTypes] = useState<EventTypeItem[]>([]);
   const [states, setStates] = useState<StateItem[]>([]);
   const [selectedPlace, setSelectedPlace] = useState<{ id: number; name: string }>();
+  const [selectedCities, setSelectedCities] = useState<Array<{ id: number; name: string; state_id: number; state: string }>>([]);
   const [locationOpen, setLocationOpen] = useState(false);
   const [locQuery, setLocQuery] = useState("");
   const [locResults, setLocResults] = useState<Array<{ id: number; name: string; state_id: number; state: string }>>([]);
   const [locLoading, setLocLoading] = useState(false);
+  const locCacheRef = useRef<Map<string, Array<{ id: number; name: string; state_id: number; state: string }>>>(new Map());
+  const locReqIdRef = useRef(0);
 
   // Filter states matching BrowseSearchInputSerializer
   const selectedCategoryId = categoryFromUrl;
@@ -207,30 +232,39 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const selectedCityId = cityFromUrl ?? "";
   useEffect(() => {
     const q = locQuery.trim();
-    if (!locationOpen || q.length < 1) {
+    const key = q.toLowerCase();
+    if (!locationOpen || q.length < 2) {
       setLocResults([]);
       setLocLoading(false);
       return;
     }
-    let active = true;
+    const cached = locCacheRef.current.get(key);
+    if (cached) {
+      setLocResults(cached);
+      setLocLoading(false);
+      return;
+    }
+    setLocLoading(true);
+    const reqId = ++locReqIdRef.current;
     const timer = window.setTimeout(() => {
-      setLocLoading(true);
-      searchCities({ ...(selectedStateId ? { state_id: Number(selectedStateId) } : {}), search: q, page_size: 30 })
+      searchCities({ search: q, page_size: 20 })
         .then((res) => {
-          if (active) setLocResults(res.results ?? []);
+          if (reqId !== locReqIdRef.current) return;
+          const rows = Array.isArray(res.results) ? res.results : [];
+          locCacheRef.current.set(key, rows);
+          setLocResults(rows);
         })
         .catch(() => {
-          if (active) setLocResults([]);
+          if (reqId === locReqIdRef.current) setLocResults([]);
         })
         .finally(() => {
-          if (active) setLocLoading(false);
+          if (reqId === locReqIdRef.current) setLocLoading(false);
         });
-    }, 200);
+    }, 350);
     return () => {
-      active = false;
       window.clearTimeout(timer);
     };
-  }, [locQuery, selectedStateId, locationOpen]);
+  }, [locQuery, locationOpen]);
   const venueType = venueOnly ? searchParams.get("venue_type") ?? "" : "";
   const [venueTypes, setVenueTypes] = useState<FilterOption[]>([]);
   useEffect(() => {
@@ -263,8 +297,27 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const [result, setResult] = useState<{ key: string; rows: PublicListingCard[]; count: number; pages: number; loadedPage: number; error?: string }>();
   const currentResult = result?.key === filterKey ? result : undefined;
   const ownBiz = ownBusinessName?.trim().toLowerCase() || "";
-  const displayedListings = currentResult?.rows ?? [];
-  const totalCount = currentResult?.count ?? 0;
+  const rawRows = currentResult?.rows ?? [];
+  const displayedListings = rawRows.filter((row) => {
+    if (ownBiz && (row.business_name || "").trim().toLowerCase() === ownBiz) return false;
+    if (selectedCities.length > 1) {
+      const extra = row as PublicListingCard & {
+        serves_all_cities?: boolean;
+        cities?: Array<{ id: number; name?: string }>;
+      };
+      if (extra.serves_all_cities) return true;
+      const cityNames = new Set(selectedCities.map((c) => c.name.trim().toLowerCase()));
+      const cityIds = new Set(selectedCities.map((c) => c.id));
+      const matchesSupplierCity = Boolean(row.supplier_city && cityNames.has(row.supplier_city.trim().toLowerCase()));
+      const matchesRowCities = Boolean(
+        extra.cities?.some((rc) => cityIds.has(rc.id) || cityNames.has((rc.name || "").trim().toLowerCase())),
+      );
+      return matchesSupplierCity || matchesRowCities;
+    }
+    return true;
+  });
+  const hiddenOwnCount = rawRows.length - displayedListings.length;
+  const totalCount = Math.max(0, (currentResult?.count ?? 0) - hiddenOwnCount);
   const totalPages = currentResult?.pages ?? 1;
   const loading = showResults && !currentResult;
   const loadingMore = showResults && Boolean(currentResult) && (currentResult?.loadedPage ?? 1) < page;
@@ -392,6 +445,9 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const [, setLocationReset] = useState(0);
   function clearAll() {
     setLocationReset(n => n + 1);
+    setSelectedCities([]);
+    setSelectedPlace(undefined);
+    setLocQuery("");
     setSearchParams({ state_id: "", city_id: "" });
   }
 
@@ -435,34 +491,201 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         .ek-services .btn-primary:hover { background: var(--primary-dark); border-color: var(--primary-dark); }
         .ek-services .btn-secondary { background: white; border: 1px solid var(--border); color: #555; }
         .ek-services .btn-accent { background: var(--soft); border: 1px solid var(--field-border); color: var(--primary-dark); }
-        .ek-section-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .85rem; flex-wrap: wrap; }
-        .ek-section-heading h2 { margin: 0; font-size: 1.12rem; font-weight: 600; }
-        .ek-section-heading p { margin: .3rem 0 0; }
-        .ek-category-section { margin: .5rem 0 1.5rem; }
-        .ek-category-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; }
-        .ek-category-tile { position: relative; display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 10rem; height: 10rem; padding: 0; border: 2px solid transparent; border-radius: 6px; overflow: hidden; color: #424242; text-align: left; cursor: pointer; font: inherit; transition: box-shadow .18s ease, border-color .18s ease; }
-        .ek-category-tile:hover { box-shadow: 0 5px 16px #00000012; border-color: var(--primary); }
+        .ek-section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem 1.5rem; margin-bottom: 1.35rem; flex-wrap: wrap; }
+        .ek-section-heading h2 { margin: 0; font-size: clamp(1.65rem, 2.8vw, 2.15rem); font-weight: 800; letter-spacing: -0.02em; color: var(--text); }
+        .ek-section-heading p { margin: .35rem 0 0; font-size: .95rem; color: var(--muted); }
+        .ek-cat-search-form { display: flex; align-items: center; gap: .6rem; flex: 0 1 28rem; max-width: 100%; }
+        .ek-cat-search-box { display: flex; align-items: center; gap: .5rem; flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 .85rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); transition: border-color .16s ease, box-shadow .16s ease; }
+        .ek-cat-search-box:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent); }
+        .ek-cat-search-icon { color: var(--muted); pointer-events: none; display: inline-flex; flex-shrink: 0; }
+        .ek-services .ek-cat-search-input, .ek-cat-search-input { flex: 1 1 auto; width: 100%; min-width: 0; min-height: 42px; padding: .45rem 0 !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; color: var(--text); font: inherit; font-size: .92rem; outline: none; }
+        .ek-services .ek-cat-search-input:focus, .ek-cat-search-input:focus { outline: none; box-shadow: none !important; border: 0 !important; }
+        .ek-cat-search-btn { min-height: 44px; padding: 0 1.25rem; border-radius: 10px; font-weight: 600; font-size: .92rem; white-space: nowrap; flex-shrink: 0; }
+        .ek-category-section { margin: 1rem 0 2.25rem; }
+        .ek-category-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.35rem; }
+        .ek-cat-card-wrap { min-width: 0; height: 100%; }
+        .ek-category-tile {
+          position: relative;
+          display: grid;
+          grid-template-columns: 55% minmax(0, 1fr);
+          align-items: stretch;
+          width: 100%;
+          height: 100%;
+          min-height: 13.75rem;
+          padding: .65rem;
+          border: 1px solid var(--border);
+          border-radius: 16px;
+          background: var(--surface);
+          color: var(--text);
+          box-shadow: 0 4px 16px rgba(32, 14, 24, 0.06), 0 1px 3px rgba(32, 14, 24, 0.04);
+          text-align: left;
+          cursor: pointer;
+          font: inherit;
+          transform-style: preserve-3d;
+          will-change: transform;
+          transition: transform .28s cubic-bezier(.22, 1, .36, 1), box-shadow .3s ease, border-color .28s ease;
+        }
+        /* Subtle neutral glass glare following cursor (no pink wash) */
+        .ek-cat-glare {
+          position: absolute;
+          inset: 0;
+          border-radius: inherit;
+          pointer-events: none;
+          z-index: 1;
+          opacity: 0;
+          overflow: hidden;
+          background: radial-gradient(
+            300px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+            rgba(255, 255, 255, 0.52),
+            rgba(255, 255, 255, 0.08) 45%,
+            transparent 72%
+          );
+          transition: opacity .25s ease;
+        }
+        .ek-category-tile.is-hovered .ek-cat-glare { opacity: 1; }
+        .ek-category-tile:hover,
+        .ek-category-tile:focus-visible {
+          box-shadow:
+            0 16px 32px rgba(18, 22, 33, 0.13),
+            0 4px 10px rgba(18, 22, 33, 0.06);
+          border-color: color-mix(in srgb, var(--text) 18%, var(--border));
+        }
+        .ek-category-tile:focus-visible {
+          outline: 2px solid var(--primary);
+          outline-offset: 2px;
+        }
         .ek-category-tile.is-selected { border-color: var(--primary); }
-        .ek-category-copy { display: grid; gap: .6rem; padding: 1rem; width: 56%; position: relative; z-index: 1; }
-        .ek-category-copy strong { font-size: 1.1rem; font-weight: 600; }
-        .ek-category-copy > span { font-size: .75rem; line-height: 1.5; }
-        .ek-category-copy strong span { margin-left: .35rem; color: var(--primary-dark); }
-        .ek-category-art { width: 44%; height: 100%; flex-shrink: 0; align-self: stretch; border-radius: 55% 0 0 55%; overflow: hidden; display: grid; place-items: center; background: #ffffff40; }
-        .ek-category-art img { width: 100%; height: 100%; object-fit: cover; }
-        .ek-category-tone-0 { background: var(--soft-gold); }
-        .ek-category-tone-1 { background: var(--soft); }
-        .ek-category-tone-2 { background: var(--surface-elevated); }
-        .ek-category-tone-3 { background: color-mix(in srgb, var(--primary) 13%, var(--surface)); }
-        .ek-category-tone-4 { background: color-mix(in srgb, var(--plum) 12%, var(--surface)); }
-        .ek-category-tone-5 { background: var(--page); }
+        .ek-category-art {
+          position: relative;
+          z-index: 2;
+          width: 100%;
+          min-height: 12.25rem;
+          border-radius: 12px;
+          overflow: hidden;
+          background: var(--soft);
+          transition: box-shadow .32s ease;
+        }
+        .ek-category-tile:hover .ek-category-art,
+        .ek-category-tile:focus-visible .ek-category-art {
+          box-shadow: 0 8px 20px rgba(18, 22, 33, 0.16);
+        }
+        .ek-category-art img {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          object-position: center;
+          display: block;
+          transition: transform .42s cubic-bezier(.22, 1, .36, 1);
+        }
+        .ek-category-tile:hover .ek-category-art img,
+        .ek-category-tile:focus-visible .ek-category-art img {
+          transform: scale(1.06);
+        }
+        /* Light shine sweeping once across the image */
+        .ek-cat-shine {
+          position: absolute;
+          inset: 0;
+          pointer-events: none;
+          background: linear-gradient(
+            115deg,
+            transparent 20%,
+            rgba(255, 255, 255, 0.5) 50%,
+            transparent 80%
+          );
+          transform: translateX(-120%);
+        }
+        @keyframes ekCatShineSweep {
+          from { transform: translateX(-120%); }
+          to { transform: translateX(120%); }
+        }
+        .ek-category-tile:hover .ek-cat-shine,
+        .ek-category-tile:focus-visible .ek-cat-shine {
+          animation: ekCatShineSweep .72s cubic-bezier(.22, 1, .36, 1) forwards;
+        }
+        .ek-category-copy {
+          position: relative;
+          z-index: 3;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          gap: .6rem;
+          padding: .65rem .6rem .65rem 1.05rem;
+          min-width: 0;
+        }
+        .ek-category-copy strong {
+          font-size: 1.3rem;
+          font-weight: 700;
+          line-height: 1.2;
+          color: var(--text);
+          overflow-wrap: break-word;
+        }
+        .ek-category-count {
+          display: inline-flex;
+          align-items: center;
+          gap: .45rem;
+          font-size: .9rem;
+          color: var(--muted);
+        }
+        .ek-cat-count-icon { flex-shrink: 0; opacity: .82; display: block; }
+        @keyframes ekIconBounce {
+          0%, 100% { transform: translateY(0); }
+          35% { transform: translateY(-4px); }
+          65% { transform: translateY(1px); }
+        }
+        .ek-category-tile:hover .ek-cat-count-icon,
+        .ek-category-tile:focus-visible .ek-cat-count-icon {
+          animation: ekIconBounce .45s ease;
+        }
+        .ek-category-cta {
+          display: inline-flex;
+          align-items: center;
+          gap: .35rem;
+          margin-top: .35rem;
+          font-size: .92rem;
+          font-weight: 600;
+          color: var(--primary-dark, var(--primary));
+        }
+        .ek-category-cta-arrow {
+          display: inline-block;
+          transition: transform .24s cubic-bezier(.22, 1, .36, 1);
+        }
+        .ek-category-tile:hover .ek-category-cta-arrow,
+        .ek-category-tile:focus-visible .ek-category-cta-arrow {
+          transform: translateX(6px);
+        }
+        .ek-cat-empty { grid-column: 1 / -1; margin: 0; padding: 1.5rem; text-align: center; color: var(--muted); background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; }
+        @media (hover: none) {
+          .ek-cat-glare { display: none !important; }
+          .ek-category-tile:hover .ek-category-art,
+          .ek-category-tile:hover .ek-category-copy strong,
+          .ek-category-tile:hover .ek-category-count,
+          .ek-category-tile:hover .ek-category-cta { transform: none !important; }
+        }
+        @media (max-width: 64rem) { .ek-category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 40rem) {
+          .ek-cat-search-form { flex: 1 1 100%; }
+          .ek-category-grid { grid-template-columns: minmax(0, 1fr); }
+          .ek-category-tile { grid-template-columns: 50% minmax(0, 1fr); min-height: 10.5rem; padding: .55rem; }
+          .ek-category-art { min-height: 9rem; }
+          .ek-category-copy strong { font-size: 1.12rem; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .ek-category-tile, .ek-cat-spotlight, .ek-category-art img, .ek-category-copy strong, .ek-category-cta-arrow { transition: none !important; }
+          .ek-category-tile:hover .ek-cat-shine,
+          .ek-category-tile:focus-visible .ek-cat-shine,
+          .ek-category-tile:hover .ek-cat-count-icon,
+          .ek-category-tile:focus-visible .ek-cat-count-icon { animation: none !important; }
+          .ek-category-tile:hover, .ek-category-tile:focus-visible { transform: none !important; }
+        }
         .ek-services .ek-search-panel { border-radius: 8px; box-shadow: 0 3px 16px #00000005; background: white; }
         .ek-services .field input, .ek-services .field select { border: 1px solid #ddd; border-radius: 5px; background: #fff; padding: .6rem .7rem; color: #444; }
         .ek-services article.card { border-radius: 8px; border: 1px solid var(--border); box-shadow: none; overflow: hidden; background: white; }
         .ek-services .ek-service-title { font-weight: 600; }
         .ek-services .badge { border-radius: 4px; }
         .ek-services button.badge { background: var(--soft); border: 1px solid var(--field-border); color: var(--primary-dark); padding: .35rem .6rem; }
-        @media (max-width: 40rem) { .ek-category-grid { grid-template-columns: minmax(0, 1fr); } .ek-category-tile { min-height: 8rem; height: 8rem; } }
-        @media (prefers-reduced-motion: reduce) { .ek-category-tile { transition: none; } }
+        @media (max-width: 40rem) { .ek-category-grid { grid-template-columns: minmax(0, 1fr); } }
 
         /* ---- Compact typography for this page ---- */
         .ek-services h1 {
@@ -589,8 +812,8 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
         .directory-body .ek-service-price { color:var(--primary-dark); font-size:1.18rem; font-weight:700; }
         .directory-body .ek-caption { font-size:.8rem; }
         @media(min-width:48rem) {
-          .directory-list article.directory-card { grid-template-columns: minmax(16rem,32%) minmax(0,1fr); grid-template-rows:auto; }
-          .directory-list .directory-photo { height:100%; min-height:15rem; aspect-ratio:auto; }
+          .directory-list article.directory-card { grid-template-columns: minmax(16rem, 20rem) minmax(0,1fr); grid-template-rows:auto; min-height: 220px; }
+          .directory-list .directory-photo { height:220px; max-height:220px; min-height:220px; aspect-ratio:auto; }
           .directory-list .directory-footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; }
         }
         .ek-search-layout article.card-interactive { position: relative; isolation: isolate; cursor: pointer; }
@@ -761,9 +984,15 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           padding: 0;
         }
         .ek-services .ek-service-hero-copy { min-width: 0; }
+        .ek-service-hero-title-row { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; }
         .ek-services .ek-service-hero-copy .badge { margin-bottom: .35rem; }
-        .ek-services .ek-service-hero-copy h1 { font-size: clamp(1.6rem, 2.6vw, 2.2rem); letter-spacing: -.025em; }
-        .ek-services .ek-service-hero-copy p { max-width: none; line-height: 1.55; }
+        .ek-services .ek-service-hero-copy h1 { font-size: clamp(1.35rem, 2.4vw, 2rem); letter-spacing: -.025em; }
+        .ek-services .ek-service-hero-copy p { max-width: none; line-height: 1.45; }
+        @media (max-width: 48rem) {
+          .ek-services .ek-service-hero-copy h1 { font-size: 1.28rem !important; }
+          .ek-services .ek-service-hero-copy p { display: none; }
+          .ek-service-back-btn { min-height: 32px !important; padding: .25rem .65rem !important; font-size: .78rem !important; }
+        }
         .ek-services .ek-service-hero-actions { display: flex; justify-content: flex-end; gap: .45rem; flex-wrap: wrap; align-items: center; }
         .ek-services .ek-service-hero .ek-directory-eyebrow { color: var(--primary); }
         .ek-services .ek-service-hero .ek-compact-search {
@@ -852,7 +1081,8 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           .ek-services .ek-service-hero .ek-ready-packages-banner .btn { justify-self: start; }
         }
         @media (max-width: 48rem) {
-          .ek-services .ek-service-hero { min-height: 0; margin-right: 0; padding: .85rem; border-radius: 1.1rem; }
+          .ek-services.container { padding-inline: 0.65rem; }
+          .ek-services .ek-service-hero { min-height: 0; margin-right: 0; padding: .35rem 0; border-radius: 0.85rem; }
           .ek-services .ek-service-hero .ek-page-header { grid-template-columns: minmax(0, 1fr); align-items: start; }
           .ek-services .ek-service-hero-actions { justify-content: flex-start; }
           .ek-services .ek-service-hero > .ek-page-header { width: 100%; }
@@ -861,7 +1091,8 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
           .ek-services.ek-venues .ek-service-hero > .ek-compact-search { width: 100%; margin-left: 0; }
           .ek-services .ek-service-hero .ek-ready-packages-banner { width: 100%; }
           .ek-services .ek-service-hero .ek-ready-packages-banner .btn { width: 100%; justify-content: center; }
-          .ek-services .ek-service-hero .ek-compact-search { padding: .8rem; }
+          .ek-services .ek-service-hero .ek-compact-search { padding: .6rem; }
+          .ek-services .ek-compact-search > .ek-search-toolbar { padding: 0; }
           .ek-services .ek-cat-search-input { width: 100% !important; }
         }
         @media (prefers-reduced-motion: reduce) {
@@ -879,21 +1110,21 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
       <div className={`ek-service-hero${showResults ? " has-results" : ""}`}>
         <div className="ek-page-header" style={{ margin: 0 }}>
           <div className="ek-service-hero-copy">
-            <h1 style={{ margin: 0 }}>{isVenueView ? "Venues" + (area ? " in " + area : "") : "Find suppliers"}</h1>
-            <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.9rem" }}>
-              Browse verified venues, caterers, photographers, decorators, and ready-made packages.
-            </p>
-            {showResults && !venueOnly && (
-              <div style={{ marginTop: "0.65rem" }}>
+            <div className="ek-service-hero-title-row">
+              {showResults && !venueOnly && (
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm"
+                  className="btn btn-secondary btn-sm ek-service-back-btn"
                   onClick={clearAll}
                 >
                   ← Back to categories
                 </button>
-              </div>
-            )}
+              )}
+              <h1 style={{ margin: 0 }}>{isVenueView ? "Venues" + (area ? " in " + area : "") : "Find suppliers"}</h1>
+            </div>
+            <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.88rem" }}>
+              Browse verified venues, caterers, photographers, decorators, and ready-made packages.
+            </p>
           </div>
         </div>
 
@@ -938,7 +1169,11 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                 <input
                   type="search"
                   autoComplete="off"
-                  placeholder="Search city or village…"
+                  placeholder={
+                    selectedCities.length > 0
+                      ? `${selectedCities.length} ${selectedCities.length === 1 ? "city" : "cities"} selected — add more…`
+                      : "Search city or village…"
+                  }
                   value={locQuery}
                   onFocus={() => setLocationOpen(true)}
                   onBlur={() => window.setTimeout(() => setLocationOpen(false), 150)}
@@ -946,21 +1181,20 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                     const val = e.target.value;
                     setLocQuery(val);
                     setLocationOpen(true);
-                    if (!val.trim()) {
-                      updateFilters({ state_id: "", city_id: "" });
-                    }
                   }}
                 />
-                {locationOpen && locQuery.trim().length >= 1 && (
+                {locationOpen && (
                   <div
                     role="listbox"
+                    aria-multiselectable="true"
+                    aria-label="Location options"
                     style={{
                       position: "absolute",
                       top: "100%",
                       left: 0,
                       right: 0,
                       marginTop: "0.35rem",
-                      maxHeight: "14rem",
+                      maxHeight: "15rem",
                       overflowY: "auto",
                       border: "1px solid var(--border)",
                       borderRadius: "10px",
@@ -972,30 +1206,97 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                       zIndex: 30,
                     }}
                   >
-                    {locLoading ? (
-                      <span className="ek-small text-muted" style={{ padding: "0.4rem 0.6rem" }}>Searching…</span>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={selectedCities.length === 0 && !selectedCityId}
+                      className="btn btn-ghost btn-sm"
+                      style={{
+                        justifyContent: "flex-start",
+                        textAlign: "left",
+                        gap: "0.55rem",
+                        background: selectedCities.length === 0 && !selectedCityId ? "var(--soft)" : "transparent",
+                        fontWeight: selectedCities.length === 0 && !selectedCityId ? 700 : 500,
+                      }}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setSelectedCities([]);
+                        setSelectedPlace(undefined);
+                        setLocQuery("");
+                        updateFilters({ state_id: "", city_id: "" });
+                      }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: "15px",
+                          height: "15px",
+                          borderRadius: "999px",
+                          border: selectedCities.length === 0 && !selectedCityId ? "5px solid var(--primary)" : "1.5px solid var(--border)",
+                          background: "#fff",
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span>All cities</span>
+                    </button>
+                    {locQuery.trim().length < 2 ? (
+                      <span className="ek-small text-muted" style={{ padding: "0.4rem 0.65rem" }}>
+                        Type at least 2 letters to search cities…
+                      </span>
+                    ) : locLoading ? (
+                      <span className="ek-small text-muted" style={{ padding: "0.4rem 0.65rem" }}>Searching…</span>
                     ) : locResults.length === 0 ? (
-                      <span className="ek-small text-muted" style={{ padding: "0.4rem 0.6rem" }}>No matching cities found</span>
+                      <span className="ek-small text-muted" style={{ padding: "0.4rem 0.65rem" }}>No matching cities found</span>
                     ) : (
-                      locResults.map((city) => (
-                        <button
-                          key={city.id}
-                          type="button"
-                          role="option"
-                          className="btn btn-ghost btn-sm"
-                          style={{ justifyContent: "space-between", textAlign: "left" }}
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            setSelectedPlace({ id: city.id, name: city.name });
-                            setLocQuery(city.name);
-                            updateFilters({ state_id: String(city.state_id), city_id: String(city.id) });
-                            setLocationOpen(false);
-                          }}
-                        >
-                          <span>{city.name}</span>
-                          <small className="text-muted">{city.state}</small>
-                        </button>
-                      ))
+                      locResults.map((city) => {
+                        const isSelected = selectedCities.some((c) => c.id === city.id);
+                        return (
+                          <button
+                            key={city.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            className="btn btn-ghost btn-sm"
+                            style={{
+                              justifyContent: "space-between",
+                              textAlign: "left",
+                              gap: "0.5rem",
+                              background: isSelected ? "var(--soft)" : "transparent",
+                              fontWeight: isSelected ? 700 : 500,
+                            }}
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              const next = isSelected
+                                ? selectedCities.filter((c) => c.id !== city.id)
+                                : [...selectedCities, city];
+                              setSelectedCities(next);
+                              if (next.length === 1) {
+                                setSelectedPlace({ id: next[0].id, name: next[0].name });
+                                updateFilters({ state_id: String(next[0].state_id), city_id: String(next[0].id) });
+                              } else {
+                                setSelectedPlace(undefined);
+                                updateFilters({ state_id: "", city_id: "" });
+                              }
+                            }}
+                          >
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: "0.55rem", minWidth: 0 }}>
+                              <span
+                                aria-hidden="true"
+                                style={{
+                                  width: "15px",
+                                  height: "15px",
+                                  borderRadius: "999px",
+                                  border: isSelected ? "5px solid var(--primary)" : "1.5px solid var(--border)",
+                                  background: "#fff",
+                                  flexShrink: 0,
+                                }}
+                              />
+                              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{city.name}</span>
+                            </span>
+                            <small className="text-muted" style={{ flexShrink: 0 }}>{city.state}</small>
+                          </button>
+                        );
+                      })
                     )}
                   </div>
                 )}
@@ -1105,56 +1406,65 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
       )}
 
 
-      {!showResults && !venueOnly && categories.length > 0 && (
-        <section className="ek-category-section" aria-labelledby="ek-category-heading">
-          <div className="ek-section-heading">
-            <div>
-              <h2 id="ek-category-heading">Categories</h2>
+      {!showResults && !venueOnly && categories.length > 0 && (() => {
+        const q = categorySearch.trim().toLowerCase();
+        const filteredCategories = categories.filter((c) => !q || c.name.toLowerCase().includes(q));
+        return (
+          <section className="ek-category-section" aria-labelledby="ek-category-heading">
+            <div className="ek-section-heading">
+              <div>
+                <h2 id="ek-category-heading">Explore Categories</h2>
+                <p>Discover and book trusted event service providers for your special occasions across India.</p>
+              </div>
+              <form
+                className="ek-cat-search-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                }}
+                role="search"
+                aria-label="Search categories"
+              >
+                <div className="ek-cat-search-box">
+                  <span className="ek-cat-search-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="11" cy="11" r="7" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                  </span>
+                  <input
+                    type="search"
+                    className="ek-cat-search-input"
+                    value={categorySearch}
+                    onChange={(e) => setCategorySearch(e.target.value)}
+                    placeholder="Search for a service (e.g. Photography, DJ...)"
+                    aria-label="Search categories"
+                  />
+                </div>
+                <button type="submit" className="btn btn-primary ek-cat-search-btn">Search</button>
+              </form>
             </div>
-            <input
-              type="search"
-              className="ek-cat-search-input"
-              value={categorySearch}
-              onChange={(e) => setCategorySearch(e.target.value)}
-              placeholder="Search categories…"
-              aria-label="Search categories"
-              style={{
-                width: "min(100%, 260px)",
-                minHeight: "38px",
-                padding: "0.4rem 0.75rem",
-                border: "1px solid var(--border)",
-                borderRadius: "8px",
-                background: "var(--surface)",
-                color: "var(--text)",
-                font: "inherit",
-                fontSize: "0.9rem",
-              }}
-            />
-          </div>
-          <div className="ek-category-grid" id="ek-category-grid">
-            {categories
-              .filter((c) => !categorySearch.trim() || c.name.toLowerCase().includes(categorySearch.trim().toLowerCase()))
-              .map((category, index) => {
-              return (
-                <button key={category.id} type="button"
-                  className={`ek-category-tile ek-category-tone-${index % 6}`}
-                  onClick={() => selectCategory(String(category.id))}>
-                  <span className="ek-category-copy">
-                    <strong>{category.name} <span aria-hidden="true">&rsaquo;</span></strong>
-                    <span>{category.listing_count ?? 0} listings · Explore suppliers</span>
-                  </span>
-                  <span className="ek-category-art" aria-hidden="true">
-                    <img src={sampleImage(category.name)} alt="" loading="lazy" />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
+            <div className="ek-category-grid" id="ek-category-grid">
+              {filteredCategories.length === 0 ? (
+                <p className="ek-cat-empty">No categories match &ldquo;{categorySearch.trim()}&rdquo;.</p>
+              ) : (
+                filteredCategories.map((category, index) => (
+                  <AnimatedCategoryCard
+                    key={category.id}
+                    index={index}
+                    name={category.name}
+                    listingCount={category.listing_count ?? 0}
+                    imageSrc={categoryCardImage(category.name)}
+                    onSelect={() => selectCategory(String(category.id))}
+                  />
+                ))
+              )}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Active Removable Filter Chips */}
-      {(selectedCategoryId || selectedStateId || selectedCityId || selectedEventTypeId || minPrice || maxPrice) && (
+      {(selectedCategoryId || selectedStateId || selectedCityId || selectedCities.length > 0 || selectedEventTypeId || minPrice || maxPrice) && (
         <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", marginBottom: "0.85rem", alignItems: "center" }}>
           <span className="ek-small text-muted">Active filters:</span>
           {selectedCategoryId && (
@@ -1162,12 +1472,33 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
               {categories.find((c) => String(c.id) === selectedCategoryId)?.name || `Category #${selectedCategoryId}`} ✕
             </button>
           )}
+          {selectedCities.map((city) => (
+            <button
+              key={`city-${city.id}`}
+              type="button"
+              className="badge"
+              style={{ cursor: "pointer" }}
+              onClick={() => {
+                const next = selectedCities.filter((c) => c.id !== city.id);
+                setSelectedCities(next);
+                if (next.length === 1) {
+                  setSelectedPlace({ id: next[0].id, name: next[0].name });
+                  updateFilters({ state_id: String(next[0].state_id), city_id: String(next[0].id) });
+                } else {
+                  setSelectedPlace(undefined);
+                  updateFilters({ state_id: "", city_id: "" });
+                }
+              }}
+            >
+              {city.name} ✕
+            </button>
+          ))}
           {selectedEventTypeId && (
             <button type="button" className="badge" style={{ cursor: "pointer" }} onClick={() => updateFilters({ event_type_id: "" })}>
               {eventTypes.find((e) => String(e.id) === selectedEventTypeId)?.name || `Event #${selectedEventTypeId}`} ✕
             </button>
           )}
-          {selectedCityId && (
+          {selectedCityId && selectedCities.length === 0 && (
             <button type="button" className="badge" style={{ cursor: "pointer" }} onClick={() => { setLocationReset(n => n + 1); updateFilters({ city_id: "" }); }}>
               📍 {area || `City #${selectedCityId}`} ✕
             </button>

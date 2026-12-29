@@ -52,6 +52,7 @@ export default function ThemeSwitcher({ compact = false }: { compact?: boolean }
       <style>{`
         .ek-theme-picker {
           position: relative;
+          z-index: 20;
         }
 
         .ek-theme-trigger {
@@ -93,14 +94,14 @@ export default function ThemeSwitcher({ compact = false }: { compact?: boolean }
           position: absolute;
           top: calc(100% + 0.5rem);
           right: 0;
-          z-index: 40;
+          z-index: 120;
           width: 15.5rem;
           max-width: calc(100vw - 2rem);
           padding: 0.65rem;
           background: var(--surface);
           border: 1px solid var(--border);
           border-radius: var(--radius);
-          box-shadow: var(--shadow-hover);
+          box-shadow: 0 18px 42px rgba(18, 22, 33, 0.22);
           display: grid;
           gap: 0.35rem;
         }
@@ -164,7 +165,7 @@ export default function ThemeSwitcher({ compact = false }: { compact?: boolean }
           />
         </span>
         {!compact && <span>{current.label}</span>}
-        {compact && <span aria-hidden="true" style={{ fontSize: "0.7rem", opacity: 0.75 }}>▾</span>}
+        <span aria-hidden="true" style={{ fontSize: "0.72rem", opacity: 0.8, transition: "transform 160ms ease", transform: open ? "rotate(180deg)" : "none" }}>▾</span>
       </button>
 
       {open && (

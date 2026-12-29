@@ -1,5 +1,12 @@
+/* Global horizontal overflow guard (clip preserves position: sticky) */
+html,
+body,
+.ek-site-layout {
+  max-width: 100%;
+  overflow-x: clip;
+}
 
-/* Modern agency-style micro-interactions & smooth reveals */
+/* Cohesive micro-interactions, smooth reveals & restrained depth */
 @keyframes ekFadeUp {
   from {
     opacity: 0;
@@ -11,43 +18,126 @@
 
 .ek-page > section,
 .ek-page > header {
-  animation: ekFadeUp 0.32s ease both;
+  animation: ekFadeUp 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Smooth transitions on cards without making static form wrappers jump */
 .card {
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.24s ease;
+    border-color 0.24s ease,
+    background-color 0.24s ease;
 }
 
-@media (hover: hover) {
-  .card:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 14px 32px rgba(18, 22, 33, 0.08);
+@media (hover: hover) and (pointer: fine) {
+  a.card:hover,
+  button.card:hover,
+  .card.card-interactive:hover,
+  .ideas-grid article.card:hover,
+  .subscription-card:hover {
+    transform: translateY(-4px);
+    box-shadow: var(--shadow-hover);
+    border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
   }
 
-  .card img {
-    transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  a.card img,
+  .card.card-interactive img,
+  .ideas-grid article.card img {
+    transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .card:hover img {
-    transform: scale(1.03);
+  a.card:hover img,
+  .card.card-interactive:hover img,
+  .ideas-grid article.card:hover img {
+    transform: scale(1.035);
   }
 }
 
 .btn {
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.18s ease,
+    box-shadow 0.2s ease,
     background-color 0.18s ease,
-    border-color 0.18s ease;
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled),
+  .btn-accent:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.975);
 }
 
+/* Tactile focus ring across interactive links & buttons */
+:is(a, button, summary, input, select, textarea):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Dark Mode — uses data-color-mode so it coexists cleanly with accent data-theme palettes */
+:root[data-color-mode="dark"] {
+  color-scheme: dark;
+  --viewport-bg: #0f0d14;
+  --page: #14111a;
+  --surface: #1d1826;
+  --surface-elevated: #262032;
+  --soft: #2a1c29;
+  --soft-gold: #2c2314;
+  --hero-tint: #221828;
+  --text: #f6f1f8;
+  --muted: #bcb1c6;
+  --border: #362d42;
+  --field-border: #564769;
+  --gold-fg: #fde68a;
+  --hero-gradient: linear-gradient(
+    90deg,
+    #14111a 0%,
+    rgba(34, 24, 40, 0.94) 30%,
+    rgba(34, 24, 40, 0.72) 50%,
+    transparent 70%
+  );
+  --shadow: 0 8px 26px rgba(0, 0, 0, 0.34);
+  --shadow-hover: 0 18px 40px rgba(0, 0, 0, 0.48);
+  --success-bg: #112a1d;
+  --success-fg: #86efac;
+  --success-border: #1f5136;
+  --warn-bg: #2e2310;
+  --warn-fg: #fcd34d;
+  --warn-border: #5d451c;
+  --error-bg: #321619;
+  --error-fg: #fca5a5;
+  --error-border: #62282d;
+  --info-bg: #14223a;
+  --info-fg: #93c5fd;
+  --skeleton-base: #2a2234;
+  --skeleton-hi: #382e46;
+}
+
+:root[data-color-mode="dark"] .ek-wmg-brand-emblem,
+:root[data-color-mode="dark"] .ek-footer-emblem {
+  background: #ffffff;
+}
+
+:root[data-color-mode="dark"] .ek-site-content::before {
+  opacity: 0.34;
+}
+
+/* Polished scrolled header depth */
+.ek-wmg-header[data-scrolled="true"] .ek-wmg-mainbar {
+  box-shadow: 0 10px 28px rgba(18, 12, 24, 0.24);
+  backdrop-filter: blur(10px);
+}
+
+/* Respect user reduced-motion preference globally */
 @media (prefers-reduced-motion: reduce) {
-  .ek-site-content > *,
+  html {
+    scroll-behavior: auto !important;
+  }
+
   .ek-page > section,
   .ek-page > header {
     animation: none !important;
@@ -55,7 +145,9 @@
 
   .card,
   .card img,
-  .btn {
+  .btn,
+  .ideas-grid article.card,
+  .subscription-card {
     transition: none !important;
     transform: none !important;
   }

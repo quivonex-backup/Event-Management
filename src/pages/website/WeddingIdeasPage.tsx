@@ -1,10 +1,12 @@
-﻿import { Link, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import mandap from "../../assets/sky-mandap.jpg";
 import palace from "../../assets/sky-palace.jpg";
 import wedding from "../../assets/sky-wedding.jpg";
 import mountains from "../../assets/sky-mountains.jpg";
 import flowers from "../../assets/sky-planning.jpg";
 import reception from "../../assets/sky-reception.jpg";
+import { Breadcrumbs } from "../../components/ui/PlatformUI";
+import { MotionSection, TiltCard } from "../../components/ui/MotionPrimitives";
 import "./wedding-tools.css";
 
 const ideas = [
@@ -21,20 +23,30 @@ export default function WeddingIdeasPage() {
   const destination = params.get("style") === "destination";
   return (
     <section className="container ek-page wedding-tools">
-      <h1>Wedding ideas</h1>
-      <p>Explore these illustrated concepts and find suppliers for your celebration.</p>
-      <div className="wedding-options">
-        <button className="btn btn-secondary" aria-pressed={!destination} onClick={() => setParams({})}>All ideas</button>
-        <button className="btn btn-secondary" aria-pressed={destination} onClick={() => setParams({ style: "destination" })}>Destination weddings</button>
+      <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: "Wedding ideas" }]} />
+      <header className="wedding-tools-head">
+        <span className="badge badge-gold">Celebration inspiration</span>
+        <h1>Wedding ideas</h1>
+        <p className="text-muted">Explore these illustrated concepts and find suppliers for your celebration.</p>
+      </header>
+      <div className="wedding-options" role="group" aria-label="Filter wedding ideas">
+        <button type="button" className="btn btn-secondary btn-sm" aria-pressed={!destination} onClick={() => setParams({})}>All ideas</button>
+        <button type="button" className="btn btn-secondary btn-sm" aria-pressed={destination} onClick={() => setParams({ style: "destination" })}>Destination weddings</button>
       </div>
       <div className="ideas-grid">
-        {(destination ? ideas.slice(0, 4) : ideas).map(idea => (
-          <article className="card" key={idea.title}>
-            <img src={idea.image} alt={idea.title} loading="lazy" />
-            <h2>{idea.title}</h2>
-            <p>{idea.tip}</p>
-            <Link to={idea.to}>{idea.action} →</Link>
-          </article>
+        {(destination ? ideas.slice(0, 4) : ideas).map((idea, index) => (
+          <MotionSection key={idea.title} delay={Math.min(index * 0.05, 0.2)}>
+            <TiltCard maxTilt={3} style={{ height: "100%" }}>
+              <article className="card">
+                <div className="ideas-media">
+                  <img src={idea.image} alt={idea.title} loading="lazy" />
+                </div>
+                <h2>{idea.title}</h2>
+                <p>{idea.tip}</p>
+                <Link className="btn btn-secondary btn-sm" to={idea.to}>{idea.action} →</Link>
+              </article>
+            </TiltCard>
+          </MotionSection>
         ))}
       </div>
     </section>

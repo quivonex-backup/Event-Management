@@ -109,7 +109,7 @@ export function subscribeThemeChanges(onThemeChange: (theme: ThemeName) => void)
     channel = null;
   }
 
-  let pollId: number | null = null;
+  let cleanupDevFocus: (() => void) | null = null;
   if (import.meta.env.DEV) {
     let lastBridgedTheme: string | null = null;
     const pollDevBridge = async () => {
@@ -136,15 +136,14 @@ export function subscribeThemeChanges(onThemeChange: (theme: ThemeName) => void)
     };
 
     void pollDevBridge();
-    pollId = window.setInterval(() => {
-      void pollDevBridge();
-    }, 1500);
+    window.addEventListener("focus", pollDevBridge);
+    cleanupDevFocus = () => window.removeEventListener("focus", pollDevBridge);
   }
 
   return () => {
     window.removeEventListener("storage", handleStorage);
     window.removeEventListener("focus", applyFromStorage);
     if (channel) channel.close();
-    if (pollId !== null) window.clearInterval(pollId);
+    if (cleanupDevFocus) cleanupDevFocus();
   };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { motion, useReducedMotion, useScroll, useSpring } from "framer-motion";
 
 import FirstVisitTerms from "../components/website/FirstVisitTerms";
 import WebsiteHeader from "../components/website/WebsiteHeader";
@@ -10,11 +11,15 @@ import { BackToTopButton } from "../components/ui/PlatformUI";
 import { formatINR } from "../api/platform";
 import { useAuth } from "../context/AuthContext";
 import {
+  acceptSupplierLead,
   decideCustomerLead,
+  declineSupplierLead,
   getCustomerRequestDetail,
   getSupplierSubscription,
   searchCustomerRequests,
+  searchSupplierLeads,
   type CustomerRequestDetail,
+  type SupplierLeadCard,
 } from "../api/platform";
 import { usePackage } from "../context/PackageContext";
 import venuesHero from "../assets/hero-venues-generated.png";
@@ -85,7 +90,14 @@ function NavigationIcon({ name }: { name: IconName }) {
 
 export function WebsiteLayout() {
   const { pathname } = useLocation();
-  const { user, portalView, isApprovedSupplier } = useAuth();
+  const reducedMotion = useReducedMotion();
+  const { scrollYProgress } = useScroll();
+  const scrollScaleX = useSpring(scrollYProgress, {
+    stiffness: 180,
+    damping: 26,
+    restDelta: 0.001,
+  });
+  const { user, loading: authLoading, portalView, isApprovedSupplier } = useAuth();
   const [needsPlanPayment, setNeedsPlanPayment] = useState(false);
   const [planBannerDismissed, setPlanBannerDismissed] = useState(false);
   const [pendingLead, setPendingLead] = useState<{
@@ -93,9 +105,34 @@ export function WebsiteLayout() {
     lead: NonNullable<CustomerRequestDetail["items"][number]["leads"]>[number];
   } | null>(null);
   const [decidingLead, setDecidingLead] = useState(false);
+  const [newSupplierLead, setNewSupplierLead] = useState<SupplierLeadCard | null>(null);
+  const [leadBannerDismissed, setLeadBannerDismissed] = useState(false);
+  const [respondingLead, setRespondingLead] = useState(false);
 
   useEffect(() => {
-    if (!user) {
+    if (authLoading || !isApprovedSupplier) {
+      setNewSupplierLead(null);
+      return;
+    }
+    let cancelled = false;
+    searchSupplierLeads({ page: 1, page_size: 10 })
+      .then((res) => {
+        if (cancelled) return;
+        const rows = res?.results ?? [];
+        const firstActive =
+          rows.find((row) => (row.status === "SENT" || row.status === "VIEWED") && !row.is_expired) ?? null;
+        setNewSupplierLead(firstActive);
+      })
+      .catch(() => {
+        if (!cancelled) setNewSupplierLead(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isApprovedSupplier, authLoading]);
+
+  useEffect(() => {
+    if (authLoading || !user) {
       setPendingLead(null);
       return;
     }
@@ -107,7 +144,7 @@ export function WebsiteLayout() {
           ...list.filter((r) => r.status === "SUPPLIERS_CONTACTED" || r.status === "WAITING_CUSTOMER"),
           ...list.filter((r) => r.status !== "SUPPLIERS_CONTACTED" && r.status !== "WAITING_CUSTOMER"),
         ];
-        for (const req of activeFirst.slice(0, 10)) {
+        for (const req of activeFirst.slice(0, 3)) {
           const detail = await getCustomerRequestDetail(req.id).catch(() => null);
           const lead = detail?.items
             ?.filter((item) => item.selection_status === "WAITING_CUSTOMER")
@@ -122,17 +159,17 @@ export function WebsiteLayout() {
       })
       .catch(() => { if (!cancelled) setPendingLead(null); });
     return () => { cancelled = true; };
-  }, [user, pathname]);
+  }, [user, authLoading]);
 
   useEffect(() => {
-    if (!isApprovedSupplier) {
+    if (authLoading || !isApprovedSupplier) {
       setNeedsPlanPayment(false);
       return;
     }
     getSupplierSubscription()
       .then((res) => setNeedsPlanPayment(res?.has_active_plan !== true))
       .catch(() => setNeedsPlanPayment(false));
-  }, [isApprovedSupplier, location.pathname]);
+  }, [isApprovedSupplier, authLoading]);
 
   const {
     items,
@@ -567,6 +604,98 @@ export function WebsiteLayout() {
         style={{ "--site-hero-image": `url("${heroArtworkFor(pathname)}")` } as CSSProperties}
         tabIndex={-1}
       >
+        {newSupplierLead && !leadBannerDismissed && !pendingLead && (
+          <aside
+            role="status"
+            aria-label="New supplier lead alert"
+            style={{
+              position: "fixed",
+              top: "7.5rem",
+              right: "0.65rem",
+              zIndex: 90,
+              width: "min(235px, 64vw)",
+              padding: "0.5rem 0.6rem",
+              borderRadius: "12px",
+              border: "1px solid color-mix(in srgb, var(--primary) 26%, var(--border))",
+              background: "var(--surface)",
+              boxShadow: "0 10px 24px rgba(18, 22, 33, 0.18)",
+              display: "grid",
+              gap: "0.3rem",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.35rem" }}>
+              <Link
+                to={`/supplier/leads/${newSupplierLead.id}`}
+                style={{ fontSize: "0.76rem", lineHeight: 1.28, fontWeight: 700, color: "var(--primary-dark)", textDecoration: "none" }}
+              >
+                Lead #{newSupplierLead.id} · {newSupplierLead.category}
+              </Link>
+              <button
+                type="button"
+                aria-label="Dismiss new lead prompt"
+                onClick={() => setLeadBannerDismissed(true)}
+                style={{
+                  width: "22px",
+                  height: "22px",
+                  borderRadius: "999px",
+                  background: "var(--soft)",
+                  border: "1px solid var(--border)",
+                  color: "var(--muted)",
+                  fontSize: "0.85rem",
+                  lineHeight: 1,
+                  display: "grid",
+                  placeItems: "center",
+                  flexShrink: 0,
+                  cursor: "pointer",
+                  padding: 0,
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <p className="ek-small text-muted" style={{ margin: 0, fontSize: "0.68rem", lineHeight: 1.32 }}>
+              {newSupplierLead.event_type} in {newSupplierLead.city}
+              {newSupplierLead.event_date ? ` on ${new Date(newSupplierLead.event_date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}` : ""}
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.35rem", marginTop: "0.05rem" }}>
+              <button
+                type="button"
+                disabled={respondingLead}
+                className="btn btn-primary btn-sm"
+                style={{ width: "100%", minHeight: "30px", padding: "0.2rem 0.45rem", justifyContent: "center", fontSize: "0.72rem", fontWeight: 600 }}
+                onClick={async () => {
+                  setRespondingLead(true);
+                  try {
+                    await acceptSupplierLead(newSupplierLead.id, "");
+                    setNewSupplierLead(null);
+                  } finally {
+                    setRespondingLead(false);
+                  }
+                }}
+              >
+                ✓ Accept
+              </button>
+              <button
+                type="button"
+                disabled={respondingLead}
+                className="btn btn-secondary btn-sm"
+                style={{ width: "100%", minHeight: "30px", padding: "0.2rem 0.45rem", justifyContent: "center", fontSize: "0.72rem", fontWeight: 600 }}
+                onClick={async () => {
+                  setRespondingLead(true);
+                  try {
+                    await declineSupplierLead(newSupplierLead.id, "");
+                    setNewSupplierLead(null);
+                  } finally {
+                    setRespondingLead(false);
+                  }
+                }}
+              >
+                Decline
+              </button>
+            </div>
+          </aside>
+        )}
+
         {pendingLead && (
           <aside
             role="status"
@@ -576,41 +705,56 @@ export function WebsiteLayout() {
               top: "6.75rem",
               right: "1.25rem",
               zIndex: 85,
-              width: "min(340px, calc(100vw - 2rem))",
-              padding: "1rem 1.1rem",
-              borderRadius: "18px",
-              border: "1px solid color-mix(in srgb, var(--primary) 30%, var(--border))",
+              width: "min(248px, 68vw)",
+              padding: "0.55rem 0.65rem",
+              borderRadius: "12px",
+              border: "1px solid color-mix(in srgb, var(--primary) 26%, var(--border))",
               background: "var(--surface)",
-              boxShadow: "0 14px 36px rgba(18, 22, 33, 0.16)",
+              boxShadow: "0 10px 24px rgba(18, 22, 33, 0.16)",
               display: "grid",
-              gap: "0.55rem",
+              gap: "0.35rem",
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
-              <strong style={{ fontSize: "0.92rem", color: "var(--primary-dark)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.35rem" }}>
+              <strong style={{ fontSize: "0.76rem", lineHeight: 1.28, color: "var(--primary-dark)" }}>
                 {pendingLead.lead.business_name || "A supplier"} accepted your request
               </strong>
               <button
                 type="button"
                 aria-label="Dismiss supplier decision prompt"
                 onClick={() => setPendingLead(null)}
-                style={{ background: "transparent", border: "none", color: "var(--muted)", fontSize: "1.15rem", lineHeight: 1, cursor: "pointer", padding: "0.1rem 0.25rem" }}
+                style={{
+                  width: "22px",
+                  height: "22px",
+                  borderRadius: "999px",
+                  background: "var(--soft)",
+                  border: "1px solid var(--border)",
+                  color: "var(--muted)",
+                  fontSize: "0.85rem",
+                  lineHeight: 1,
+                  display: "grid",
+                  placeItems: "center",
+                  flexShrink: 0,
+                  cursor: "pointer",
+                  padding: 0,
+                }}
               >
                 ×
               </button>
             </div>
             {pendingLead.lead.customer_decision_deadline && (
-              <p className="ek-small text-muted" style={{ margin: 0 }}>
-                Decide by {new Date(pendingLead.lead.customer_decision_deadline).toLocaleString()}
+              <p className="ek-small text-muted" style={{ margin: 0, fontSize: "0.68rem", lineHeight: 1.3 }}>
+                Decide by {new Date(pendingLead.lead.customer_decision_deadline).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
               </p>
             )}
-            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.35rem", marginTop: "0.05rem" }}>
               {(["ACCEPT", "REJECT"] as const).map((decision) => (
                 <button
                   key={decision}
                   type="button"
                   disabled={decidingLead}
                   className={decision === "ACCEPT" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"}
+                  style={{ width: "100%", minHeight: "30px", padding: "0.2rem 0.45rem", justifyContent: "center", fontSize: "0.72rem", fontWeight: 600 }}
                   onClick={async () => {
                     const reason = decision === "REJECT"
                       ? window.prompt("Reject this reply and move to the next choice? Optional reason", "")
@@ -625,7 +769,7 @@ export function WebsiteLayout() {
                     }
                   }}
                 >
-                  {decision === "ACCEPT" ? "Accept and connect" : "Reject"}
+                  {decision === "ACCEPT" ? "Accept" : "Reject"}
                 </button>
               ))}
             </div>
@@ -679,10 +823,36 @@ export function WebsiteLayout() {
             </Link>
           </aside>
         )}
-        <Outlet />
+        {reducedMotion ? (
+          <Outlet />
+        ) : (
+          <motion.div
+            key={pathname}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <Outlet />
+          </motion.div>
+        )}
       </div>
 
       <WebsiteFooter />
+      <motion.div
+        aria-hidden="true"
+        style={{
+          position: "fixed",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: "3px",
+          transformOrigin: "0% 50%",
+          scaleX: reducedMotion ? scrollYProgress : scrollScaleX,
+          background: "linear-gradient(90deg, var(--primary), #f59e0b, var(--plum))",
+          zIndex: 1300,
+          pointerEvents: "none",
+        }}
+      />
       <FirstVisitTerms />
       <WelcomeGuideModal />
 

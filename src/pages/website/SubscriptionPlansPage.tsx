@@ -9,6 +9,7 @@ import {
   type SupplierSubscriptionStatus,
 } from "../../api/platform";
 import { Breadcrumbs, SkeletonCardGrid } from "../../components/ui/PlatformUI";
+import { MotionSection, TiltCard } from "../../components/ui/MotionPrimitives";
 import { useAuth } from "../../context/AuthContext";
 
 export function SubscriptionPlansPage() {
@@ -140,10 +141,11 @@ export function SubscriptionPlansPage() {
                   : "/account/profile?apply=1";
 
               return (
+                <TiltCard key={plan.id} maxTilt={3} style={{ height: "100%" }}>
                 <article
-                  key={plan.id}
-                  className="card"
+                  className="card subscription-card"
                   style={{
+                    height: "100%",
                     display: "grid",
                     gap: "0.9rem",
                     alignContent: "space-between",
@@ -203,10 +205,12 @@ export function SubscriptionPlansPage() {
                     </Link>
                   )}
                 </article>
+                </TiltCard>
               );
             })}
           </div>
 
+          <MotionSection>
           <section className="card" style={{ marginBottom: "2rem", overflowX: "auto" }}>
             <h2 style={{ marginTop: 0, color: "var(--primary-dark)" }}>Plan Overview</h2>
             <table style={{ width: "100%", borderCollapse: "collapse", minWidth: "34rem" }}>
@@ -232,9 +236,11 @@ export function SubscriptionPlansPage() {
               </tbody>
             </table>
           </section>
+          </MotionSection>
         </>
       )}
 
+      <MotionSection>
       <section className="card" style={{ display: "grid", gap: "0.75rem" }}>
         <h3 style={{ margin: 0 }}>Billing &amp; Plan FAQs</h3>
         {[
@@ -245,16 +251,18 @@ export function SubscriptionPlansPage() {
             <button
               type="button"
               className="btn btn-ghost btn-sm"
+              aria-expanded={openFaq === idx}
               style={{ width: "100%", justifyContent: "space-between", paddingInline: 0 }}
               onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
             >
               <strong>{f.q}</strong>
-              <span>{openFaq === idx ? "−" : "+"}</span>
+              <span aria-hidden="true">{openFaq === idx ? "−" : "+"}</span>
             </button>
             {openFaq === idx && <p className="text-muted ek-small" style={{ margin: "0.35rem 0 0" }}>{f.a}</p>}
           </div>
         ))}
       </section>
+      </MotionSection>
     </div>
   );
 }

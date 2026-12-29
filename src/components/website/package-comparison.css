@@ -8,12 +8,12 @@
 .comparison-grid article:only-child { display: flex; flex-direction: column; gap: 1rem; max-width: 54rem; width:100%; justify-self:center; }
 .comparison-grid img, .comparison-placeholder { width: 100%; height: 14rem; object-fit: cover; border-radius: .8rem; }
 .comparison-placeholder { display: grid; place-items: center; background: var(--hero-tint); }
-.comparison-grid h2 { margin: 0; font-size: 1.25rem; }
+.comparison-grid h2 { margin: 0; font-size: 1.05rem; }
 .comparison-grid .badge { margin-inline-start: .5rem; }
 
 .compare-heading, .compare-toolbar, .compare-toolbar label { display:flex; align-items:center; flex-wrap:wrap; gap:.75rem; }
 .compare-heading { justify-content:space-between; margin-bottom:1rem; }
-.compare-heading h1 { margin:0; font-size:clamp(1.55rem,3vw,2rem); }
+.compare-heading h1 { margin:0; font-size:clamp(1.3rem,2.4vw,1.65rem); }
 .compare-heading span { color:var(--primary-dark); background:var(--soft); border-radius:2rem; padding:.4rem .85rem; font-weight:600; }
 
 .compare-hero-card {
@@ -29,7 +29,7 @@
   background: linear-gradient(120deg, var(--surface) 0%, color-mix(in srgb, var(--soft) 72%, var(--surface)) 100%);
 }
 .compare-hero-copy { max-width: 44rem; min-width: 0; }
-.compare-hero-copy h1 { margin: 0.45rem 0 0; font-size: clamp(1.55rem, 3vw, 2.15rem); }
+.compare-hero-copy h1 { margin: 0.35rem 0 0; font-size: clamp(1.3rem, 2.4vw, 1.7rem); }
 .compare-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; }
 
 .compare-picker-card {
@@ -114,11 +114,11 @@
 .supplier-compare .cmp-table th:first-child { width:8rem; min-width:0; position:sticky; left:0; z-index:1; }
 .supplier-compare .cmp-table th, .supplier-compare .cmp-table td { padding:.9rem; border-right:1px solid var(--border); }
 .supplier-compare .cmp-table tr > :last-child { border-right:0; }
-.supplier-compare .cmp-table thead th { background:var(--primary-dark); color:white; }
+.supplier-compare .cmp-table thead th { background:var(--header-bg); color:white; }
 .cmp-table thead a { color:inherit; text-decoration:underline; text-underline-offset:3px; }
 .supplier-compare .cmp-head-badge { color:inherit; font-weight:400; }
 .supplier-compare .cmp-verdict { margin-top:1.4rem; }
-.supplier-compare .cmp-section-title, .supplier-compare .cmp-verdict h2 { font-size:1.22rem; }
+.supplier-compare .cmp-section-title, .supplier-compare .cmp-verdict h2 { font-size:1.05rem; }
 .comparison-grid article { min-width:0; gap:.8rem; padding:1rem; }
 .comparison-grid .comparison-actions { align-self:end; border-top:1px solid var(--border); padding-top:.8rem; }
 .comparison-grid .comparison-actions .btn { flex:1 1 auto; }
@@ -130,7 +130,7 @@
   .comparison-tabs { flex-wrap:wrap; overflow:visible; }
   .comparison-tabs a { flex:0 1 auto; max-width:100%; }
   .supplier-compare .cmp-table th:first-child { width:6.5rem; }
-  .supplier-compare .cmp-table th, .supplier-compare .cmp-table td { padding:.65rem; font-size:.88rem; }
+  .supplier-compare .cmp-table th, .supplier-compare .cmp-table td { padding:.55rem .65rem; font-size:.82rem; }
 }
 
 /* Layered background keeps the comparison workspace lively without reducing legibility. */

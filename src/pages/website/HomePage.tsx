@@ -10,6 +10,12 @@ import gulal from "../../assets/sky-gulal.jpg";
 import palace from "../../assets/sky-palace.jpg";
 import wedding from "../../assets/sky-wedding.jpg";
 import mountains from "../../assets/sky-mountains.jpg";
+import categoryPhotography from "../../assets/categories/category-photography.jpg";
+import categoryVideography from "../../assets/categories/category-videography.jpg";
+import categoryBand from "../../assets/categories/category-band.jpg";
+import categoryDj from "../../assets/categories/category-dj.jpg";
+import categoryDecoration from "../../assets/categories/category-decoration.jpg";
+import categoryCatering from "../../assets/categories/category-catering.jpg";
 import { VENUE_SEARCH_TYPES } from "../../lib/venue";
 import { sampleImage } from "../../lib/serviceImage";
 import {
@@ -20,6 +26,8 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { motion, useMotionValue, useReducedMotion, useSpring } from "framer-motion";
+import { MotionSection, TiltCard } from "../../components/ui/MotionPrimitives";
 import { Link, useNavigate } from "react-router-dom";
 
 import heroCateringImg from "../../assets/hero-catering.jpg";
@@ -127,12 +135,12 @@ function CategoryGlyph({
 }
 
 const categoryPhotos: Record<string, string> = {
-  photography: wedding,
-  videography: mountains,
-  band: reception,
-  dj: heroImg,
-  decoration: heroDecorImg,
-  catering: heroCateringImg,
+  photography: categoryPhotography,
+  videography: categoryVideography,
+  band: categoryBand,
+  dj: categoryDj,
+  decoration: categoryDecoration,
+  catering: categoryCatering,
   venue: heroVenueImg,
   makeup: mandap,
 };
@@ -245,7 +253,6 @@ const heroGalleryTiles = [
   { src: marathiWedding, pos: "91% 35%" },
   { src: birthday, pos: "95% 63%" },
   { src: gulal, pos: "93% 5%" },
-  { src: heroDecorImg, pos: "75% 55%" },
   { src: palace, pos: "55% 54%" },
   { src: wedding, pos: "78% 20%" },
   { src: mountains, pos: "70% 44%" },
@@ -292,6 +299,36 @@ export function HomePage() {
   }, [eventDate]);
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
   const [heroPaused] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const prefersReduced = useReducedMotion();
+  const [heroCardFocused, setHeroCardFocused] = useState(false);
+
+  // Subtle mouse-reactive 3D hero parallax & search-card depth
+  const heroMouseX = useMotionValue(0);
+  const heroMouseY = useMotionValue(0);
+  const heroPhotoX = useSpring(heroMouseX, { stiffness: 90, damping: 20, mass: 0.5 });
+  const heroPhotoY = useSpring(heroMouseY, { stiffness: 90, damping: 20, mass: 0.5 });
+  const heroCardRx = useSpring(useMotionValue(0), { stiffness: 180, damping: 22 });
+  const heroCardRy = useSpring(useMotionValue(0), { stiffness: 180, damping: 22 });
+
+  function handleHeroPointerMove(e: React.MouseEvent<HTMLElement>) {
+    if (prefersReduced || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width - 0.5;
+    const ny = (e.clientY - rect.top) / rect.height - 0.5;
+    heroMouseX.set(Number((-nx * 18).toFixed(2)));
+    heroMouseY.set(Number((-ny * 12).toFixed(2)));
+    if (!heroCardFocused) {
+      heroCardRx.set(Number((-ny * 3.2).toFixed(2)));
+      heroCardRy.set(Number((nx * 3.2).toFixed(2)));
+    }
+  }
+
+  function handleHeroPointerLeave() {
+    heroMouseX.set(0);
+    heroMouseY.set(0);
+    heroCardRx.set(0);
+    heroCardRy.set(0);
+  }
 
   const [activeOccasionIdx, setActiveOccasionIdx] = useState(0);
   const [activeStep, setActiveStep] = useState(0);
@@ -406,9 +443,14 @@ export function HomePage() {
   useEffect(() => {
     let active = true;
     setLoadingPackages(true);
-    searchBrowseListings({ is_package: true, sort: "newest", page: 1, page_size: 8 })
+    const ownBiz = ownBusinessName?.trim().toLowerCase() || "";
+    searchBrowseListings({ is_package: true, sort: "newest", page: 1, page_size: 12 })
       .then((res) => {
-        if (active) setReadyMadePackages((res.results ?? []).slice(0, 8));
+        if (!active) return;
+        const rows = (res.results ?? []).filter(
+          (row) => !ownBiz || (row.business_name || "").trim().toLowerCase() !== ownBiz,
+        );
+        setReadyMadePackages(rows.slice(0, 8));
       })
       .catch(() => {
         if (active) setReadyMadePackages([]);
@@ -419,7 +461,7 @@ export function HomePage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [ownBusinessName]);
 
   useEffect(() => {
     let active = true;
@@ -440,9 +482,9 @@ export function HomePage() {
         const allRows = res.results ?? [];
         const ownBiz = ownBusinessName?.trim().toLowerCase() || "";
         const filtered = allRows.filter(
-          (row) => !ownBiz || row.business_name.trim().toLowerCase() !== ownBiz,
+          (row) => !ownBiz || (row.business_name || "").trim().toLowerCase() !== ownBiz,
         );
-        setFeaturedListings(filtered.length > 0 ? filtered : allRows);
+        setFeaturedListings(filtered);
       })
       .catch((err) => {
         if (active) {
@@ -575,8 +617,8 @@ export function HomePage() {
           --home-cream: var(--surface-elevated);
           --home-display: Georgia, Cambria, serif;
           display: grid;
-          gap: clamp(3.5rem, 7vw, 7rem);
-          padding-bottom: clamp(3.5rem, 7vw, 7rem);
+          gap: clamp(1.75rem, 3vw, 2.75rem);
+          padding-bottom: clamp(2rem, 4vw, 3.25rem);
           background: var(--page);
         }
 
@@ -612,12 +654,12 @@ export function HomePage() {
           from { opacity: 0; transform: translateY(18px) scale(0.98); }
           to { opacity: 1; transform: translateY(0) scale(1); }
         }
-        @keyframes ekSlideLeft {
-          from { opacity: 0; transform: translateX(-22px); }
+        @keyframes ekSlideRight {
+          from { opacity: 0; transform: translateX(46px); }
           to { opacity: 1; transform: translateX(0); }
         }
-        @keyframes ekSlideRight {
-          from { opacity: 0; transform: translateX(22px); }
+        @keyframes ekSlideLeft {
+          from { opacity: 0; transform: translateX(-46px); }
           to { opacity: 1; transform: translateX(0); }
         }
         @keyframes ekScalePop {
@@ -632,16 +674,20 @@ export function HomePage() {
           0%, 100% { filter: brightness(1); }
           50% { filter: brightness(1.06); }
         }
+        .ek-home { overflow-x: clip; }
         .ek-home [data-reveal]:not([data-visible="true"]) {
           opacity: 0;
         }
         .ek-home [data-reveal][data-visible="true"]:not(:focus-within) {
-          animation: ekHeroIn 520ms cubic-bezier(.22, 1, .36, 1) backwards;
+          animation: ekSlideLeft 620ms cubic-bezier(.22, 1, .36, 1) backwards;
         }
-        /* Hero staggered entrance */
-        .ek-home .ek-hero-title { animation: ekHeroIn 540ms cubic-bezier(.22, 1, .36, 1) backwards; }
-        .ek-home .ek-hero-sub { animation: ekHeroIn 560ms cubic-bezier(.22, 1, .36, 1) 110ms backwards; }
-        .ek-home .ek-search-card { animation: ekHeroIn 560ms cubic-bezier(.22, 1, .36, 1) 190ms backwards, ekGlowPulse 4s ease-in-out 800ms infinite; }
+        .ek-home [data-reveal][data-visible="true"]:nth-of-type(even):not(:focus-within) {
+          animation: ekSlideRight 620ms cubic-bezier(.22, 1, .36, 1) backwards;
+        }
+        /* Hero staggered left-to-right entrance */
+        .ek-home .ek-hero-title { animation: ekSlideLeft 620ms cubic-bezier(.22, 1, .36, 1) backwards; }
+        .ek-home .ek-hero-sub { animation: ekSlideLeft 640ms cubic-bezier(.22, 1, .36, 1) 120ms backwards; }
+        .ek-home .ek-search-card { animation: ekSlideRight 640ms cubic-bezier(.22, 1, .36, 1) 180ms backwards, ekGlowPulse 4s ease-in-out 800ms infinite; }
         .ek-home .ek-popular-row { animation: ekHeroIn 560ms cubic-bezier(.22, 1, .36, 1) 260ms backwards; }
         /* Categories & Featured Cards: staggered fade-up */
         .ek-home [data-reveal][data-visible="true"] :is(.ek-cat-card, .ek-vendor-card, .ek-invite-card, .ek-story-card) {
@@ -1850,6 +1896,7 @@ export function HomePage() {
           flex-direction: column;
           gap: 4cqw;
           font: 500 5cqw/1.25 system-ui;
+          color: #1e1b2e;
           text-align: left;
         }
         .ek-phone-status, .ek-phone-tabs {
@@ -1895,6 +1942,7 @@ export function HomePage() {
           padding: .8rem 1rem;
           border-radius: 1rem;
           background: white;
+          color: #1e1b2e;
           box-shadow: 0 .6rem 2rem #0003;
           font-size: .85rem;
           font-weight: 600;
@@ -2071,7 +2119,9 @@ export function HomePage() {
         .ek-home .ek-home-venues .ek-search-tiles a { border-radius: 1rem 1rem 2.5rem 1rem; }
         .ek-home .ek-home-venues .ek-search-tiles a:hover { transform: translateY(-5px) rotate(-.4deg); }
         .ek-home .ek-home-pillars .ek-pillar {
-          min-height: 150px;
+          min-height: 0;
+          padding: 1.05rem 1.15rem;
+          align-items: center;
           border: 1px solid var(--border);
           box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 5%, transparent);
           transition: transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
@@ -2142,6 +2192,90 @@ export function HomePage() {
           }
         }
 
+        /* Clean uniform service category boxes */
+        .ek-home .ek-cat-grid {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 1.1rem;
+        }
+        @media (max-width: 64rem) {
+          .ek-home .ek-cat-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+        @media (max-width: 34rem) {
+          .ek-home .ek-cat-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+        .ek-home .ek-cat-card {
+          position: relative;
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+          border-radius: 12px;
+          border: 1px solid var(--border);
+          background: var(--surface);
+          box-shadow: var(--shadow);
+          height: 100%;
+        }
+        .ek-home .ek-cat-card .ek-cat-media {
+          position: relative;
+          width: 100%;
+          height: 235px;
+          aspect-ratio: auto;
+          overflow: hidden;
+          background: var(--soft);
+        }
+        .ek-home .ek-cat-card .ek-cat-media img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
+        }
+        .ek-home .ek-cat-card .ek-cat-meta {
+          padding: 1.1rem 1.15rem 1.2rem;
+          flex: 1;
+        }
+        .ek-home .ek-cat-card:hover .ek-cat-arrow {
+          transform: translateX(5px);
+        }
+        .ek-home .ek-cat-arrow {
+          transition: transform 220ms cubic-bezier(.22, 1, .36, 1);
+        }
+        @media (prefers-reduced-motion: reduce) {
+        .ek-hero-3d-shell {
+          perspective: 1100px;
+        }
+        .ek-hero .ek-search-card {
+          transform-style: preserve-3d;
+          box-shadow:
+            0 20px 48px color-mix(in srgb, var(--header-top-bg) 16%, transparent),
+            0 4px 14px rgba(18, 22, 33, 0.07),
+            inset 0 1px 0 rgba(255, 255, 255, 0.85);
+          border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--border));
+          background: color-mix(in srgb, var(--surface) 93%, transparent);
+          backdrop-filter: blur(14px);
+          -webkit-backdrop-filter: blur(14px);
+        }
+        .ek-hero .ek-search-btn {
+          position: relative;
+          overflow: hidden;
+          box-shadow: 0 8px 20px color-mix(in srgb, var(--primary) 34%, transparent);
+        }
+        .ek-hero .ek-search-btn::after {
+          content: "";
+          position: absolute;
+          inset: 0;
+          background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.28) 50%, transparent 75%);
+          transform: translateX(-115%);
+          transition: transform 520ms cubic-bezier(.22, 1, .36, 1);
+          pointer-events: none;
+        }
+        .ek-hero .ek-search-btn:hover::after {
+          transform: translateX(115%);
+        }
+
         @media (prefers-reduced-motion: reduce) {
           .ek-home * { animation: none !important; transition-duration: 0.01ms !important; }
           .ek-home :is(a, button, article):hover,
@@ -2155,20 +2289,49 @@ export function HomePage() {
       <section
         className="ek-hero ek-hero-overlay"
         aria-label="Plan your celebration"
+        onMouseMove={handleHeroPointerMove}
+        onMouseLeave={handleHeroPointerLeave}
       >
         <div className="container ek-hero-grid">
-          <div className="ek-hero-copy">
-            <h1 className="ek-hero-title">
+          <div className="ek-hero-copy ek-hero-3d-shell">
+            <motion.h1
+              className="ek-hero-title"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+              style={{ textShadow: "0 2px 18px color-mix(in srgb, var(--primary) 12%, transparent)" }}
+            >
               Make it <span>your celebration.</span>
-            </h1>
-            <p className="ek-hero-sub" style={{ marginBottom: "1.5rem" }}>
+            </motion.h1>
+            <motion.p
+              className="ek-hero-sub"
+              style={{ marginBottom: "1.5rem" }}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.44, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+            >
               Find verified venues, caterers, photographers, decorators, and ready-made packages across India. Compare pricing, save your favorites, and request quotes in one simple event plan.
-            </p>
-            <form
+            </motion.p>
+            <motion.form
               className="ek-search-card"
               onSubmit={handleSearch}
               aria-label="Plan your event"
-              style={{ alignItems: "end" }}
+              onFocus={() => {
+                setHeroCardFocused(true);
+                heroCardRx.set(0);
+                heroCardRy.set(0);
+              }}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setHeroCardFocused(false);
+                }
+              }}
+              style={{
+                alignItems: "end",
+                rotateX: heroCardRx,
+                rotateY: heroCardRy,
+                transformPerspective: 1100,
+              }}
             >
               <label className="ek-search-field">
                 <span>Event type</span>
@@ -2237,11 +2400,19 @@ export function HomePage() {
               >
                 {heroBookingMode === "package" ? "View Packages →" : "Start Planning →"}
               </button>
-            </form>
+            </motion.form>
           </div>
 
           <figure className="ek-hero-gallery">
-            <div className="ek-hero-gallery-frame" aria-hidden="true">
+            <motion.div
+              className="ek-hero-gallery-frame"
+              aria-hidden="true"
+              style={
+                prefersReduced
+                  ? undefined
+                  : { x: heroPhotoX, y: heroPhotoY, scale: 1.045, willChange: "transform" }
+              }
+            >
               {heroGalleryTiles.map((tile, index) => (
                 <img
                   key={`${index}-${tile.src}`}
@@ -2253,7 +2424,7 @@ export function HomePage() {
                   style={{ objectPosition: tile.pos }}
                 />
               ))}
-            </div>
+            </motion.div>
           </figure>
         </div>
       </section>
@@ -2284,8 +2455,9 @@ export function HomePage() {
       )}
 
       {/* READY-MADE PACKAGES */}
-      <section className="container" style={{ marginTop: "1.75rem", marginBottom: "2rem" }}>
-        <div className="ek-sec-head">
+      <MotionSection>
+      <section className="container" style={{ marginTop: "0.5rem", marginBottom: "2rem", paddingBlock: "0 1rem" }}>
+        <div className="ek-sec-head" style={{ marginBottom: "1rem" }}>
           <div>
             <h2>Ready-Made Packages</h2>
             <p>Curated multi-service bundles created by verified suppliers — book everything together.</p>
@@ -2300,31 +2472,35 @@ export function HomePage() {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))",
-              gap: "1rem",
+              gridTemplateColumns: "repeat(auto-fill, minmax(275px, 1fr))",
+              gap: "1.35rem",
+              alignItems: "stretch",
             }}
           >
             {readyMadePackages.map((pkg, index) => {
               const packageFallback = readyMadePackageImages[index % readyMadePackageImages.length];
               const packageImage = pkg.cover_photo_url || packageFallback;
-              return <Link
-                key={pkg.id}
-                to={`/services/${pkg.id}`}
+              const inCart = packageItems.some((item) => item.listingId === pkg.id);
+              return (
+              <TiltCard key={pkg.id} maxTilt={3.5} style={{ height: "100%" }}>
+              <div
                 className="card"
                 style={{
                   display: "flex",
                   flexDirection: "column",
-                  textDecoration: "none",
+                  height: "100%",
                   color: "inherit",
                   overflow: "hidden",
                   padding: 0,
-                  borderRadius: "10px",
+                  borderRadius: "12px",
                   border: "1px solid var(--border)",
-                  boxShadow: "0 3px 12px rgba(16,44,72,0.05)",
-                  minHeight: "365px",
+                  boxShadow: "var(--shadow)",
                 }}
               >
-                <div style={{ height: "235px", background: "#f3eef2", position: "relative", overflow: "hidden" }}>
+                <Link
+                  to={`/services/${pkg.id}`}
+                  style={{ height: "250px", background: "var(--soft)", position: "relative", overflow: "hidden", display: "block" }}
+                >
                   <img
                     src={packageImage}
                     alt={pkg.title}
@@ -2338,41 +2514,94 @@ export function HomePage() {
                   <span
                     style={{
                       position: "absolute",
-                      top: "0.6rem",
-                      left: "0.6rem",
+                      top: "0.7rem",
+                      left: "0.7rem",
                       background: "var(--accent, #a91d52)",
                       color: "#fff",
                       fontSize: "0.74rem",
                       fontWeight: 700,
-                      padding: "0.2rem 0.55rem",
+                      padding: "0.24rem 0.62rem",
                       borderRadius: "6px",
+                      boxShadow: "0 4px 12px rgba(0,0,0,0.22)",
                     }}
                   >
                     Package
                   </span>
-                </div>
-                <div style={{ padding: "0.85rem 1rem 1rem", display: "grid", gap: "0.35rem", flex: 1, alignContent: "start" }}>
-                  <strong
+                </Link>
+                <div style={{ padding: "1.1rem 1.2rem 1.2rem", display: "flex", flexDirection: "column", gap: "0.45rem", flex: 1 }}>
+                  <Link
+                    to={`/services/${pkg.id}`}
+                    style={{ textDecoration: "none", color: "inherit", display: "flex", flexDirection: "column", gap: "0.3rem" }}
+                  >
+                    <strong
+                      style={{
+                        fontSize: "1.06rem",
+                        lineHeight: 1.32,
+                        display: "-webkit-box",
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: "vertical",
+                        overflow: "hidden",
+                      }}
+                    >
+                      {pkg.title}
+                    </strong>
+                    <span className="muted" style={{ fontSize: "0.86rem" }}>
+                      {pkg.business_name}
+                      {pkg.city_name ? ` · ${pkg.city_name}` : ""}
+                    </span>
+                  </Link>
+                  <div
                     style={{
-                      fontSize: "1rem",
-                      lineHeight: 1.3,
-                      display: "-webkit-box",
-                      WebkitLineClamp: 2,
-                      WebkitBoxOrient: "vertical",
-                      overflow: "hidden",
+                      marginTop: "auto",
+                      paddingTop: "0.75rem",
+                      borderTop: "1px solid var(--border)",
+                      display: "grid",
+                      gap: "0.65rem",
                     }}
                   >
-                    {pkg.title}
-                  </strong>
-                  <span className="muted" style={{ fontSize: "0.83rem" }}>
-                    {pkg.business_name}
-                    {pkg.city_name ? ` · ${pkg.city_name}` : ""}
-                  </span>
-                  <div style={{ marginTop: "0.25rem", fontWeight: 700, color: "var(--accent, #a91d52)" }}>
-                    {formatINR(pkg.price)}
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+                      <strong style={{ fontSize: "1.12rem", color: "var(--primary)" }}>
+                        {formatINR(pkg.price)}
+                      </strong>
+                      <Link
+                        to={`/services/${pkg.id}`}
+                        style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--primary-dark)", textDecoration: "none" }}
+                      >
+                        View package →
+                      </Link>
+                    </div>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${inCart ? "btn-secondary" : "btn-primary"}`}
+                      disabled={inCart}
+                      style={{ width: "100%", justifyContent: "center", fontWeight: 600 }}
+                      onClick={() => {
+                        if (inCart) return;
+                        addItem({
+                          listingId: pkg.id,
+                          ...(pkg.is_package && pkg.package_businesses?.length
+                            ? { selected_package_services: pkg.package_businesses }
+                            : {}),
+                          rating_average: pkg.rating_average,
+                          rating_count: pkg.rating_count,
+                          categoryId: pkg.category.id,
+                          categoryName: pkg.category.name,
+                          title: pkg.title,
+                          supplierName: pkg.business_name,
+                          city: pkg.city_name || pkg.supplier_city || "India",
+                          price: Number(pkg.price) || 0,
+                          priceUnit: pkg.price_unit,
+                          imageUrl: pkg.cover_photo_url ?? pkg.cover?.file_url ?? null,
+                        });
+                      }}
+                    >
+                      {inCart ? "✓ In cart" : "+ Add to cart"}
+                    </button>
                   </div>
                 </div>
-              </Link>;
+              </div>
+              </TiltCard>
+              );
             })}
           </div>
         ) : (
@@ -2403,6 +2632,7 @@ export function HomePage() {
           </div>
         )}
       </section>
+      </MotionSection>
 
       {/* 2. CATEGORIES & LIVE CITIES EXPLORER */}
       <section className="container ek-home-categories" data-reveal>
@@ -2525,6 +2755,7 @@ export function HomePage() {
       </section>
 
       {/* 3. VALUE PILLARS */}
+      <MotionSection>
       <section className="container ek-home-pillars" data-reveal>
         <div className="ek-pillars-grid">
           {VALUE_PILLARS.map((p) => (
@@ -2540,6 +2771,7 @@ export function HomePage() {
           ))}
         </div>
       </section>
+      </MotionSection>
 
       {/* 4. FEATURED SERVICES */}
       <section className="container ek-featured ek-home-featured" data-reveal aria-labelledby="featured-services">

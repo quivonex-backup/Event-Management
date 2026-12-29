@@ -25,7 +25,14 @@ declare global {
 }
 
 function setGoogTransCookie(lang: AppLanguage) {
-  const value = lang === "en" ? "/en/en" : `/en/${lang}`;
+  if (lang === "en") {
+    document.cookie = "googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/";
+    if (window.location.hostname.includes(".")) {
+      document.cookie = `googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; domain=.${window.location.hostname}`;
+    }
+    return;
+  }
+  const value = `/en/${lang}`;
   document.cookie = `googtrans=${value}; path=/`;
   if (window.location.hostname.includes(".")) {
     document.cookie = `googtrans=${value}; path=/; domain=.${window.location.hostname}`;

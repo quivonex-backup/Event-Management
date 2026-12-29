@@ -1,4 +1,4 @@
-﻿.container.wedding-tools { max-width: 84rem; padding-block: 2.5rem; }
+.container.wedding-tools { max-width: 84rem; padding-block: 2.5rem; }
 .wedding-tools h1 { font-size: clamp(1.8rem, 4vw, 3rem); line-height: 1.15; margin: 0 0 1rem; }
 .wedding-options { display: flex; flex-wrap: wrap; gap: .6rem; }
 .wedding-options button[aria-pressed=true] { color: var(--primary-dark); border-color: var(--primary); background: var(--soft); }
@@ -85,4 +85,16 @@
   .invitation-layout svg { width: min(100%, 16rem, 32svh); }
   .invitation-layout form { padding: 1rem; }
   .invite-toolbar .field { width: 100%; }
+}
+
+.wedding-tools-head { display: grid; gap: .35rem; margin: .75rem 0 1rem; }
+.wedding-tools-head .badge { width: fit-content; }
+.wedding-tools-head p { margin: 0; max-width: 46ch; }
+.ideas-grid article { height: 100%; }
+.ideas-media { overflow: hidden; border-radius: var(--radius-sm); background: var(--soft); }
+.ideas-grid article a.btn { align-self: flex-start; text-decoration: none; }
+.invite-gallery button { transition: transform 200ms cubic-bezier(.22, 1, .36, 1); }
+.invite-gallery button:hover { transform: translateY(-3px); }
+@media (prefers-reduced-motion: reduce) {
+  .invite-gallery button { transition: none; transform: none; }
 }

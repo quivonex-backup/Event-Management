@@ -54,9 +54,22 @@ import { usePackage } from "../../context/PackageContext";
  * Optional extras (venue name, venue type, street address, landmark, notes) are no longer asked.
  * If a saved draft already has them they are kept and sent back unchanged.
  */
-const WIZARD_STEPS = ["Event", "Services", "Review"];
+type PkgServiceEntry = {
+  category?: string;
+  details?: string;
+  price?: string | number;
+  price_unit?: string;
+  selected?: boolean;
+};
 
-// Limits enforced by the backend (event_requests/serializers.py)
+function getItemPackageServices(item: unknown): PkgServiceEntry[] | undefined {
+  const row = item as {
+    selected_package_services?: PkgServiceEntry[];
+    selectedPackageServices?: PkgServiceEntry[];
+  };
+  return row.selected_package_services ?? row.selectedPackageServices;
+}
+
 const MAX_GUESTS = 100000;
 const MAX_BUDGET = 9999999999;
 // Item quantity is limited to 1 - 1000 by the backend.
@@ -249,7 +262,7 @@ export function PackageBuilderPage() {
 
   const [step, setStep] = useState(0);
   const [eventSubStep, setEventSubStep] = useState<0 | 1>(0);
-  const [reviewBack, setReviewBack] = useState(0);
+  const [, setReviewBack] = useState(0);
   const [editingDraftId, setEditingDraftId] = useState<number | null>(
     draftIdParam ? Number(draftIdParam) : null,
   );
@@ -257,13 +270,14 @@ export function PackageBuilderPage() {
   const [serviceSearch, setServiceSearch] = useState("");
   const [activeCategoryTab, setActiveCategoryTab] = useState<number | null>(null);
   const [packagesOnly, setPackagesOnly] = useState(false);
-  const [detailModalListing, setDetailModalListing] = useState<(typeof catalog)[number] | null>(null);
+  const [detailModalListing, setDetailModalListing] = useState<PublicListingCard | null>(null);
   const [listingSort, setListingSort] = useState<ListingSort>("best_fit");
   const [onlyEventMatch, setOnlyEventMatch] = useState(true);
   const summaryDialog = useRef<HTMLDialogElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
+  const [sendBlockers, setSendBlockers] = useState<Array<{ label: string; action?: () => void; actionLabel?: string }>>([]);
   const [isOtherEventType, setIsOtherEventType] = useState(false);
   const [customEventType, setCustomEventType] = useState("");
   const [detailCard, setDetailCard] = useState<{
@@ -302,7 +316,7 @@ export function PackageBuilderPage() {
   const [catalogError, setCatalogError] = useState("");
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [eventTypes, setEventTypes] = useState<EventTypeItem[]>([]);
-  const [venueTypes, setVenueTypes] = useState<VenueTypeItem[]>([]);
+  const [, setVenueTypes] = useState<VenueTypeItem[]>([]);
   const [states, setStates] = useState<StateItem[]>([]);
   const [allCategories, setAllCategories] = useState<CategoryItem[]>([]);
   const [placeCategories, setPlaceCategories] = useState<CategoryItem[]>([]);
@@ -316,7 +330,6 @@ export function PackageBuilderPage() {
   const [hasMoreListings, setHasMoreListings] = useState(false);
   const [pincodeChecking, setPincodeChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [planMode, setPlanMode] = useState<"package" | "individual">("individual");
   const [submissionFeePrompt, setSubmissionFeePrompt] = useState("");
   const [pendingFeeRequestId, setPendingFeeRequestId] = useState<number | null>(null);
   const [feeCheckoutBusy, setFeeCheckoutBusy] = useState(false);
@@ -548,9 +561,15 @@ export function PackageBuilderPage() {
       const res = await searchBrowseListings(listingQuery(next));
       if (version !== listingVersion.current) return;
       const rows = res.results ?? [];
+      const ownBiz = ownBusinessName?.trim().toLowerCase() || "";
       setCatalogListings((prev) => {
         const seen = new Set(prev.map((x) => x.id));
-        return [...prev, ...rows.filter((x) => !seen.has(x.id))];
+        return [
+          ...prev,
+          ...rows.filter(
+            (x) => !seen.has(x.id) && (!ownBiz || (x.business_name || "").trim().toLowerCase() !== ownBiz),
+          ),
+        ];
       });
       setListingPage(next);
       setHasMoreListings(next < (res.total_pages ?? 1));
@@ -642,7 +661,14 @@ export function PackageBuilderPage() {
     setFormError("");
     if (hasBasicEventErrors()) {
       setAttemptedStep0(true);
-      setFormError("Please complete the highlighted event details and timing first.");
+      const exactErrors = [
+        step0Errors.eventType,
+        step0Errors.eventDate,
+        step0Errors.guests,
+        step0Errors.period,
+        step0Errors.endTime,
+      ].filter(Boolean);
+      setFormError(exactErrors.length > 0 ? exactErrors.join(" • ") : "Please complete the required event fields.");
       setEventSubStep(0);
       setStep(0);
       return;
@@ -1184,7 +1210,6 @@ export function PackageBuilderPage() {
   // ---------------------------------------------------------------------------
   const hasServices = items.length > 0;
   const nextStep = 2;
-  const skipSelection = true;
   const steps = ["Event & Timing", "Location & Budget", "Review & Send"];
   const visibleStep = step === 0 ? eventSubStep : 2;
   const completedMilestones = [
@@ -1218,17 +1243,25 @@ export function PackageBuilderPage() {
     .map(([name]) => name);
 
   const hasPerPlateItems = items.some((i) => i.priceUnit === "PER_PLATE");
-  const canSend = Boolean(user) && termsAccepted && Boolean(details.venuePincode.trim()) && items.length > 0 && items.every(i => i.listingId);
 
   const summary = (
     <>
       <div className="pb-sum-head">
         <h3>Your package</h3>
-        <span className="badge badge-gold">
+        <span
+          className="badge"
+          style={{
+            background: "color-mix(in srgb, var(--primary) 12%, transparent)",
+            color: "var(--primary-dark, var(--primary))",
+            fontWeight: 700,
+            fontSize: "0.78rem",
+            padding: "0.24rem 0.65rem",
+          }}
+        >
           {items.length} {items.length === 1 ? "service" : "services"}
         </span>
       </div>
-      <div className="ek-small text-muted">
+      <div className="pb-sum-meta">
         {details.eventTypeName || "Event"} · {details.eventDate || "Pick a date"}
         {details.period && " · " + describeTiming(details)}
         {guestsNum > 0 ? ` · ${guestsNum.toLocaleString("en-IN")} guests` : ""}
@@ -1251,74 +1284,17 @@ export function PackageBuilderPage() {
         </div>
       ) : (
         <div className="pb-sum-list">
-          {items.map((item) => (
+          {items.map((item) => {
+            const rawServices = getItemPackageServices(item);
+            return (
             <div key={item.id} className="pb-sum-item">
               <div className="pb-sum-item-top">
-                <div style={{ display: "grid", gap: "0.2rem", minWidth: 0 }}>
-                  <span className="badge" style={{ width: "fit-content", fontSize: "0.68rem" }}>
-                    {((item as { selected_package_services?: Array<{ category?: string }> }).selected_package_services || item.selectedPackageServices)?.length
-                      ? "Package"
-                      : item.categoryName}
-                  </span>
-                  <strong className="ek-small">{item.title}</strong>
-                  {item.supplierName && (
-                    <span className="ek-caption" style={{ color: "var(--primary-dark)", fontWeight: 600 }}>
-                      Supplier: {item.supplierName}
-                    </span>
-                  )}
-                  {((item as { selected_package_services?: Array<{ category?: string; details?: string; price?: string | number; selected?: boolean }> }).selected_package_services || item.selectedPackageServices)?.length ? (
-                    <div style={{ display: "grid", gap: "0.25rem", marginTop: "0.25rem", paddingLeft: "0.5rem", borderLeft: "2px solid var(--border)" }}>
-                      {((item as { selected_package_services?: Array<{ category?: string; details?: string; price?: string | number; selected?: boolean }> }).selected_package_services || item.selectedPackageServices || []).map((svc, idx) => {
-                        const isChecked = svc.selected !== false;
-                        return (
-                          <label
-                            key={idx}
-                            className="ek-caption"
-                            style={{
-                              display: "flex",
-                              alignItems: "flex-start",
-                              gap: "0.4rem",
-                              cursor: "pointer",
-                              color: isChecked ? "var(--text)" : "var(--muted)",
-                              textDecoration: isChecked ? "none" : "line-through",
-                            }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() => {
-                                const list = ((item as { selected_package_services?: Array<{ category?: string; details?: string; price?: string | number; selected?: boolean }> }).selected_package_services || item.selectedPackageServices || []).map((s, sIdx) =>
-                                  sIdx === idx ? { ...s, selected: !isChecked } : s,
-                                );
-                                replaceItems(
-                                  items.map((row) =>
-                                    row.id === item.id
-                                      ? { ...row, selected_package_services: list } as typeof row
-                                      : row,
-                                  ),
-                                );
-                              }}
-                              style={{ width: "auto", marginTop: "0.15rem" }}
-                            />
-                            <span>
-                              <strong>{svc.category}</strong>
-                              {svc.details ? ` — ${svc.details}` : ""}
-                              {svc.price !== undefined && svc.price !== "" ? ` (${formatINR(Number(svc.price) || 0)})` : ""}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                  {item.backups?.map((b, index) => (
-                    <div key={b.id} className="ek-caption text-muted">
-                      Choice {index + 2} · {b.title}
-                    </div>
-                  ))}
-                </div>
+                <span className="badge" style={{ width: "fit-content", fontSize: "0.68rem" }}>
+                  {rawServices?.length ? "Package" : item.categoryName}
+                </span>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm"
+                  className="btn btn-ghost btn-sm pb-sum-remove"
                   aria-label={`Remove ${item.title}`}
                   onClick={() => {
                     setTermsAccepted(false);
@@ -1328,15 +1304,65 @@ export function PackageBuilderPage() {
                   ✕
                 </button>
               </div>
-              <div className="pb-sum-item-bottom">
-                {item.priceUnit === "PER_PLATE" ? (
-                  <span className="ek-caption text-muted">{item.quantity.toLocaleString("en-IN")} plates (guests)</span>
-                ) : (
-                  <span />
+              <div className="pb-sum-item-heading">
+                <strong>{item.title}</strong>
+                {item.supplierName && (
+                  <span className="pb-sum-supplier">Supplier: {item.supplierName}</span>
                 )}
-                <strong style={{ color: "var(--primary)" }}>
+              </div>
+              {rawServices?.length ? (
+                <div className="pb-sum-svcs">
+                  {rawServices.map((svc, idx) => {
+                    const isChecked = svc.selected !== false;
+                    return (
+                      <label
+                        key={idx}
+                        className={`pb-sum-svc-row${isChecked ? "" : " is-off"}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => {
+                            const list = rawServices.map((s, sIdx) =>
+                              sIdx === idx ? { ...s, selected: !isChecked } : s,
+                            );
+                            replaceItems(
+                              items.map((row) =>
+                                row.id === item.id
+                                  ? { ...row, selected_package_services: list } as typeof row
+                                  : row,
+                              ),
+                            );
+                          }}
+                        />
+                        <span className="pb-sum-svc-body">
+                          <span className="pb-sum-svc-line">
+                            <strong>{svc.category}</strong>
+                            {svc.price !== undefined && svc.price !== "" && (
+                              <span className="pb-sum-svc-price">{formatINR(Number(svc.price) || 0)}</span>
+                            )}
+                          </span>
+                          {svc.details ? (
+                            <span className="pb-sum-svc-desc">{svc.details}</span>
+                          ) : null}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {item.backups?.map((b, index) => (
+                <div key={b.id} className="ek-caption text-muted">
+                  Choice {index + 2} · {b.title}
+                </div>
+              ))}
+              <div className="pb-sum-item-bottom">
+                <span className="ek-caption text-muted">
+                  {item.priceUnit === "PER_PLATE" ? `${item.quantity.toLocaleString("en-IN")} plates` : "Subtotal"}
+                </span>
+                <strong style={{ color: "var(--primary)", fontSize: "0.98rem" }}>
                   {(() => {
-                    const rawPkg = (item as { selected_package_services?: Array<{ category?: string; price?: string | number; price_unit?: string; selected?: boolean }> }).selected_package_services || item.selectedPackageServices;
+                    const rawPkg = getItemPackageServices(item);
                     const activePkg = rawPkg?.filter((s) => s.selected !== false);
                     if (activePkg && rawPkg?.length) {
                       const tot = activePkg.reduce((sum, s) => {
@@ -1352,7 +1378,8 @@ export function PackageBuilderPage() {
                 </strong>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -1366,7 +1393,7 @@ export function PackageBuilderPage() {
           <strong>
             {formatINR(
               items.reduce((sum, it) => {
-                const rawPkg = (it as { selected_package_services?: Array<{ category?: string; price?: string | number; price_unit?: string; selected?: boolean }> }).selected_package_services || it.selectedPackageServices;
+                const rawPkg = getItemPackageServices(it);
                 const activePkg = rawPkg?.filter((s) => s.selected !== false);
                 if (activePkg && rawPkg?.length) {
                   return (
@@ -1387,7 +1414,7 @@ export function PackageBuilderPage() {
         {items.length > 0 && (() => {
           const byCat = new Map<string, number>();
           for (const it of items) {
-            const rawPkg = (it as { selected_package_services?: Array<{ category?: string; price?: string | number; price_unit?: string; selected?: boolean }> }).selected_package_services || it.selectedPackageServices;
+            const rawPkg = getItemPackageServices(it);
             const pkgServices = rawPkg?.filter((s) => s.selected !== false);
             if (pkgServices && pkgServices.length > 0) {
               const hasPrices = pkgServices.some((s) => Number(s.price) > 0);
@@ -1511,11 +1538,11 @@ export function PackageBuilderPage() {
           align-items: center;
           gap: 1rem;
           flex-wrap: wrap;
-          min-height: 7.5rem;
-          margin-bottom: .35rem;
+          min-height: 4.25rem;
+          margin-bottom: .25rem;
           margin-inline: calc(-1 * clamp(12px, 2vw, 32px));
           margin-top: 0;
-          padding: .6rem clamp(12px, 2vw, 32px) .75rem !important;
+          padding: .35rem clamp(12px, 2vw, 32px) .45rem !important;
           border: none;
           border-radius: 0;
           background-image:
@@ -1528,12 +1555,12 @@ export function PackageBuilderPage() {
           box-shadow: none;
         }
         .pb-head-copy { max-width: 48rem; min-width: 0; color: var(--text); }
-        .pb-head .ek-breadcrumbs { margin: 0 0 .35rem; }
+        .pb-head .ek-breadcrumbs { margin: 0 0 .15rem; font-size: .8rem; }
         .pb-head-kicker { display: inline-flex; align-items: center; gap: .45rem; margin-bottom: .55rem; padding: .3rem .7rem; border: 1px solid rgba(177, 111, 39, .28); border-radius: 999px; background: rgba(255, 255, 255, .82); color: #80511f; font-size: .75rem; font-weight: 700; letter-spacing: .045em; text-transform: uppercase; }
         .pb-head-kicker::before { content: ""; width: .42rem; height: .42rem; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent); }
-        .pb-head h1 { margin: 0; color: #261c27; font-size: clamp(1.8rem, 3.2vw, 2.5rem); line-height: 1.12; letter-spacing: -.035em; }
-        .pb-head p { margin: .25rem 0 0; }
-        .pb-head-description { max-width: 40rem; color: #514650; font-size: .98rem; line-height: 1.55; }
+        .pb-head h1 { margin: 0; color: #261c27; font-size: clamp(1.35rem, 2.2vw, 1.75rem); line-height: 1.15; letter-spacing: -.03em; }
+        .pb-head p { margin: .15rem 0 0; }
+        .pb-head-description { max-width: 40rem; color: #514650; font-size: .86rem; line-height: 1.38; }
         .pb-head-progress { display: inline-flex; align-items: center; gap: .4rem; margin-top: .8rem !important; padding: .35rem .75rem; border: 1px solid rgba(85, 65, 64, .14); border-radius: 999px; background: rgba(255, 255, 255, .78); color: #554448; }
         .pb-leave-row { display: flex; justify-content: flex-end; margin: -.55rem 0 .65rem; }
         .pb-leave-action { min-height: 2rem; padding: .2rem .35rem; border: 0; background: transparent; color: var(--muted); box-shadow: none; }
@@ -1543,28 +1570,67 @@ export function PackageBuilderPage() {
           position: sticky;
           top: 4.5rem;
           z-index: 30;
-          display: grid;
-          gap: .45rem;
-          margin-bottom: .9rem;
-          padding: .55rem .9rem !important;
-          border-radius: 12px !important;
-          background: color-mix(in srgb, var(--surface) 95%, transparent) !important;
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: .4rem .65rem;
+          margin-bottom: .65rem;
+          padding: .3rem .6rem !important;
+          border-radius: 10px !important;
+          background: color-mix(in srgb, var(--surface) 96%, transparent) !important;
           backdrop-filter: blur(10px);
           -webkit-backdrop-filter: blur(10px);
-          box-shadow: 0 6px 20px rgba(17, 24, 39, .08);
+          box-shadow: 0 3px 12px rgba(17, 24, 39, .06);
           scroll-margin-top: 6rem;
           outline: none;
+          overflow: hidden;
+        }
+        .pb-progress-top {
+          order: 2;
+          margin-left: auto;
+          display: flex;
+          justify-content: flex-end;
+          align-items: center;
+          gap: .4rem;
+          flex-shrink: 0;
+        }
+        .pb-progress-label {
+          display: none;
+        }
+        .pb-progress .ek-stepper {
+          order: 1;
+          flex: 1 1 auto;
+          min-width: 0;
+          gap: .4rem !important;
         }
         .pb-progress .ek-step-pill {
-          min-height: 2.3rem !important;
-          padding: .25rem .65rem !important;
-          font-size: .84rem !important;
+          min-height: 1.75rem !important;
+          padding: .15rem .55rem !important;
+          font-size: .78rem !important;
         }
-        .pb-bar { height: 6px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+        .pb-bar {
+          order: 3;
+          flex: 0 0 100%;
+          height: 3px;
+          margin: .05rem -.6rem -.3rem;
+          width: calc(100% + 1.2rem);
+          border-radius: 0;
+          background: var(--soft);
+          overflow: hidden;
+        }
         .pb-bar > div {
           height: 100%;
           background: linear-gradient(90deg, var(--primary), var(--accent));
           transition: width 240ms ease-out;
+        }
+        @media (max-width: 40rem) {
+          .pb-head { min-height: 0 !important; padding: .45rem .85rem .5rem !important; }
+          .pb-head h1 { font-size: 1.35rem !important; }
+          .pb-head-description { display: none; }
+          .pb-progress { padding: .35rem .5rem !important; gap: .3rem; }
+          .pb-progress-top { display: none; }
+          .pb-progress .ek-step-pill { min-height: 1.75rem !important; padding: .15rem .38rem !important; font-size: .72rem !important; }
+          .pb-bar { margin: .05rem -.5rem -.35rem; width: calc(100% + 1rem); }
         }
 
         .pb-alert { margin-bottom: 1rem; }
@@ -1576,29 +1642,27 @@ export function PackageBuilderPage() {
           grid-template-columns: minmax(0, 1fr);
           gap: 1rem;
           align-items: start;
-          padding-bottom: 7rem; /* room for the fixed bottom bar */
+          padding-bottom: 1.5rem;
         }
         .pb-main { display: grid; gap: 1.15rem; min-width: 0; }
         .pb-aside { display: none; }
         .pb-mbar {
-          position: fixed;
-          left: 0;
-          right: 0;
-          bottom: calc(67px + env(safe-area-inset-bottom));
-          z-index: 42;
           display: flex;
           justify-content: space-between;
           align-items: center;
-          gap: .75rem;
-          padding: .7rem 1rem;
-          background: var(--surface);
-          border-top: 1px solid var(--border);
-          box-shadow: 0 -8px 24px rgba(31, 27, 46, .12);
+          gap: .5rem;
+          padding: .38rem .75rem;
+          background: var(--soft);
+          border: 1px solid var(--border);
+          border-radius: 10px;
         }
         .pb-mbar-sum {
-          display: grid;
-          gap: .1rem;
-          min-height: 44px;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          width: 100%;
+          gap: .5rem;
+          min-height: 30px;
           padding: 0;
           text-align: left;
           background: none;
@@ -1610,39 +1674,57 @@ export function PackageBuilderPage() {
         .pb-mbar-sum span { font-size: .8rem; color: var(--muted); }
         @media (min-width: 960px) {
           .pb-grid {
-            grid-template-columns: minmax(0, 2fr) minmax(20rem, 1fr);
-            gap: 1.5rem;
-            padding-bottom: 0;
+            grid-template-columns: minmax(0, 1.35fr) minmax(22rem, 1fr);
+            gap: 1.25rem;
+            padding-bottom: 1rem;
+          }
+          .pb-main {
+            grid-column: 1;
+            grid-row: 1;
+            padding: 1.35rem 1.45rem !important;
+            border-radius: 14px !important;
           }
           .pb-aside {
+            grid-column: 2;
+            grid-row: 1;
             display: grid;
-            gap: .8rem;
+            gap: .85rem;
+            padding: 1.35rem 1.4rem;
+            border-radius: 14px !important;
             position: sticky;
-            top: 10rem;
-            max-height: calc(100dvh - 11rem);
-            overflow: auto;
+            top: 8.25rem;
+            max-height: calc(100dvh - 9.25rem);
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: color-mix(in srgb, var(--primary) 26%, transparent) transparent;
           }
+          .pb-aside .pb-sum-item { padding: .9rem 1rem; gap: .6rem; }
+          .pb-aside .pb-sum-item-heading strong { font-size: 1.04rem; }
+          .pb-aside .pb-sum-svc-desc { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
+          .pb-aside::-webkit-scrollbar { width: 5px; }
+          .pb-aside::-webkit-scrollbar-track { background: transparent; }
+          .pb-aside::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--primary) 26%, transparent); border-radius: 999px; }
           .pb-mbar { display: none; }
         }
 
-        .pb-section { display: grid; gap: .9rem; }
+        .pb-section { display: grid; gap: .85rem; }
         .pb-form { display: grid; gap: 1rem !important; }
-        .pb-form > .pb-section { padding: 1rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--surface); box-shadow: 0 3px 14px rgba(31, 27, 46, .035); }
-        .pb-form > .pb-section + .pb-section { padding-top: 1rem; border-top: 1px solid var(--border); }
-        .pb-form .field { display: grid; gap: .35rem; min-width: 0; }
-        .pb-form .field > span, .pb-form .field > label { color: var(--text); font-size: .84rem; font-weight: 600; line-height: 1.35; }
-        .pb-form :is(input[type="text"],input[type="date"],input[type="time"],input[type="number"],textarea) { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: .65rem .75rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
-        .pb-form textarea { min-height: 6rem; resize: vertical; }
-        .pb-form :is(input,textarea):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-color: var(--primary); }
-        .pb-form .ek-sselect-trigger { width: 100%; min-height: 44px; border-radius: .65rem; }
+        .pb-form > .pb-section { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+        .pb-form > .pb-section + .pb-section { padding-top: .95rem; border-top: 1px solid var(--border); }
+        .pb-form .field { display: grid; gap: .32rem; min-width: 0; }
+        .pb-form .field > span, .pb-form .field > label { color: var(--text); font-size: .83rem; font-weight: 600; line-height: 1.3; }
+        .pb-form :is(input[type="text"],input[type="date"],input[type="time"],input[type="number"],textarea) { box-sizing: border-box; width: 100%; min-width: 0; min-height: 42px; padding: .55rem .75rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--surface); color: var(--text); font: inherit; font-size: 15px; transition: border-color .15s ease, box-shadow .15s ease; }
+        .pb-form textarea { min-height: 5.5rem; resize: vertical; }
+        .pb-form :is(input,textarea):focus-visible { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 15%, transparent); }
+        .pb-form .ek-sselect-trigger { width: 100%; min-height: 42px; border-radius: .65rem; }
         .pb-form .location-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
         .pb-form .location-fields .field > span { white-space: normal; }
-        .pb-form .field-hint { line-height: 1.5; }
-        .pb-form .pb-section > h3 { font-size: 1rem; letter-spacing: -.01em; }
-        .pb-guests { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .9rem; align-items: end; }
-        .pb-guests .pb-chips { min-height: 4.8rem; align-content: center; padding: .55rem .7rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--soft); }
-        .pb-guests .pb-chips > span { flex-basis: 100%; margin: 0; font-size: .76rem; font-weight: 600; }
-        .pb-guests .pb-chip { min-height: 2.2rem; padding: .25rem .65rem; font-size: .82rem; }
+        .pb-form .field-hint { line-height: 1.45; }
+        .pb-form .pb-section > h3 { font-size: .92rem; letter-spacing: .01em; color: var(--primary-dark); padding-bottom: .35rem; border-bottom: 1px solid var(--border); }
+        .pb-guests { display: grid; grid-template-columns: minmax(0, 1fr); gap: .42rem; align-items: stretch; }
+        .pb-guests .pb-chips { min-height: 0; align-items: center; padding: 0; border: 0; border-radius: 0; background: transparent; gap: .38rem; }
+        .pb-guests .pb-chips > span { flex-basis: auto; margin: 0 .15rem 0 0; font-size: .76rem; font-weight: 600; color: var(--muted); }
+        .pb-guests .pb-chip { min-height: 1.95rem; padding: .18rem .68rem; font-size: .8rem; font-weight: 600; }
         .pb-intro-copy { margin: .25rem 0 0; max-width: 42rem; font-size: .88rem; line-height: 1.5; }
         .pb-starters { overflow: hidden; border: 1px solid var(--border); border-radius: .8rem; background: var(--surface); }
         .pb-starters > summary { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .75rem .9rem; color: var(--primary-dark); cursor: pointer; list-style: none; }
@@ -1681,6 +1763,7 @@ export function PackageBuilderPage() {
         @media (max-width: 640px) {
           .pb-page.container { padding-inline: 8px !important; }
           .pb-main { padding: 0 !important; border: none !important; background: transparent !important; box-shadow: none !important; border-radius: 0 !important; }
+          .pb-form > .pb-section { padding: .75rem; border: 1px solid var(--border); border-radius: .85rem; background: var(--surface); }
           .pb-head { min-height: 0; align-items: flex-start; gap: .6rem; margin-inline: 0; padding: .75rem !important; border-radius: 1rem; background-image: none; background-color: var(--soft); }
           .pb-head-copy { flex: 1 1 100%; color: #261c27; }
           .pb-head .ek-breadcrumbs, .pb-head .ek-breadcrumbs a { color: var(--muted); }
@@ -1781,11 +1864,28 @@ export function PackageBuilderPage() {
         .pb-line > span { min-width: 0; overflow-wrap: anywhere; }
 
         .pb-sum-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
-        .pb-sum-head h3 { margin: 0; color: var(--primary-dark); }
-        .pb-sum-list { display: grid; gap: .55rem; }
-        .pb-sum-item { padding: .6rem; border-radius: 10px; border: 1px solid var(--border); display: grid; gap: .35rem; }
-        .pb-sum-item-top { display: flex; justify-content: space-between; gap: .4rem; }
-        .pb-sum-item-bottom { display: flex; justify-content: space-between; align-items: center; gap: .4rem; flex-wrap: wrap; }
+        .pb-sum-head h3 { margin: 0; color: var(--primary-dark); font-size: 1.1rem; }
+        .pb-sum-meta { padding: .42rem .65rem; border-radius: 8px; background: var(--soft); color: var(--muted); font-size: .79rem; font-weight: 500; }
+        .pb-sum-list { display: grid; gap: .7rem; }
+        .pb-sum-item { padding: .75rem; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); display: grid; gap: .5rem; box-shadow: 0 2px 8px rgba(32, 14, 24, .03); }
+        .pb-sum-item-top { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+        .pb-sum-item-heading { display: grid; gap: .15rem; min-width: 0; }
+        .pb-sum-item-heading strong { font-size: .95rem; line-height: 1.25; color: var(--text); }
+        .pb-sum-supplier { font-size: .76rem; color: var(--primary-dark); font-weight: 600; }
+        .pb-sum-remove { flex-shrink: 0; width: 28px !important; min-width: 28px !important; height: 28px !important; min-height: 28px !important; padding: 0 !important; border-radius: 999px !important; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; border: 1px solid transparent !important; color: var(--muted) !important; }
+        .pb-sum-remove:hover { background: var(--soft) !important; border-color: var(--border) !important; color: var(--primary-dark) !important; }
+        .pb-sum-svcs { display: grid; border-radius: 9px; border: 1px solid var(--border); background: var(--page); overflow: hidden; }
+        .pb-sum-svc-row { display: flex; align-items: flex-start; gap: .45rem; padding: .48rem .58rem; cursor: pointer; color: var(--text); border-top: 1px solid var(--border); transition: background .14s ease; }
+        .pb-sum-svc-row:first-child { border-top: 0; }
+        .pb-sum-svc-row:hover { background: color-mix(in srgb, var(--primary) 4%, var(--page)); }
+        .pb-sum-svc-row.is-off { opacity: .62; }
+        .pb-sum-svc-row.is-off .pb-sum-svc-line { text-decoration: line-through; }
+        .pb-sum-svc-row input[type="checkbox"] { width: auto; flex-shrink: 0; margin: .18rem 0 0; accent-color: var(--primary); }
+        .pb-sum-svc-body { display: grid; gap: .12rem; flex: 1; min-width: 0; }
+        .pb-sum-svc-line { display: flex; justify-content: space-between; align-items: baseline; gap: .45rem; font-size: .8rem; line-height: 1.25; }
+        .pb-sum-svc-price { white-space: nowrap; font-weight: 600; color: var(--text); font-size: .78rem; flex-shrink: 0; }
+        .pb-sum-svc-desc { font-size: .72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pb-sum-item-bottom { display: flex; justify-content: space-between; align-items: center; gap: .4rem; flex-wrap: wrap; border-top: 1px dashed var(--border); padding-top: .45rem; }
         .pb-sum-total { border-top: 1px solid var(--border); padding-top: .75rem; display: grid; gap: .4rem; }
         .pb-sum-total-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .4rem; }
         .pb-sum-total-row strong { font-size: 1.25rem; color: var(--primary); }
@@ -1820,18 +1920,85 @@ export function PackageBuilderPage() {
         .pb-sheet {
           width: min(100%, 32rem);
           max-width: 100%;
-          max-height: 85dvh;
+          max-height: 88dvh;
           margin: auto auto 0;
-          padding: 1rem;
+          padding: 0;
           border: 0;
-          border-radius: 16px 16px 0 0;
+          border-radius: 18px 18px 0 0;
           background: var(--surface);
           color: var(--text);
-          overflow: auto;
+          overflow: hidden;
+          box-shadow: 0 -10px 36px rgba(0, 0, 0, .2);
         }
-        .pb-sheet::backdrop { background: rgba(0, 0, 0, .45); }
-        .pb-sheet-body { display: grid; gap: .8rem; margin-bottom: 1rem; }
-        .pb-sheet .btn { width: 100%; min-height: 46px; }
+        .pb-sheet[open] {
+          display: flex;
+          flex-direction: column;
+        }
+        .pb-sheet::backdrop { background: rgba(0, 0, 0, .5); }
+        .pb-sheet-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: .75rem;
+          padding: .85rem 1rem;
+          border-bottom: 1px solid var(--border);
+          background: var(--surface);
+          flex-shrink: 0;
+        }
+        .pb-sheet-head-title {
+          display: flex;
+          align-items: center;
+          gap: .5rem;
+          min-width: 0;
+        }
+        .pb-sheet-head-title h3 {
+          margin: 0;
+          font-size: 1.05rem;
+          color: var(--primary-dark);
+        }
+        .pb-sheet-close {
+          width: 36px;
+          height: 36px;
+          border-radius: 999px;
+          border: 1px solid var(--border);
+          background: var(--surface);
+          color: var(--text);
+          font-size: 1rem;
+          font-weight: 700;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          flex-shrink: 0;
+          transition: background .15s ease, border-color .15s ease, color .15s ease;
+        }
+        .pb-sheet-close:hover, .pb-sheet-close:focus-visible {
+          background: var(--soft);
+          border-color: var(--primary);
+          color: var(--primary-dark);
+        }
+        .pb-sheet-body {
+          display: grid;
+          gap: .8rem;
+          padding: .9rem 1rem;
+          overflow-y: auto;
+          -webkit-overflow-scrolling: touch;
+          overscroll-behavior: contain;
+          flex: 1 1 auto;
+        }
+        .pb-sheet-body > .pb-sum-head { display: none; }
+        .pb-sheet-foot {
+          padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom));
+          border-top: 1px solid var(--border);
+          background: var(--surface);
+          flex-shrink: 0;
+        }
+        .pb-sheet-done { width: 100%; min-height: 46px; }
+        @media (max-width: 36rem) {
+          .pb-sheet { width: 100%; max-height: 90dvh; }
+          .pb-sheet-body { padding: .8rem .85rem; }
+          .pb-sum-item { padding: .65rem; }
+        }
 
         @media (prefers-reduced-motion: reduce) { .pb-bar > div { transition: none; } }
         .pb-aside-title { margin: 0; font-size: 1.05rem; color: var(--primary-dark); }
@@ -1870,20 +2037,13 @@ export function PackageBuilderPage() {
         tabIndex={-1}
         className="card pb-progress"
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
-            <strong style={{ fontSize: "0.9rem", color: "var(--text)" }}>
-              Step {visibleStep + 1} of {steps.length}: {steps[visibleStep]}
-            </strong>
-            <span className="badge badge-gold" style={{ fontSize: "0.76rem", fontWeight: 700 }}>
-              {progressPct}% completed
-            </span>
-          </div>
-          {items.length > 0 && (
-            <button type="button" className="btn btn-ghost btn-sm pb-leave-action" onClick={() => setLeaveConfirmOpen(true)}>
-              Leave
-            </button>
-          )}
+        <div className="pb-progress-top">
+          <strong className="pb-progress-label">
+            Step {visibleStep + 1} of {steps.length}: {steps[visibleStep]}
+          </strong>
+          <span className="badge badge-gold" style={{ fontSize: "0.72rem", fontWeight: 700, flexShrink: 0, padding: "0.18rem 0.5rem" }}>
+            {progressPct}%
+          </span>
         </div>
         <div className="pb-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPct}>
           <div style={{ width: `${progressPct}%` }} />
@@ -2046,6 +2206,19 @@ export function PackageBuilderPage() {
 
       <div className="pb-grid">
         <section className="card pb-main">
+          {/* Phone: summary trigger at the top of the box */}
+          <div className="pb-mbar">
+            <button
+              type="button"
+              className="pb-mbar-sum"
+              aria-haspopup="dialog"
+              onClick={() => summaryDialog.current?.showModal()}
+              style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center" }}
+            >
+              <span>Package ({items.length}) · tap to view</span>
+              <strong>{formatINR(estimatedTotal)}</strong>
+            </button>
+          </div>
           {/* ------------------------------------------------------------ STEP 1: EVENT & TIMING */}
           {step === 0 && eventSubStep === 0 && (
             <>
@@ -2594,7 +2767,7 @@ export function PackageBuilderPage() {
                               style={{ color: "var(--primary)", fontWeight: 600, background: "transparent", border: "none", padding: 0, cursor: "pointer" }}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setDetailModalListing(item);
+                                setDetailModalListing(srv);
                               }}
                             >
                               View details →
@@ -2695,31 +2868,102 @@ export function PackageBuilderPage() {
                 </div>
               )}
 
-              <div className="pb-box" style={{ padding: "0.7rem 0.9rem", gap: "0.25rem" }}>
-                <div className="pb-box-head">
-                  <strong>Event &amp; Location</strong>
-                  <div style={{ display: "flex", gap: "0.35rem" }}>
-                    <button type="button" className="btn btn-ghost btn-sm" style={{ minHeight: "1.8rem", padding: "0.2rem 0.5rem" }} onClick={() => { setEventSubStep(0); goStep(0); }}>
+              <div
+                className="pb-box"
+                style={{
+                  padding: "0.65rem 0.85rem",
+                  gap: "0.45rem",
+                  background: "var(--surface)",
+                  border: "1px solid var(--border)",
+                }}
+              >
+                <div className="pb-box-head" style={{ flexWrap: "wrap", gap: "0.4rem" }}>
+                  <strong style={{ fontSize: "0.92rem", color: "var(--primary-dark)" }}>Event &amp; Location</strong>
+                  <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ minHeight: "1.65rem", padding: "0.12rem 0.55rem", fontSize: "0.75rem", color: "var(--primary-dark)" }}
+                      onClick={() => { setEventSubStep(0); goStep(0); }}
+                    >
                       Edit Event
                     </button>
-                    <button type="button" className="btn btn-ghost btn-sm" style={{ minHeight: "1.8rem", padding: "0.2rem 0.5rem" }} onClick={() => { setEventSubStep(1); goStep(0); }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ minHeight: "1.65rem", padding: "0.12rem 0.55rem", fontSize: "0.75rem", color: "var(--primary-dark)" }}
+                      onClick={() => { setEventSubStep(1); goStep(0); }}
+                    >
                       Edit Location
                     </button>
                   </div>
                 </div>
-                <div className="ek-small" style={{ lineHeight: 1.45 }}>
-                  <strong>{details.eventTypeName}</strong> on <strong>{details.eventDate}</strong> · {describeTiming(details)} ·{" "}
-                  {guestsNum > 0 ? `${guestsNum.toLocaleString("en-IN")} guests` : "Guests not set"} · {details.cityName}
-                  {details.venuePincode ? ` (${details.venuePincode})` : ""}
-                  {budgetTarget > 0 ? ` · Budget ${formatINR(budgetTarget)}` : ""}
-                </div>
+                {(() => {
+                  const timingText = describeTiming(details);
+                  const metaItems: Array<{ label: string; value: string }> = [
+                    { label: "Event", value: details.eventTypeName || "Not set" },
+                    { label: "Date", value: details.eventDate || "Not set" },
+                    ...(timingText ? [{ label: "Timing", value: timingText }] : []),
+                    { label: "Guests", value: guestsNum > 0 ? guestsNum.toLocaleString("en-IN") : "Not set" },
+                    {
+                      label: "Location",
+                      value: `${details.cityName || "Not set"}${details.venuePincode ? ` (${details.venuePincode})` : ""}`,
+                    },
+                    ...(budgetTarget > 0 ? [{ label: "Budget", value: formatINR(budgetTarget) }] : []),
+                  ];
+                  return (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: "0.3rem 0.45rem",
+                      }}
+                    >
+                      {metaItems.map((entry) => (
+                        <span
+                          key={entry.label}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.28rem",
+                            padding: "0.2rem 0.5rem",
+                            borderRadius: "6px",
+                            background: "var(--soft)",
+                            fontSize: "0.78rem",
+                            lineHeight: 1.3,
+                          }}
+                        >
+                          <span style={{ color: "var(--muted)" }}>{entry.label}:</span>
+                          <strong style={{ color: "var(--text)" }}>{entry.value}</strong>
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
                 {[details.venueTypeName, details.venue, details.venueAddress, details.landmark].filter(Boolean).length > 0 && (
-                  <div className="ek-small text-muted" style={{ overflowWrap: "anywhere" }}>
+                  <div
+                    className="ek-small text-muted"
+                    style={{
+                      overflowWrap: "anywhere",
+                      paddingTop: "0.45rem",
+                      borderTop: "1px solid var(--border)",
+                    }}
+                  >
+                    <strong style={{ color: "var(--text)" }}>Venue: </strong>
                     {[details.venueTypeName, details.venue, details.venueAddress, details.landmark].filter(Boolean).join(", ")}
                   </div>
                 )}
                 {details.notes && (
-                  <div className="ek-small text-muted" style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>
+                  <div
+                    className="ek-small text-muted"
+                    style={{
+                      whiteSpace: "pre-line",
+                      overflowWrap: "anywhere",
+                      paddingTop: "0.35rem",
+                      borderTop: "1px solid var(--border)",
+                    }}
+                  >
+                    <strong style={{ color: "var(--text)" }}>Notes: </strong>
                     {details.notes}
                   </div>
                 )}
@@ -2733,7 +2977,7 @@ export function PackageBuilderPage() {
                   </button>
                 </div>
                 {items.map((i) => {
-                  const rawPkgServices = (i as { selected_package_services?: Array<{ category?: string; details?: string; price?: string | number; price_unit?: string; selected?: boolean }> }).selected_package_services || i.selectedPackageServices;
+                  const rawPkgServices = getItemPackageServices(i);
                   const pkgServices = rawPkgServices?.filter((s) => s.selected !== false);
                   const calcSvc = (svc: { category?: string; price?: string | number; price_unit?: string }) => {
                     const unitPrice = Number(svc.price) || 0;
@@ -2756,69 +3000,94 @@ export function PackageBuilderPage() {
                     : i.price > 0 ? i.price * i.quantity : 0;
 
                   return (
-                  <div key={i.id} className="pb-line" style={{ alignItems: "flex-start" }}>
-                    <div style={{ flex: 1, minWidth: 0, display: "grid", gap: "0.35rem" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
-                        <strong>{pkgServices?.length ? "Package" : i.categoryName}: {i.title}</strong>
+                  <div
+                    key={i.id}
+                    style={{
+                      display: "grid",
+                      gap: "0.55rem",
+                      width: "100%",
+                      padding: "0.75rem 0",
+                      borderBottom: "1px solid var(--border)",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.75rem" }}>
+                      <div style={{ minWidth: 0, display: "grid", gap: "0.3rem" }}>
+                        <strong style={{ fontSize: "0.96rem", lineHeight: 1.25 }}>
+                          {pkgServices?.length ? "Package" : i.categoryName}: {i.title}
+                        </strong>
                         {i.supplierName && (
-                          <span className="badge" style={{ fontSize: "0.72rem" }}>
+                          <span className="badge" style={{ width: "fit-content", fontSize: "0.72rem" }}>
                             Supplier: {i.supplierName}
                           </span>
                         )}
                       </div>
-                      {pkgServices && pkgServices.length > 0 && (
-                        <div
-                          style={{
-                            display: "grid",
-                            gap: "0.3rem",
-                            padding: "0.55rem 0.7rem",
-                            borderRadius: "8px",
-                            background: "var(--page)",
-                            border: "1px solid var(--border)",
-                          }}
-                          className="ek-small"
-                        >
-                          {pkgServices.map((svc, idx) => {
-                            const row = calcSvc(svc);
-                            return (
-                              <div
-                                key={idx}
-                                style={{
-                                  display: "flex",
-                                  justifyContent: "space-between",
-                                  alignItems: "flex-start",
-                                  gap: "0.75rem",
-                                }}
-                              >
-                                <div>
-                                  <strong style={{ color: "var(--text)" }}>{svc.category}</strong>
-                                  {svc.details ? <span className="text-muted"> — {svc.details}</span> : null}
-                                  {Number(svc.price) > 0 && (
-                                    <div className="ek-caption text-muted">{row.label}</div>
-                                  )}
-                                </div>
+                      <strong style={{ whiteSpace: "nowrap", fontSize: "0.98rem", color: "var(--primary)", flexShrink: 0 }}>
+                        {pkgTotal > 0 ? formatINR(pkgTotal) : "Quote requested"}
+                      </strong>
+                    </div>
+                    {pkgServices && pkgServices.length > 0 && (
+                      <div
+                        style={{
+                          display: "grid",
+                          width: "100%",
+                          borderRadius: "10px",
+                          background: "var(--page)",
+                          border: "1px solid var(--border)",
+                          overflow: "hidden",
+                        }}
+                        className="ek-small"
+                      >
+                        {pkgServices.map((svc, idx) => {
+                          const row = calcSvc(svc);
+                          return (
+                            <div
+                              key={idx}
+                              style={{
+                                display: "grid",
+                                gap: "0.2rem",
+                                padding: "0.6rem 0.75rem",
+                                borderTop: idx > 0 ? "1px solid var(--border)" : "none",
+                              }}
+                            >
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "0.6rem" }}>
+                                <strong style={{ color: "var(--text)", fontSize: "0.86rem" }}>{svc.category}</strong>
                                 {Number(svc.price) > 0 && (
-                                  <strong style={{ whiteSpace: "nowrap", color: "var(--text)" }}>
+                                  <strong style={{ whiteSpace: "nowrap", color: "var(--text)", fontSize: "0.86rem", flexShrink: 0 }}>
                                     {formatINR(row.total)}
                                   </strong>
                                 )}
                               </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                      {!i.listingId && <small> Remove this service and choose a supplier before sending.</small>}
-                      {i.backups?.map((backup, index) => (
-                        <span key={backup.id} style={{ display: "block" }} className="ek-small">
-                          Choice {index + 2} &middot; {backup.title}{" "}
-                          <button type="button" className="btn btn-secondary btn-sm"
-                            onClick={() => replaceItems(items.map(item => item.id === i.id
-                              ? { ...item, backups: item.backups?.filter(b => b.id !== backup.id) }
-                              : item))}>Remove backup</button>
-                        </span>
-                      ))}
-                    </div>
-                    <strong style={{ whiteSpace: "nowrap" }}>{pkgTotal > 0 ? formatINR(pkgTotal) : "Quote requested"}</strong>
+                              {Number(svc.price) > 0 && (
+                                <div className="ek-caption text-muted">{row.label}</div>
+                              )}
+                              {svc.details ? (
+                                <div
+                                  className="text-muted"
+                                  style={{
+                                    fontSize: "0.8rem",
+                                    lineHeight: 1.5,
+                                    whiteSpace: "pre-wrap",
+                                    overflowWrap: "anywhere",
+                                  }}
+                                >
+                                  {svc.details}
+                                </div>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {!i.listingId && <small> Remove this service and choose a supplier before sending.</small>}
+                    {i.backups?.map((backup, index) => (
+                      <span key={backup.id} style={{ display: "block" }} className="ek-small">
+                        Choice {index + 2} &middot; {backup.title}{" "}
+                        <button type="button" className="btn btn-secondary btn-sm"
+                          onClick={() => replaceItems(items.map(item => item.id === i.id
+                            ? { ...item, backups: item.backups?.filter(b => b.id !== backup.id) }
+                            : item))}>Remove backup</button>
+                      </span>
+                    ))}
                   </div>
                   );
                 })}
@@ -2827,7 +3096,7 @@ export function PackageBuilderPage() {
                   <strong style={{ color: "var(--primary)" }}>
                     {formatINR(
                       items.reduce((sum, i) => {
-                        const rawPkgServices = (i as { selected_package_services?: Array<{ category?: string; price?: string | number; price_unit?: string; selected?: boolean }> }).selected_package_services || i.selectedPackageServices;
+                        const rawPkgServices = getItemPackageServices(i);
                         const pkgServices = rawPkgServices?.filter((s) => s.selected !== false);
                         if (pkgServices && pkgServices.length > 0 && pkgServices.some((s) => Number(s.price) > 0)) {
                           return (
@@ -2951,7 +3220,49 @@ export function PackageBuilderPage() {
                   <button type="button" className="btn btn-secondary" disabled={submitting || !user} onClick={() => void persistRequestOnBackend(false)}>
                     Save draft
                   </button>
-                  <button type="button" className="btn btn-primary" disabled={submitting || !canSend} onClick={() => setSubmitConfirmOpen(true)}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={submitting}
+                    onClick={() => {
+                      const blockers: Array<{ label: string; action?: () => void; actionLabel?: string }> = [];
+                      if (!user) {
+                        blockers.push({ label: "Sign in or register to send your event request." });
+                      }
+                      if (items.length === 0) {
+                        blockers.push({
+                          label: "Add at least one service or package.",
+                          actionLabel: "Browse",
+                          action: () => browseCategory(null),
+                        });
+                      } else if (!items.every((i) => i.listingId)) {
+                        blockers.push({
+                          label: "Select a supplier for every service in your package.",
+                        });
+                      }
+                      if (!details.venuePincode.trim()) {
+                        blockers.push({
+                          label: "Venue pincode is required to send this request.",
+                          actionLabel: "Add pincode →",
+                          action: () => {
+                            setEventSubStep(1);
+                            goStep(0);
+                          },
+                        });
+                      }
+                      if (!termsAccepted) {
+                        blockers.push({
+                          label: "Please check the box agreeing to contact one supplier at a time per service.",
+                        });
+                      }
+                      if (blockers.length > 0) {
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                        setSendBlockers(blockers);
+                        return;
+                      }
+                      setSubmitConfirmOpen(true);
+                    }}
+                  >
                     {submitting ? "Sending…" : "Send request"}
                   </button>
                 </div>
@@ -3003,25 +3314,36 @@ export function PackageBuilderPage() {
         </aside>
       </div>
 
-      {/* Phone: fixed bar with the total and summary trigger */}
-      <div className="pb-mbar">
-        <button
-          type="button"
-          className="pb-mbar-sum"
-          aria-haspopup="dialog"
-          onClick={() => summaryDialog.current?.showModal()}
-          style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center" }}
-        >
-          <span>Package ({items.length}) · tap to view</span>
-          <strong>{formatINR(estimatedTotal)}</strong>
-        </button>
-      </div>
-
-      <dialog ref={summaryDialog} className="pb-sheet" aria-label="Package summary">
+      <dialog
+        ref={summaryDialog}
+        className="pb-sheet"
+        aria-label="Package summary"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) summaryDialog.current?.close();
+        }}
+      >
+        <div className="pb-sheet-head">
+          <div className="pb-sheet-head-title">
+            <h3>Your package</h3>
+            <span className="badge badge-gold">
+              {items.length} {items.length === 1 ? "service" : "services"}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="pb-sheet-close"
+            aria-label="Close package summary"
+            onClick={() => summaryDialog.current?.close()}
+          >
+            ✕
+          </button>
+        </div>
         <div className="pb-sheet-body">{summary}</div>
-        <button type="button" className="btn btn-primary" onClick={() => summaryDialog.current?.close()}>
-          Done
-        </button>
+        <div className="pb-sheet-foot">
+          <button type="button" className="btn btn-primary pb-sheet-done" onClick={() => summaryDialog.current?.close()}>
+            Done
+          </button>
+        </div>
       </dialog>
 
       {detailCard && (() => {
@@ -3215,6 +3537,108 @@ export function PackageBuilderPage() {
         onCancel={() => setSubmitConfirmOpen(false)}
       />
 
+      {sendBlockers.length > 0 && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cannot send request yet"
+          onClick={() => setSendBlockers([])}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10000,
+            background: "rgba(15, 23, 42, 0.58)",
+            display: "grid",
+            alignItems: "start",
+            justifyItems: "center",
+            padding: "5.5rem 1rem 1rem",
+            overflowY: "auto",
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "min(94vw, 26rem)",
+              padding: "1.25rem",
+              borderRadius: "16px",
+              background: "var(--surface)",
+              border: "1px solid var(--border)",
+              boxShadow: "0 20px 48px rgba(0,0,0,0.22)",
+              display: "grid",
+              gap: "0.85rem",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+              <h3 style={{ margin: 0, fontSize: "1.05rem", color: "var(--primary-dark)" }}>
+                Before you send
+              </h3>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setSendBlockers([])}
+                style={{
+                  width: "30px",
+                  height: "30px",
+                  borderRadius: "999px",
+                  border: "1px solid var(--border)",
+                  background: "var(--surface)",
+                  color: "var(--text)",
+                  cursor: "pointer",
+                  fontWeight: 700,
+                }}
+              >
+                ✕
+              </button>
+            </div>
+            <p className="ek-small text-muted" style={{ margin: 0 }}>
+              Please complete the following before sending your request:
+            </p>
+            <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: "0.45rem" }}>
+              {sendBlockers.map((item) => (
+                <li
+                  key={item.label}
+                  style={{
+                    padding: "0.55rem 0.75rem",
+                    borderRadius: "10px",
+                    border: "1px solid color-mix(in srgb, var(--error, #b42318) 28%, var(--border))",
+                    background: "color-mix(in srgb, var(--error, #b42318) 6%, var(--surface))",
+                    color: "var(--error, #b42318)",
+                    fontSize: "0.85rem",
+                    fontWeight: 600,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                  }}
+                >
+                  <span>• {item.label}</span>
+                  {item.action && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ flexShrink: 0, minHeight: "28px", padding: "0.15rem 0.55rem", fontSize: "0.75rem" }}
+                      onClick={() => {
+                        setSendBlockers([]);
+                        item.action?.();
+                      }}
+                    >
+                      {item.actionLabel || "Fix →"}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setSendBlockers([])}>
+                OK
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+
       <ConfirmModal
         open={leaveConfirmOpen}
         title="Leave the package builder?"
@@ -3259,7 +3683,7 @@ export function PackageBuilderPage() {
               <div>
                 <h3 style={{ margin: 0, color: "var(--primary-dark)" }}>{detailModalListing.title}</h3>
                 <p className="ek-small text-muted" style={{ margin: "0.2rem 0 0" }}>
-                  {detailModalListing.supplier?.business_name} · {detailModalListing.category?.name}
+                  {detailModalListing.business_name} · {detailModalListing.category?.name}
                 </p>
               </div>
               <button
@@ -3271,9 +3695,9 @@ export function PackageBuilderPage() {
                 ×
               </button>
             </div>
-            {detailModalListing.cover_image && (
+            {detailModalListing.cover?.file_url && (
               <img
-                src={detailModalListing.cover_image}
+                src={detailModalListing.cover.file_url}
                 alt={detailModalListing.title}
                 style={{ width: "100%", height: "210px", objectFit: "cover", borderRadius: "12px" }}
               />
@@ -3284,9 +3708,9 @@ export function PackageBuilderPage() {
               </strong>
               {detailModalListing.is_package && <span className="badge badge-gold">Ready-made Package</span>}
             </div>
-            {detailModalListing.description && (
+            {(detailModalListing as PublicListingCard & { description?: string }).description && (
               <p className="ek-small text-muted" style={{ margin: 0, lineHeight: 1.55 }}>
-                {detailModalListing.description}
+                {(detailModalListing as PublicListingCard & { description?: string }).description}
               </p>
             )}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.25rem" }}>

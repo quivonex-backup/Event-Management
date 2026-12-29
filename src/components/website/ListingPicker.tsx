@@ -28,7 +28,9 @@ export default function ListingPicker({ label, placeholder, options, selected, o
   const text = normal(query);
   const custom = query.trim().replace(/\s+/g, " ") + suffix;
   const matches = options.filter(option => normal(option.name).includes(text));
-  const available = matches.filter(option => !selected.some(item => item.id === option.id || normal(item.name) === normal(option.name)));
+  const available = single
+    ? matches.filter(option => !selected.some(item => item.id === option.id || normal(item.name) === normal(option.name)))
+    : matches;
   const canAdd = text && !query.includes("•") && ![...options, ...selected].some(option =>
     normal(option.name) === text || normal(option.name) === normal(custom));
   const allSelected = options.length > 0 && options.every(option => selected.some(item => item.id === option.id));
@@ -60,7 +62,7 @@ export default function ListingPicker({ label, placeholder, options, selected, o
     onChange(single ? [selectedChoice] : [...selected, selectedChoice]);
     search("");
     input.current?.focus();
-    setOpen(false);
+    if (single) setOpen(false);
   }
 
   return <div className="listing-picker" onBlur={event => {
