@@ -1,0 +1,8 @@
+{
+  "API_BASE_URL": "https://your-domain.example/api/v1",
+  "SERVER_SETTINGS": "false",
+  "FIREBASE_API_KEY": "",
+  "FIREBASE_APP_ID": "",
+  "FIREBASE_SENDER_ID": "",
+  "FIREBASE_PROJECT_ID": ""
+}
