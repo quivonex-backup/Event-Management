@@ -641,8 +641,12 @@ class _ConnectFormState extends ConsumerState<_ConnectForm> with FormErrors {
           keyboard: TextInputType.number,
           formatters: AppField.money,
           error: errors['agreed_price'],
-          validator: (value) =>
-              Validators.amount(value, optional: true, label: 'price'),
+          validator: (value) => Validators.amount(
+            value,
+            optional: true,
+            max: Limits.maxBudget,
+            label: 'price',
+          ),
         ),
         AppField(
           controller: _fee,
@@ -651,8 +655,12 @@ class _ConnectFormState extends ConsumerState<_ConnectForm> with FormErrors {
           keyboard: TextInputType.number,
           formatters: AppField.money,
           error: errors['platform_fee'],
-          validator: (value) =>
-              Validators.amount(value, optional: true, label: 'fee'),
+          validator: (value) => Validators.amount(
+            value,
+            optional: true,
+            max: Limits.maxBudget,
+            label: 'fee',
+          ),
         ),
         ...formErrorView,
         BusyButton(
@@ -745,6 +753,12 @@ class _DetailsFormState extends ConsumerState<_DetailsForm> with FormErrors {
             label: 'Event date',
             value: _date,
             error: errors['event_date'],
+            validator: (value) =>
+                value == null ||
+                    value == widget.request.eventDate ||
+                    value.isAfter(DateTime.now())
+                ? null
+                : 'Choose a date from tomorrow.',
             onChanged: (value) => setState(() => _date = value),
           ),
           AppField(

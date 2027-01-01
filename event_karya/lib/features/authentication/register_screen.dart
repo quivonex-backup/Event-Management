@@ -168,7 +168,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                     error: errors['full_name'],
                     maxLength: 150,
                     validator: (value) =>
-                        Validators.required(value, 'Your name'),
+                        Validators.personName(value, label: 'Your name'),
                   ),
                   AppField(
                     controller: _phone,

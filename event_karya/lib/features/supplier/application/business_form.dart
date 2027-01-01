@@ -16,7 +16,6 @@ import '../../../data/requests/package_requests.dart';
 import '../../../shared/components/device_actions.dart';
 import '../../../shared/components/place_picker.dart';
 import '../../../shared/widgets/async_view.dart';
-import '../../../shared/widgets/feedback.dart';
 import '../../../shared/widgets/forms.dart';
 import '../../authentication/auth_controller.dart';
 import 'business_rows.dart';
@@ -167,26 +166,17 @@ class _BusinessFormState extends ConsumerState<BusinessForm> with FormErrors {
     );
   }
 
-  bool _hasCity() {
-    if (_city != null) return true;
-    formKey.currentState!.validate();
-    setState(() => errors = {'city_id': 'Choose the city or village.'});
-    showToast(context, 'Please check the marked fields.', error: true);
-    return false;
-  }
-
   Future<void> _next() async {
-    if (!_hasCity()) return;
     if (await submitForm(() async {}) && mounted) setState(() => _step = 1);
   }
 
   Future<void> _save() async {
-    if (!_hasCity()) return;
     final rows = [
       for (final row in _isPackage ? _rows : _rows.take(1))
         if (!row.isEmpty) row.value,
     ];
     if (_isPackage && rows.length < 2) {
+      validateForm();
       setState(
         () => errors = {
           'business_details': 'A package needs at least two businesses.',
@@ -229,15 +219,6 @@ class _BusinessFormState extends ConsumerState<BusinessForm> with FormErrors {
   static String _link(String value) {
     final link = value.trim();
     return link.isEmpty || link.contains('://') ? link : 'https://$link';
-  }
-
-  static String? _checkLink(String? value) {
-    final link = _link(value ?? '');
-    if (link.isEmpty) return null;
-    final uri = Uri.tryParse(link);
-    return uri == null || !uri.host.contains('.') || link.contains(' ')
-        ? 'Enter a complete link.'
-        : null;
   }
 
   Future<void> _pick(String type) async {
@@ -330,7 +311,7 @@ class _BusinessFormState extends ConsumerState<BusinessForm> with FormErrors {
       maxLength: 150,
       capital: TextCapitalization.words,
       error: errors['business_name'],
-      validator: (value) => Validators.required(value, 'Business name'),
+      validator: (value) => Validators.title(value, 'Business name'),
     ),
     AppField(
       controller: _owner,
@@ -338,7 +319,7 @@ class _BusinessFormState extends ConsumerState<BusinessForm> with FormErrors {
       maxLength: 150,
       capital: TextCapitalization.words,
       error: errors['owner_name'],
-      validator: (value) => Validators.required(value, 'Owner name'),
+      validator: (value) => Validators.personName(value, label: 'Owner name'),
     ),
     PlaceFields(
       city: _city,
@@ -352,16 +333,22 @@ class _BusinessFormState extends ConsumerState<BusinessForm> with FormErrors {
     ),
     AppField(
       controller: _address,
-      label: 'Business address',
+      label: 'Business address (optional)',
       lines: 2,
       maxLength: 500,
       capital: TextCapitalization.sentences,
       error: errors['address'],
     ),
-    _linkField(_map, 'Google Maps link', 'google_map_url', Icons.map_outlined),
+    _linkField(
+      _map,
+      'Google Maps link',
+      'google_map_url',
+      Icons.map_outlined,
+      check: _checkMap,
+    ),
     AppField(
       controller: _about,
-      label: 'About your business',
+      label: 'About your business (optional)',
       hint: 'Your experience, team and style of work',
       lines: 4,
       maxLength: 2000,
@@ -375,9 +362,7 @@ class _BusinessFormState extends ConsumerState<BusinessForm> with FormErrors {
       keyboard: TextInputType.number,
       formatters: AppField.digits(12),
       error: errors['aadhaar_number'],
-      validator: (value) => (value ?? '').isEmpty || value!.length == 12
-          ? null
-          : 'An Aadhaar number has 12 digits.',
+      validator: Validators.aadhaar,
     ),
     if (_isNew) _paper('AADHAAR_CARD'),
     AppField(
@@ -401,8 +386,23 @@ class _BusinessFormState extends ConsumerState<BusinessForm> with FormErrors {
       'Instagram',
       'instagram_url',
       Icons.photo_camera_outlined,
+      check: (value) => Validators.link(
+        value,
+        label: 'Instagram',
+        sites: const ['instagram.com', 'instagr.am'],
+      ),
     ),
-    _linkField(_facebook, 'Facebook', 'facebook_url', Icons.groups_outlined),
+    _linkField(
+      _facebook,
+      'Facebook',
+      'facebook_url',
+      Icons.groups_outlined,
+      check: (value) => Validators.link(
+        value,
+        label: 'Facebook',
+        sites: const ['facebook.com', 'fb.com', 'fb.me', 'fb.watch'],
+      ),
+    ),
     _linkField(
       _youtube,
       'YouTube',
@@ -416,15 +416,27 @@ class _BusinessFormState extends ConsumerState<BusinessForm> with FormErrors {
     TextEditingController field,
     String label,
     String name,
-    IconData icon,
-  ) => AppField(
+    IconData icon, {
+    FormFieldValidator<String> check = Validators.link,
+  }) => AppField(
     controller: field,
     label: '$label (optional)',
     icon: icon,
     keyboard: TextInputType.url,
     error: errors[name],
-    validator: _checkLink,
+    validator: check,
   );
+
+  /// Google Maps has many addresses, such as google.co.in and goo.gl.
+  static String? _checkMap(String? value) {
+    final problem = Validators.link(value);
+    if (problem != null || (value ?? '').trim().isEmpty) return problem;
+    return RegExp(
+          r'(^|\.)(google\.[a-z.]+|goo\.gl|g\.co|g\.page|share\.google)$',
+        ).hasMatch(Uri.parse(_link(value!)).host)
+        ? null
+        : 'This is not a Google Maps link.';
+  }
 
   Widget _paper(String type) {
     final file = _papers[type];

@@ -216,7 +216,25 @@ class _AppFieldState extends State<AppField> {
   );
 }
 
-class AppDropdown<T> extends StatelessWidget {
+/// Hides a server error as soon as another value is chosen.
+mixin _ServerError<W extends StatefulWidget> on State<W> {
+  late String? serverError = errorOf(widget);
+
+  String? errorOf(W widget);
+  Object? valueOf(W widget);
+
+  @override
+  void didUpdateWidget(W old) {
+    super.didUpdateWidget(old);
+    if (errorOf(old) != errorOf(widget)) {
+      serverError = errorOf(widget);
+    } else if (valueOf(old) != valueOf(widget)) {
+      serverError = null;
+    }
+  }
+}
+
+class AppDropdown<T> extends StatefulWidget {
   const AppDropdown({
     super.key,
     required this.label,
@@ -237,35 +255,48 @@ class AppDropdown<T> extends StatelessWidget {
   final FormFieldValidator<T>? validator;
 
   @override
+  State<AppDropdown<T>> createState() => _AppDropdownState<T>();
+}
+
+class _AppDropdownState<T> extends State<AppDropdown<T>> with _ServerError {
+  @override
+  String? errorOf(AppDropdown<T> widget) => widget.error;
+
+  @override
+  Object? valueOf(AppDropdown<T> widget) => widget.value;
+
+  @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 14),
     child: DropdownButtonFormField<T>(
-      key: ValueKey((label, value, options.length)),
-      initialValue: options.containsKey(value) ? value : null,
+      key: ValueKey((widget.label, widget.value, widget.options.length)),
+      initialValue: widget.options.containsKey(widget.value)
+          ? widget.value
+          : null,
       isExpanded: true,
       borderRadius: BorderRadius.circular(14),
       dropdownColor: context.scheme.surface,
       style: context.text.bodyLarge?.copyWith(fontSize: 15),
       decoration: InputDecoration(
-        labelText: label,
-        errorText: error,
-        helperText: helper,
+        labelText: widget.label,
+        errorText: serverError,
+        helperText: widget.helper,
       ),
-      validator: validator,
+      validator: widget.validator,
       items: [
-        for (final option in options.entries)
+        for (final option in widget.options.entries)
           DropdownMenuItem(
             value: option.key,
             child: Text(option.value, overflow: TextOverflow.ellipsis),
           ),
       ],
-      onChanged: onChanged,
+      onChanged: widget.onChanged,
     ),
   );
 }
 
 /// A field that opens a picker instead of the keyboard.
-class PickerField extends StatelessWidget {
+class PickerField extends StatefulWidget {
   const PickerField({
     super.key,
     required this.label,
@@ -276,6 +307,7 @@ class PickerField extends StatelessWidget {
     this.helper,
     this.enabled = true,
     this.onClear,
+    this.validator,
   });
 
   final String label;
@@ -287,39 +319,62 @@ class PickerField extends StatelessWidget {
   final bool enabled;
   final VoidCallback? onClear;
 
+  /// Gets the shown [value]. Runs with the other fields of the form.
+  final FormFieldValidator<String>? validator;
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
-    child: Semantics(
-      button: true,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: enabled ? onTap : null,
-        child: InputDecorator(
-          isEmpty: value == null || value!.isEmpty,
-          decoration: InputDecoration(
-            labelText: label,
-            errorText: error,
-            helperText: helper,
-            enabled: enabled,
-            suffixIcon: onClear != null && (value ?? '').isNotEmpty
-                ? IconButton(
-                    tooltip: 'Clear $label',
-                    onPressed: onClear,
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                  )
-                : Icon(icon, size: 21),
+  State<PickerField> createState() => _PickerFieldState();
+}
+
+class _PickerFieldState extends State<PickerField> with _ServerError {
+  @override
+  String? errorOf(PickerField widget) => widget.error;
+
+  @override
+  Object? valueOf(PickerField widget) => widget.value;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = widget.value ?? '';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: FormField<String>(
+        // Another value starts without the old message.
+        key: ValueKey(value),
+        initialValue: value,
+        validator: widget.validator,
+        builder: (field) => Semantics(
+          button: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: widget.enabled ? widget.onTap : null,
+            child: InputDecorator(
+              isEmpty: value.isEmpty,
+              decoration: InputDecoration(
+                labelText: widget.label,
+                errorText: field.errorText ?? serverError,
+                helperText: widget.helper,
+                enabled: widget.enabled,
+                suffixIcon: widget.onClear != null && value.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Clear ${widget.label}',
+                        onPressed: widget.onClear,
+                        icon: const Icon(Icons.close_rounded, size: 20),
+                      )
+                    : Icon(widget.icon, size: 21),
+              ),
+              child: value.isEmpty
+                  ? null
+                  : Text(
+                      value,
+                      style: context.text.bodyLarge?.copyWith(fontSize: 15),
+                    ),
+            ),
           ),
-          child: value == null || value!.isEmpty
-              ? null
-              : Text(
-                  value!,
-                  style: context.text.bodyLarge?.copyWith(fontSize: 15),
-                ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Date picker field. Dates are whole days in the user's time zone.
@@ -333,6 +388,7 @@ class DateField extends StatelessWidget {
     this.last,
     this.error,
     this.clearable = false,
+    this.validator,
   });
 
   final String label;
@@ -342,6 +398,7 @@ class DateField extends StatelessWidget {
   final DateTime? last;
   final String? error;
   final bool clearable;
+  final FormFieldValidator<DateTime>? validator;
 
   @override
   Widget build(BuildContext context) => PickerField(
@@ -349,6 +406,7 @@ class DateField extends StatelessWidget {
     value: value == null ? null : day(value),
     icon: Icons.calendar_today_outlined,
     error: error,
+    validator: validator == null ? null : (_) => validator!(value),
     onClear: clearable ? () => onChanged(null) : null,
     onTap: () async {
       final now = DateTime.now();
@@ -468,6 +526,34 @@ mixin FormErrors<W extends StatefulWidget> on State<W> {
     }
   }
 
+  /// Checks all fields and brings the first wrong one into view.
+  bool validateForm() {
+    final wrong = formKey.currentState?.validateGranularly() ?? const {};
+    if (wrong.isEmpty) return true;
+    double top(FormFieldState<Object?> field) =>
+        (field.context.findRenderObject()! as RenderBox)
+            .localToGlobal(Offset.zero)
+            .dy;
+    unawaited(_reveal(wrong.reduce((a, b) => top(b) < top(a) ? b : a)));
+    return false;
+  }
+
+  Future<void> _reveal(FormFieldState<Object?> field) async {
+    // The keyboard closes and the messages appear first.
+    await WidgetsBinding.instance.endOfFrame;
+    for (final policy in const [
+      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    ]) {
+      if (!field.mounted) return;
+      await Scrollable.ensureVisible(
+        field.context,
+        duration: const Duration(milliseconds: 200),
+        alignmentPolicy: policy,
+      );
+    }
+  }
+
   /// Returns true when [action] succeeded.
   Future<bool> submitForm(Future<void> Function() action) async {
     FocusScope.of(context).unfocus();
@@ -475,7 +561,7 @@ mixin FormErrors<W extends StatefulWidget> on State<W> {
       errors = const {};
       formError = null;
     });
-    if (!(formKey.currentState?.validate() ?? true)) {
+    if (!validateForm()) {
       _fail('Please check the marked fields.');
       return false;
     }
@@ -557,7 +643,8 @@ Future<bool> confirmDialog(
     false;
 
 /// Asks for one text, such as a reason or a reply, and runs [onSubmit] with
-/// it. The sheet stays open with the text when the server refuses it.
+/// it. The sheet stays open with the text when the server refuses it. With
+/// [digits] it asks for a number.
 Future<bool> showTextSheet(
   BuildContext context, {
   required String title,
@@ -569,6 +656,8 @@ Future<bool> showTextSheet(
   bool required = true,
   bool danger = false,
   int maxLength = 500,
+  FormFieldValidator<String>? validator,
+  List<TextInputFormatter>? digits,
 }) async =>
     await showAppSheet<bool>(
       context,
@@ -582,6 +671,8 @@ Future<bool> showTextSheet(
         isRequired: required,
         danger: danger,
         maxLength: maxLength,
+        validator: validator,
+        digits: digits,
       ),
     ) ??
     false;
@@ -596,6 +687,8 @@ class _TextSheet extends StatefulWidget {
     required this.isRequired,
     required this.danger,
     required this.maxLength,
+    required this.validator,
+    required this.digits,
   });
 
   final String label;
@@ -606,6 +699,8 @@ class _TextSheet extends StatefulWidget {
   final bool isRequired;
   final bool danger;
   final int maxLength;
+  final FormFieldValidator<String>? validator;
+  final List<TextInputFormatter>? digits;
 
   @override
   State<_TextSheet> createState() => _TextSheetState();
@@ -639,13 +734,16 @@ class _TextSheetState extends State<_TextSheet> with FormErrors {
         AppField(
           controller: _text,
           label: widget.label,
-          lines: 3,
+          lines: widget.digits == null ? 3 : 1,
           maxLength: widget.maxLength,
+          keyboard: widget.digits == null ? null : TextInputType.number,
+          formatters: widget.digits,
           capital: TextCapitalization.sentences,
-          validator: (value) =>
-              widget.isRequired && (value ?? '').trim().isEmpty
-              ? 'Please write something here.'
-              : null,
+          validator:
+              widget.validator ??
+              (value) => widget.isRequired && (value ?? '').trim().isEmpty
+                  ? 'Please write something here.'
+                  : null,
         ),
         ...formErrorView,
         BusyButton(

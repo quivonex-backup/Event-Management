@@ -161,7 +161,7 @@ class _PlanFormState extends ConsumerState<_PlanForm> with FormErrors {
           maxLength: 100,
           capital: TextCapitalization.words,
           error: errors['name'],
-          validator: (value) => Validators.required(value, 'Name'),
+          validator: (value) => Validators.title(value, 'Name'),
         ),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -176,9 +176,7 @@ class _PlanFormState extends ConsumerState<_PlanForm> with FormErrors {
                 error: errors['price'],
                 // A free plan is allowed: the team starts it by hand.
                 validator: (value) =>
-                    RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(value ?? '')
-                    ? null
-                    : 'Enter a price.',
+                    Validators.amount(value, zero: true, label: 'price'),
               ),
             ),
             const SizedBox(width: 12),

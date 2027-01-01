@@ -540,8 +540,11 @@ class _BankScreenState extends ConsumerState<BankScreen> with FormErrors {
   }
 
   Future<void> _verify() async {
-    setState(() => _result = null);
-    if (!formKey.currentState!.validate()) return;
+    setState(() {
+      _result = null;
+      errors = const {};
+    });
+    if (!validateForm()) return;
     FocusScope.of(context).unfocus();
     try {
       final check = await ref
@@ -638,6 +641,7 @@ class _BankScreenState extends ConsumerState<BankScreen> with FormErrors {
                       AppField(
                         controller: _holder,
                         label: 'Account holder name',
+                        maxLength: 150,
                         capital: TextCapitalization.words,
                         error: errors['account_holder_name'],
                         validator: (value) =>
@@ -659,7 +663,9 @@ class _BankScreenState extends ConsumerState<BankScreen> with FormErrors {
                         label: 'Account number again',
                         keyboard: TextInputType.number,
                         formatters: AppField.digits(18),
-                        validator: (value) => value == _account.text
+                        validator: (value) => (value ?? '').isEmpty
+                            ? 'Enter the account number again.'
+                            : value == _account.text
                             ? null
                             : 'The account numbers do not match.',
                       ),

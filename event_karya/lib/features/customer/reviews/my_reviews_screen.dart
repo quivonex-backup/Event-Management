@@ -144,7 +144,10 @@ class _ReviewFormState extends ConsumerState<_ReviewForm> with FormErrors {
 
   Future<void> _send() async {
     setState(() => _tried = true);
-    if (_rating == 0 || _delivered == null) return;
+    if (_rating == 0 || _delivered == null) {
+      validateForm();
+      return;
+    }
     late Review review;
     final sent = await submitForm(
       () async => review = await ref
