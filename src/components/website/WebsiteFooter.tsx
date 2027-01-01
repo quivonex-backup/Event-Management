@@ -270,14 +270,17 @@ export function WebsiteFooter() {
         .ek-footer-bottom {
           border-top: 1px solid var(--border);
           padding-block: 1.15rem;
-          display: flex;
-          justify-content: space-between;
+          display: grid;
+          grid-template-columns: 1fr auto 1fr;
           align-items: center;
-          flex-wrap: wrap;
           gap: 0.85rem;
           font-size: 0.84rem;
           color: var(--muted);
         }
+
+        .ek-footer-bottom > :first-child { justify-self: start; }
+        .ek-footer-bottom > .ek-footer-powered { justify-self: center; text-align: center; }
+        .ek-footer-bottom > .ek-footer-bottom-links { justify-self: end; }
 
         .ek-footer-bottom-links {
           display: flex;
@@ -349,12 +352,23 @@ export function WebsiteFooter() {
           .ek-footer-contact-item { min-height: 2.25rem; }
 
           .ek-footer-bottom {
-            flex-direction: column;
-            justify-content: center;
+            grid-template-columns: 1fr;
+            justify-items: center;
             text-align: center;
             gap: 0.4rem;
-            padding-block: 1rem 1.5rem;
-            border-top: none;
+            padding-block: 0.85rem 0.5rem;
+            border-top: 1px solid var(--border);
+          }
+          .ek-footer-bottom > .ek-footer-bottom-links {
+            order: 2;
+          }
+          .ek-footer-bottom > .ek-footer-powered {
+            order: 3;
+          }
+          .ek-footer-bottom > :first-child,
+          .ek-footer-bottom > .ek-footer-powered,
+          .ek-footer-bottom > .ek-footer-bottom-links {
+            justify-self: center;
           }
           .ek-footer-bottom-links { justify-content: center; }
         }
@@ -492,6 +506,21 @@ export function WebsiteFooter() {
 
         <div className="ek-footer-bottom">
           <span>© {CURRENT_YEAR} Event Karya · All rights reserved.</span>
+          <span className="ek-footer-powered" style={{ fontSize: "0.82rem", color: "var(--muted)" }}>
+            Powered by{" "}
+            <a
+              href="https://quivonex.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                color: "var(--text)",
+                fontWeight: 600,
+                textDecoration: "none",
+              }}
+            >
+              Quivonex Solutions
+            </a>
+          </span>
           <div className="ek-footer-bottom-links">
             <Link to="/privacy-policy">Privacy Policy</Link>
             <Link to="/terms-and-conditions">Terms and Conditions</Link>

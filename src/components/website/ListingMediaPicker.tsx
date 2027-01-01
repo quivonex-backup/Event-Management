@@ -17,6 +17,26 @@ function Preview({ file }: { file: File }) {
 }
 
 const fileKey = (file: File) => [file.name, file.lastModified, file.size].join(":");
+const MAX_IMAGE_MB = 5;
+const MAX_VIDEO_MB = 50;
+const REQUIRED_IMAGE_WIDTH = 1200;
+const REQUIRED_IMAGE_HEIGHT = 800;
+
+function getImageDimensions(file: File): Promise<{ width: number; height: number } | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+}
 
 export default function ListingMediaPicker({ saved, files, change, busy, progress }: {
   saved: MediaItem[];
@@ -34,14 +54,14 @@ export default function ListingMediaPicker({ saved, files, change, busy, progres
   const firstPhoto = files.find(file => file.type.startsWith("image/"));
   const hasCover = saved.some(item => item.is_cover);
 
-  function add(selection: FileList) {
+  async function add(selection: FileList) {
     if (busy) return;
     const next = [...files];
     let photoCount = photos, videoCount = videos;
     const warnings: string[] = [];
     for (const file of Array.from(selection)) {
       const video = file.type === "video/mp4";
-      const max = video ? 50 : 5;
+      const max = video ? MAX_VIDEO_MB : MAX_IMAGE_MB;
       if (!video && !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
         warnings.push(file.name + " is not a supported format.");
       } else if (!file.size || file.size > max * 1024 * 1024) {
@@ -50,9 +70,18 @@ export default function ListingMediaPicker({ saved, files, change, busy, progres
         warnings.push(file.name + " is already selected.");
       } else if (video ? videoCount >= 2 : photoCount >= 10) {
         warnings.push(file.name + " exceeds the " + (video ? "2 video" : "10 photo") + " limit.");
+      } else if (!video) {
+        const dims = await getImageDimensions(file);
+        if (!dims || dims.width !== REQUIRED_IMAGE_WIDTH || dims.height !== REQUIRED_IMAGE_HEIGHT) {
+          const actual = dims ? `${dims.width}×${dims.height} px` : "unknown size";
+          warnings.push(`${file.name} is ${actual}. Required size: ${REQUIRED_IMAGE_WIDTH}×${REQUIRED_IMAGE_HEIGHT} px.`);
+        } else {
+          next.push(file);
+          photoCount++;
+        }
       } else {
         next.push(file);
-        if (video) videoCount++; else photoCount++;
+        videoCount++;
       }
     }
     setErrors(warnings);
@@ -79,7 +108,9 @@ export default function ListingMediaPicker({ saved, files, change, busy, progres
           + Add photos or videos
         </button>
         <span>or drag and drop files here</span>
-        <small>JPG, PNG or WebP up to 5 MB each · MP4 up to 50 MB each</small>
+        <small>
+          Required image size: <strong>{REQUIRED_IMAGE_WIDTH} × {REQUIRED_IMAGE_HEIGHT} px</strong> (3:2) · Max <strong>{MAX_IMAGE_MB} MB</strong> each (JPG, PNG, WebP) · MP4 videos up to <strong>{MAX_VIDEO_MB} MB</strong> each
+        </small>
       </div>
       {errors.length > 0 && <div className="alert alert-error" role="alert">{errors.map((error,i) => <div key={i}>{error}</div>)}</div>}
       {files.length > 0 && <>

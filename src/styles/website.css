@@ -152,3 +152,85 @@ body,
     transform: none !important;
   }
 }
+
+/* Mobile-friendly polish for Home venue tiles & interactive cards */
+@media (max-width: 640px) {
+  .ek-search-tiles {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.75rem !important;
+  }
+  .ek-search-tiles a {
+    border-radius: 14px !important;
+    overflow: hidden;
+    font-size: 0.88rem !important;
+  }
+  .ek-search-tiles a img {
+    height: 118px !important;
+    width: 100% !important;
+    object-fit: cover !important;
+  }
+  .ek-pillars-grid {
+    grid-template-columns: 1fr !important;
+    gap: 0.85rem !important;
+  }
+}
+
+/* WedMeGood-inspired mobile view polish */
+@media (max-width: 640px) {
+  .container {
+    padding-inline: 0.95rem !important;
+  }
+
+  /* Compact, balanced section rhythm */
+  .ek-home section {
+    padding-block: 1.75rem !important;
+  }
+
+  /* Crisp mobile headings */
+  .ek-home h2,
+  .ek-sec-head h2 {
+    font-size: 1.35rem !important;
+    line-height: 1.25 !important;
+  }
+
+  /* Hero title & CTA touch polish */
+  .ek-hero-title {
+    font-size: clamp(1.85rem, 7.5vw, 2.35rem) !important;
+    line-height: 1.15 !important;
+  }
+  .ek-hero-sub {
+    font-size: 0.92rem !important;
+    line-height: 1.5 !important;
+  }
+
+  /* App-like horizontal scroll rows with hidden scrollbars */
+  .ek-home-popular .ek-search-tiles,
+  .ek-home-stories .ek-stories-grid {
+    display: flex !important;
+    overflow-x: auto !important;
+    scroll-snap-type: x proximity;
+    gap: 0.75rem !important;
+    padding-bottom: 0.25rem;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .ek-home-popular .ek-search-tiles::-webkit-scrollbar,
+  .ek-home-stories .ek-stories-grid::-webkit-scrollbar {
+    display: none;
+  }
+  .ek-home-popular .ek-search-tiles > a,
+  .ek-home-stories .ek-stories-grid > * {
+    flex: 0 0 74vw !important;
+    scroll-snap-align: start;
+  }
+
+  /* Touch-friendly pill buttons & inputs */
+  .btn,
+  .ek-btn {
+    min-height: 44px;
+  }
+  .btn-sm {
+    min-height: 36px;
+  }
+}

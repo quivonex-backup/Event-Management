@@ -6,6 +6,7 @@ import { isVenueCategory } from "../../lib/venue";
 import { readVenue, venueRates, venueUnits } from "../../lib/venueDetails";
 import { CompareToggle, ComparisonLinks } from "../../components/website/ComparisonControls";
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import {
@@ -25,6 +26,7 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
 
+import { decodeListingId, encodeListingId } from "../../lib/urlId";
 import "./service-details.css";
 
 export function ServiceDetailsPage() {
@@ -55,11 +57,13 @@ export function ServiceDetailsPage() {
 
   const [videos, setVideos] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [portfolioOpen, setPortfolioOpen] = useState(false);
   const [section, setSection] = useState("projects");
 
   useEffect(() => {
     setVideos(false);
     setExpanded(false);
+    setPortfolioOpen(false);
     setLightboxIndex(null);
     setBookingDate(details.eventDate || localStorage.getItem("ek_hero_event_date") || "");
     setBookingNotes("");
@@ -83,7 +87,11 @@ export function ServiceDetailsPage() {
 
   useEffect(() => {
     let active = true;
-    const id = Number(listingId);
+    const id = decodeListingId(listingId);
+    if (listingId && /^\d+$/.test(listingId) && id > 0) {
+      const qs = params.toString();
+      navigate(`/services/${encodeListingId(id)}${qs ? `?${qs}` : ""}`, { replace: true });
+    }
 
     async function load() {
       setLoading(true);
@@ -349,9 +357,9 @@ export function ServiceDetailsPage() {
                 </div>
                 <h1>{name || listing.title}</h1>
                 {city && (
-                  <a className="sd-ident-loc" href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(city)} target="_blank" rel="noreferrer">
-                    📍 {city} · View map ↗
-                  </a>
+                  <span className="sd-ident-loc">
+                    📍 {city}
+                  </span>
                 )}
                 <div className="sd-ident-meta">
                   <a href="#reviews" className="sd-meta-item sd-meta-rating">
@@ -372,9 +380,6 @@ export function ServiceDetailsPage() {
                 {saved ? "♥ Saved" : "♡ Shortlist"}
               </button>
               <button type="button" className="sd-btn" onClick={share}>↗ Share</button>
-              <a href="#enquiry" className="sd-btn sd-btn-quote">
-                Request a quote
-              </a>
             </div>
             <div className="sd-ident-contact" aria-label="Contact this supplier">
               <a className="sd-message-action" href="#enquiry">Message</a>
@@ -398,7 +403,7 @@ export function ServiceDetailsPage() {
                     <button
                       type="button"
                       className="sd-all-photos-link"
-                      onClick={() => { setVideos(false); setLightboxIndex(0); }}
+                      onClick={() => { setVideos(false); setPortfolioOpen(true); }}
                     >
                       All Photos ({portfolioImages.length}) →
                     </button>
@@ -418,15 +423,36 @@ export function ServiceDetailsPage() {
                             <video key={media.id} src={media.file_url!} controls preload="metadata"
                               aria-label={media.caption || listing.title} />
                           ))
-                        : portfolioImages.slice(0, expanded ? undefined : 12).map((media, index) => (
+                        : portfolioImages.slice(0, expanded ? undefined : 5).map((media, index) => {
+                            const extraCount = !expanded && index === 4 && portfolioImages.length > 5 ? portfolioImages.length - 5 : 0;
+                            return (
                             <button key={index} type="button"
                               className={index === 0 && portfolioImages.length >= 4 ? "sd-photo sd-photo-featured" : "sd-photo"}
-                              onClick={() => setLightboxIndex(index)} aria-label={`Open portfolio photo ${index + 1}`}>
+                              onClick={() => extraCount > 0 ? setPortfolioOpen(true) : setLightboxIndex(index)}
+                              aria-label={extraCount > 0 ? `View all ${portfolioImages.length} photos` : `Open portfolio photo ${index + 1}`}>
                               <img loading={index === 0 ? "eager" : "lazy"} src={media.url} alt={media.caption} />
                               {index === 0 && <span className="sd-photo-label"><strong>Portfolio</strong>
                                 <small>{portfolioImages.length} photos &middot; tap to view</small></span>}
+                              {extraCount > 0 && (
+                                <span
+                                  style={{
+                                    position: "absolute",
+                                    inset: 0,
+                                    background: "rgba(15, 23, 42, 0.62)",
+                                    color: "#fff",
+                                    display: "grid",
+                                    placeItems: "center",
+                                    fontSize: "1.6rem",
+                                    fontWeight: 700,
+                                    letterSpacing: "0.02em",
+                                  }}
+                                >
+                                  +{extraCount}
+                                </span>
+                              )}
                             </button>
-                          ))}
+                            );
+                          })}
                     </div>
                     {mediaCount > 12 && (
                       <button type="button" className="sd-btn" style={{ marginTop: ".8rem" }} onClick={() => setExpanded(!expanded)}>
@@ -763,13 +789,295 @@ export function ServiceDetailsPage() {
         </article>
       )}
 
-      {lightboxIndex !== null && (
-        <MediaLightbox
-          items={imageMedia}
-          initialIndex={lightboxIndex}
-          onClose={() => setLightboxIndex(null)}
-        />
+      {portfolioOpen && listing && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${name} portfolio`}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9900,
+            background: "var(--surface, #fff)",
+            overflowY: "auto",
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          <div
+            style={{
+              position: "sticky",
+              top: 0,
+              zIndex: 10,
+              background: "var(--surface, #fff)",
+              borderBottom: "1px solid var(--border, #e5e7eb)",
+              padding: "0.85rem clamp(1rem, 4vw, 2.5rem)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "1rem",
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", minWidth: 0 }}>
+              <button
+                type="button"
+                className="sd-btn"
+                onClick={() => setPortfolioOpen(false)}
+                style={{ flexShrink: 0 }}
+              >
+                ← Back
+              </button>
+              <div style={{ minWidth: 0 }}>
+                <strong style={{ display: "block", fontSize: "1.05rem", color: "var(--primary-dark)" }}>
+                  {name} · Portfolio
+                </strong>
+                <span className="ek-caption text-muted">
+                  {city} · {portfolioImages.length} photos{videoMedia.length ? ` · ${videoMedia.length} videos` : ""}
+                </span>
+              </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <button
+                type="button"
+                className="sd-chip"
+                aria-pressed={!showVideos}
+                disabled={!portfolioImages.length}
+                onClick={() => setVideos(false)}
+              >
+                Photos ({portfolioImages.length})
+              </button>
+              {videoMedia.length > 0 && (
+                <button
+                  type="button"
+                  className="sd-chip"
+                  aria-pressed={showVideos}
+                  onClick={() => setVideos(true)}
+                >
+                  Videos ({videoMedia.length})
+                </button>
+              )}
+              <button
+                type="button"
+                className="sd-btn"
+                aria-label="Close portfolio"
+                onClick={() => setPortfolioOpen(false)}
+                style={{ padding: "0.35rem 0.7rem", fontSize: "1.1rem", lineHeight: 1 }}
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="sd-portfolio-bento"
+            style={{
+              width: "100%",
+              maxWidth: "1280px",
+              margin: "0 auto",
+              padding: "1.25rem clamp(1rem, 4vw, 2.5rem) 3rem",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 240px), 1fr))",
+              gridAutoRows: "210px",
+              gridAutoFlow: "dense",
+              gap: "0.85rem",
+            }}
+          >
+            <style>{`
+              @media (min-width: 768px) {
+                .sd-portfolio-bento .sd-bento-0 { grid-column: span 2; grid-row: span 2; }
+                .sd-portfolio-bento .sd-bento-3 { grid-column: span 2; }
+                .sd-portfolio-bento .sd-bento-5 { grid-row: span 2; }
+              }
+            `}</style>
+            {showVideos
+              ? videoMedia.map((media) => (
+                  <video
+                    key={media.id}
+                    src={media.file_url!}
+                    controls
+                    preload="metadata"
+                    aria-label={media.caption || listing.title}
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                      borderRadius: "12px",
+                      background: "#000",
+                    }}
+                  />
+                ))
+              : portfolioImages.map((media, index) => (
+                  <button
+                    key={index}
+                    type="button"
+                    className={`sd-bento-${index % 6}`}
+                    onClick={() => setLightboxIndex(index)}
+                    aria-label={`Open portfolio photo ${index + 1}`}
+                    style={{
+                      padding: 0,
+                      border: "1px solid var(--border, #e5e7eb)",
+                      borderRadius: "12px",
+                      overflow: "hidden",
+                      background: "var(--soft, #f8fafc)",
+                      cursor: "pointer",
+                      position: "relative",
+                      display: "block",
+                      width: "100%",
+                      height: "100%",
+                    }}
+                  >
+                    <img
+                      src={media.url}
+                      alt={media.caption || `${name} photo ${index + 1}`}
+                      loading="lazy"
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        objectFit: "cover",
+                        display: "block",
+                      }}
+                    />
+                  </button>
+                ))}
+          </div>
+        </div>
       )}
+
+      {lightboxIndex !== null && portfolioImages[lightboxIndex] && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Photo preview"
+          onClick={() => setLightboxIndex(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10050,
+            background: "rgba(15, 23, 42, 0.92)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "1rem",
+          }}
+        >
+          <button
+            type="button"
+            aria-label="Close photo preview"
+            onClick={(e) => { e.stopPropagation(); setLightboxIndex(null); }}
+            style={{
+              position: "fixed",
+              top: "1rem",
+              right: "1rem",
+              zIndex: 2,
+              width: "2.75rem",
+              height: "2.75rem",
+              borderRadius: "50%",
+              border: "1px solid rgba(255,255,255,0.4)",
+              background: "rgba(15,23,42,0.85)",
+              color: "#fff",
+              fontSize: "1.6rem",
+              lineHeight: 1,
+              cursor: "pointer",
+              display: "grid",
+              placeItems: "center",
+            }}
+          >
+            ×
+          </button>
+          {portfolioImages.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label="Previous photo"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIndex((prev) =>
+                    prev === null ? 0 : (prev - 1 + portfolioImages.length) % portfolioImages.length,
+                  );
+                }}
+                style={{
+                  position: "fixed",
+                  left: "1rem",
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  zIndex: 2,
+                  width: "2.75rem",
+                  height: "2.75rem",
+                  borderRadius: "50%",
+                  border: "1px solid rgba(255,255,255,0.4)",
+                  background: "rgba(15,23,42,0.82)",
+                  color: "#fff",
+                  fontSize: "1.6rem",
+                  lineHeight: 1,
+                  cursor: "pointer",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                aria-label="Next photo"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIndex((prev) =>
+                    prev === null ? 0 : (prev + 1) % portfolioImages.length,
+                  );
+                }}
+                style={{
+                  position: "fixed",
+                  right: "1rem",
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  zIndex: 2,
+                  width: "2.75rem",
+                  height: "2.75rem",
+                  borderRadius: "50%",
+                  border: "1px solid rgba(255,255,255,0.4)",
+                  background: "rgba(15,23,42,0.82)",
+                  color: "#fff",
+                  fontSize: "1.6rem",
+                  lineHeight: 1,
+                  cursor: "pointer",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                ›
+              </button>
+            </>
+          )}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: "92vw",
+              maxHeight: "90vh",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: "0.75rem",
+            }}
+          >
+            <img
+              src={portfolioImages[lightboxIndex].url}
+              alt={portfolioImages[lightboxIndex].caption || `${name} photo ${lightboxIndex + 1}`}
+              style={{
+                maxWidth: "92vw",
+                maxHeight: "82vh",
+                objectFit: "contain",
+                borderRadius: "10px",
+                boxShadow: "0 20px 50px rgba(0,0,0,0.5)",
+              }}
+            />
+            <span style={{ color: "#fff", fontSize: "0.88rem" }}>
+              {lightboxIndex + 1} / {portfolioImages.length}
+              {portfolioImages[lightboxIndex].caption ? ` · ${portfolioImages[lightboxIndex].caption}` : ""}
+            </span>
+          </div>
+        </div>
+      , document.body)}
     </div>
   );
 }

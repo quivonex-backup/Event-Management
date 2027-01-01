@@ -1,5 +1,6 @@
 import { sampleImage } from "../../lib/serviceImage";
 import { AnimatedCategoryCard } from "../../components/website/AnimatedCategoryCard";
+import { decodeListingId, encodeListingId } from "../../lib/urlId";
 import catPhotoImg from "../../assets/categories/category-photography.jpg";
 import catVideoImg from "../../assets/categories/category-videography.jpg";
 import catBandImg from "../../assets/categories/category-band.jpg";
@@ -192,7 +193,18 @@ function SupplierDropdown({ label, value, options, onChange }: {
 export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { location, ownBusinessName } = useAuth();
-  const categoryFromUrl = searchParams.get("category") ?? searchParams.get("category_id") ?? "";
+  const rawCategoryFromUrl = searchParams.get("category") ?? searchParams.get("category_id") ?? "";
+  const categoryFromUrl = rawCategoryFromUrl
+    ? String(decodeListingId(rawCategoryFromUrl) || rawCategoryFromUrl)
+    : "";
+  useEffect(() => {
+    if (rawCategoryFromUrl && /^\d+$/.test(rawCategoryFromUrl)) {
+      const next = new URLSearchParams(searchParams);
+      const key = searchParams.has("category") ? "category" : "category_id";
+      next.set(key, encodeListingId(Number(rawCategoryFromUrl)));
+      setSearchParams(next, { replace: true });
+    }
+  }, [rawCategoryFromUrl, searchParams, setSearchParams]);
   const {
     items: packageItems,
     shortlistIds,
@@ -1420,9 +1432,13 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                 className="ek-cat-search-form"
                 onSubmit={(e) => {
                   e.preventDefault();
+                  const q = categorySearch.trim();
+                  if (q) {
+                    navigate(`/services?search=${encodeURIComponent(q)}&view=all`);
+                  }
                 }}
                 role="search"
-                aria-label="Search categories"
+                aria-label="Search categories and suppliers"
               >
                 <div className="ek-cat-search-box">
                   <span className="ek-cat-search-icon" aria-hidden="true">
@@ -1436,8 +1452,8 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                     className="ek-cat-search-input"
                     value={categorySearch}
                     onChange={(e) => setCategorySearch(e.target.value)}
-                    placeholder="Search for a service (e.g. Photography, DJ...)"
-                    aria-label="Search categories"
+                    placeholder="Search categories or suppliers..."
+                    aria-label="Search categories or suppliers"
                   />
                 </div>
                 <button type="submit" className="btn btn-primary ek-cat-search-btn">Search</button>
@@ -1445,7 +1461,9 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
             </div>
             <div className="ek-category-grid" id="ek-category-grid">
               {filteredCategories.length === 0 ? (
-                <p className="ek-cat-empty">No categories match &ldquo;{categorySearch.trim()}&rdquo;.</p>
+                <p className="ek-cat-empty" style={{ margin: 0 }}>
+                  No categories match &ldquo;{categorySearch.trim()}&rdquo;. Press <strong>Enter</strong> or click <strong>Search</strong> to find matching suppliers.
+                </p>
               ) : (
                 filteredCategories.map((category, index) => (
                   <AnimatedCategoryCard
@@ -1636,7 +1654,12 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"
-                              onClick={() => added ? setMiniCartOpen(true) :
+                              onClick={() => {
+                                if (added) {
+                                  window.scrollTo({ top: 0, behavior: "smooth" });
+                                  setMiniCartOpen(true);
+                                  return;
+                                }
                                 addItem({
                                   listingId: item.id,
                                   ...(item.is_package && item.package_businesses?.length ? { selected_package_services: item.package_businesses } : {}),
@@ -1650,8 +1673,8 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                                   price: Number(item.price) || 0,
                                   priceUnit: item.price_unit,
                                   imageUrl,
-                                })
-                              }
+                                });
+                              }}
                             >
                               {added ? "In cart ✓" : "+ Add to Cart"}
                             </button>

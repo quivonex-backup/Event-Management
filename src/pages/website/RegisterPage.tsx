@@ -897,7 +897,7 @@ export default function RegisterPage() {
 
               <fieldset disabled={isSubmitting}>
                 <div className="registration-field">
-                  <label htmlFor="reg-fullname">Full name (optional)</label>
+                  <label htmlFor="reg-fullname">Full name</label>
                   <input
                     id="reg-fullname"
                     type="text"

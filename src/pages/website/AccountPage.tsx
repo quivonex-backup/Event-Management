@@ -389,9 +389,11 @@ export function AccountPage({
 
       fillPersonalProfile(saved);
       setEditingPersonal(false);
-      if (applying && hasBasicProfile(saved)) {
-        showToast("Profile complete! Opening supplier application…", { tone: "success" });
-        window.scrollTo({ top: 0, behavior: "smooth" });
+      if (hasBasicProfile(saved)) {
+        showToast("Profile complete! Redirecting to Business Profile…", { tone: "success" });
+        await refreshUser();
+        navigate("/supplier/profile");
+        return;
       }
       await refreshUser();
       setProfileSuccess("Your profile changes have been saved.");
@@ -580,7 +582,7 @@ export function AccountPage({
           width: 100%;
           max-width: 1200px;
           margin-inline: auto;
-          padding: clamp(16px, 3vw, 32px);
+          padding: 4px clamp(16px, 3vw, 32px) clamp(16px, 3vw, 32px);
           color: var(--text);
           box-sizing: border-box;
         }
@@ -601,7 +603,7 @@ export function AccountPage({
         }
 
         .account-page-header {
-          margin-bottom: 20px;
+          margin-bottom: 4px;
         }
 
         .account-settings-page .account-page-header {
@@ -1112,6 +1114,40 @@ export function AccountPage({
               <p className="account-description">{settings ? `Manage your security and account preferences. Signed in as ${user.email}` : user.email}</p>
             </div>
             {settings && <span className="settings-header-badge" aria-label="Account is active">● <span>Account active</span></span>}
+            {!settings && !profileLoading && !profileLoadError && !applying &&
+              (!savedPersonal?.full_name?.trim() ||
+                !savedPersonal?.phone?.trim() ||
+                !savedPersonal?.state_id ||
+                !savedPersonal?.city_id ||
+                !savedPersonal?.pincode?.trim() ||
+                !/^\d{6}$/.test(savedPersonal.pincode.trim()) ||
+                !savedPersonal?.address?.trim()) && (
+                <div
+                  role="status"
+                  style={{
+                    flex: "1 1 320px",
+                    padding: "0.85rem 1.15rem",
+                    borderRadius: "12px",
+                    border: "1px solid color-mix(in srgb, var(--primary) 35%, var(--border))",
+                    borderLeft: "5px solid var(--primary)",
+                    background: "color-mix(in srgb, var(--primary) 10%, var(--surface))",
+                    boxShadow: "0 4px 14px rgba(18, 22, 33, 0.08)",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.75rem",
+                    fontSize: "0.92rem",
+                    lineHeight: 1.45,
+                  }}
+                >
+                  <span aria-hidden="true" style={{ fontSize: "1.2rem", flexShrink: 0 }}>ℹ️</span>
+                  <div>
+                    <strong style={{ color: "var(--primary-dark)" }}>For Business Profile: </strong>
+                    <span style={{ color: "var(--text)", fontWeight: 500 }}>
+                      First complete this profile. Once saved, you will be redirected to the Business Profile.
+                    </span>
+                  </div>
+                </div>
+              )}
           </header>}
 
           {!user.is_verified && (
@@ -1374,6 +1410,9 @@ export function AccountPage({
                         role="status"
                         style={{ marginBottom: "1rem", fontSize: "0.88rem", display: "flex", flexWrap: "wrap", gap: "0.45rem", alignItems: "center" }}
                       >
+                        <div style={{ flexBasis: "100%", fontWeight: 600, color: "var(--primary-dark)" }}>
+                          For Business Profile, first complete this profile. Once saved, you will be redirected to the Business Profile.
+                        </div>
                         <strong>Fields needed to complete:</strong>
                         {missing.map((item) => (
                           <button

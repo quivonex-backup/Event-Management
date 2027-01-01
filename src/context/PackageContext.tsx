@@ -162,7 +162,7 @@ export function PackageProvider({ children }: { children: ReactNode }) {
       ]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4500);
+      }, 8000);
     },
     [],
   );

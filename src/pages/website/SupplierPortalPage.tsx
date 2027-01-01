@@ -2238,19 +2238,52 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                           </div>
                           <label className="field">
                             <span>Photos / Videos for this business</span>
+                            <small className="text-muted" style={{ marginTop: "-0.15rem" }}>
+                              Required image size: <strong>1200 × 800 px</strong> (3:2) · Max <strong>5 MB</strong> each (JPG, PNG, WebP) · MP4 videos up to <strong>50 MB</strong> each
+                            </small>
                             <input
                               type="file"
                               multiple
                               accept="image/jpeg,image/png,image/webp,video/mp4"
-                              onChange={(e) => {
+                              onChange={async (e) => {
                                 const picked = Array.from(e.target.files ?? []);
-                                if (picked.length > 0) {
-                                  setLPackageBusinesses((prev) =>
-                                    prev.map((item, i) => (i === idx ? { ...item, files: [...item.files, ...picked] } : item)),
-                                  );
-                                  showToast(`${picked.length} image${picked.length === 1 ? "" : "s"} uploaded successfully.`, { tone: "success" });
-                                }
                                 e.target.value = "";
+                                const accepted: File[] = [];
+                                for (const file of picked) {
+                                  const isVideo = file.type === "video/mp4";
+                                  const maxMb = isVideo ? 50 : 5;
+                                  if (file.size > maxMb * 1024 * 1024) {
+                                    showToast(`${file.name} exceeds the ${maxMb} MB limit.`, { tone: "error" });
+                                    continue;
+                                  }
+                                  if (!isVideo && file.type.startsWith("image/")) {
+                                    const dims = await new Promise<{ w: number; h: number } | null>((resolve) => {
+                                      const url = URL.createObjectURL(file);
+                                      const img = new Image();
+                                      img.onload = () => {
+                                        URL.revokeObjectURL(url);
+                                        resolve({ w: img.naturalWidth, h: img.naturalHeight });
+                                      };
+                                      img.onerror = () => {
+                                        URL.revokeObjectURL(url);
+                                        resolve(null);
+                                      };
+                                      img.src = url;
+                                    });
+                                    if (!dims || dims.w !== 1200 || dims.h !== 800) {
+                                      const actual = dims ? `${dims.w}×${dims.h} px` : "unknown size";
+                                      showToast(`${file.name} is ${actual}. Required size: 1200×800 px.`, { tone: "error" });
+                                      continue;
+                                    }
+                                  }
+                                  accepted.push(file);
+                                }
+                                if (accepted.length > 0) {
+                                  setLPackageBusinesses((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, files: [...item.files, ...accepted] } : item)),
+                                  );
+                                  showToast(`${accepted.length} file${accepted.length === 1 ? "" : "s"} added successfully.`, { tone: "success" });
+                                }
                               }}
                             />
                             {row.files.length > 0 && (
@@ -2839,7 +2872,12 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                         </div>
                       )}
 
-                      {!selectedLead.connection && (selectedLead.status === "ACCEPTED" || selectedLead.status === "QUOTED") && (
+                      {!selectedLead.connection && selectedLead.status === "ACCEPTED" && (
+                        <p className="ek-small" style={{ color: "var(--success)", fontWeight: 600 }}>
+                          ✓ Booking confirmed.
+                        </p>
+                      )}
+                      {!selectedLead.connection && selectedLead.status === "QUOTED" && (
                         <p className="text-muted ek-small">Waiting for Event Karya to coordinate a connection.</p>
                       )}
                       {(selectedLead.status === "SENT" || selectedLead.status === "VIEWED") && !selectedLead.is_expired && (
@@ -2858,7 +2896,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                                 const upd = await acceptSupplierLead(selectedLead.id, acceptMsgInput);
                                 setSelectedLead(upd);
                                 await refreshSupplierData();
-                                showToast("Lead accepted. Our team will coordinate the next step.", { tone: "success" });
+                                showToast("Booking confirmed! Customer details are now available.", { tone: "success" });
                               } catch (err) {
                                 showToast(err instanceof Error ? err.message : "Cannot accept lead.", { tone: "error" });
                               }
@@ -2963,27 +3001,11 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                       </div>
                     </div>
                     {rev.comment && <p className="ek-small" style={{ margin: 0 }}>{rev.comment}</p>}
-                    <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
-                      <input
-                        placeholder="Write or update public reply..."
-                        value={replyDrafts[rev.id] ?? rev.supplier_reply ?? ""}
-                        onChange={(e) => setReplyDrafts((p) => ({ ...p, [rev.id]: e.target.value }))}
-                        style={{ flex: "1 1 16rem" }}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={async () => {
-                          const text = (replyDrafts[rev.id] ?? rev.supplier_reply ?? "").trim();
-                          if (!text) return;
-                          const upd = await replySupplierReview(rev.id, text);
-                          setSupReviews((p) => p.map((x) => (x.id === upd.id ? upd : x)));
-                          showToast("Reply saved!", { tone: "success" });
-                        }}
-                      >
-                        Save Reply
-                      </button>
-                    </div>
+                    {rev.supplier_reply && (
+                      <p className="ek-small text-muted" style={{ margin: 0 }}>
+                        <strong>Your reply:</strong> {rev.supplier_reply}
+                      </p>
+                    )}
                   </div>
                 ))
               )}

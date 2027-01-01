@@ -1231,13 +1231,15 @@ export function WebsiteHeader() {
           </div>
 
           <div className="ek-wmg-top-right">
-            <Link
-              state={navbarState} to={user ? "/customer/reviews" : "/login?redirect=/customer/reviews"}
-              className="ek-wmg-top-link"
-              onClick={closeMenus}
-            >
-              {t("top.writeReview", "✍ Write A Review")}
-            </Link>
+            {!(isSupplierAccount && portalView === "supplier") && (
+              <Link
+                state={navbarState} to={user ? "/customer/reviews" : "/login?redirect=/customer/reviews"}
+                className="ek-wmg-top-link"
+                onClick={closeMenus}
+              >
+                {t("top.writeReview", "✍ Write A Review")}
+              </Link>
+            )}
             {isSupplierAccount && (
               <Link to="/supplier/listings" state={navbarState} className="ek-wmg-top-link" onClick={closeMenus}>{t("top.myListings", "My listings")}</Link>
             )}
@@ -1442,12 +1444,6 @@ export function WebsiteHeader() {
               <div className="ek-wmg-item">
                 <NavLink to="/invitations" className="ek-wmg-link" onClick={closeMenus}>{t("nav.einvite", "E-invite")}</NavLink>
               </div>
-
-              {!user && (
-                <div className="ek-wmg-item">
-                  <NavLink to="/subscription-plans" className="ek-wmg-link" onClick={closeMenus}>Plans</NavLink>
-                </div>
-              )}
 
               <div className="ek-wmg-item">
                 <NavLink to="/about" className="ek-wmg-link" onClick={closeMenus}>

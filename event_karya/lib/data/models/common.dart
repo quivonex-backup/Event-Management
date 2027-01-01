@@ -49,11 +49,13 @@ class Category extends Named {
   Category.fromJson(super.json)
     : icon = json.text('icon'),
       description = json.text('description'),
+      imageUrl = json.text('image_url').isEmpty ? null : json.text('image_url'),
       listingCount = json.integerOrNull('listing_count'),
       super.fromJson();
 
   final String icon;
   final String description;
+  final String? imageUrl;
   final int? listingCount;
 }
 

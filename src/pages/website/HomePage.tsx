@@ -965,10 +965,17 @@ export function HomePage() {
           .ek-hero.ek-hero-overlay { padding-block: 2.75rem 3.25rem; min-height: calc(100vh - 72px); }
         }
         @media (max-width: 60rem) {
-          .ek-hero.ek-hero-overlay { padding-block: clamp(15.5rem, 56vw, 25.5rem) 2rem; min-height: auto; }
-          .ek-hero-overlay .ek-hero-gallery-frame { height: clamp(14rem, 53vw, 24rem); }
+          .ek-hero.ek-hero-overlay { padding-block: clamp(15.5rem, 56vw, 25.5rem) 2rem; min-height: auto; border-top: 0; }
+          .ek-hero-overlay .ek-hero-gallery-frame {
+            height: clamp(14rem, 53vw, 24rem);
+            border: 0;
+            box-shadow: none;
+            overflow: hidden;
+            -webkit-mask-image: linear-gradient(to bottom, #000 58%, transparent 98%);
+            mask-image: linear-gradient(to bottom, #000 58%, transparent 98%);
+          }
           .ek-hero-overlay .ek-hero-gallery-frame::after {
-            background: linear-gradient(transparent 65%, var(--hero-tint));
+            background: none;
           }
         }
         .ek-home .ek-hero-overlay .ek-popular-row a:focus-visible { outline-color: var(--hero-accent); }
@@ -2176,13 +2183,11 @@ export function HomePage() {
           to { transform: translateY(5px) scale(1.025); }
         }
         .ek-home .ek-hero-gallery-frame {
-          outline: 1px solid color-mix(in srgb, var(--header-highlight) 58%, transparent);
-          outline-offset: 5px;
-          transition: outline-offset 240ms ease, box-shadow 240ms ease;
+          outline: none;
+          transition: box-shadow 240ms ease;
         }
         .ek-home .ek-hero-gallery-frame:hover {
-          outline-offset: 9px;
-          box-shadow: 0 24px 60px color-mix(in srgb, var(--primary) 22%, transparent);
+          box-shadow: none;
         }
         @media (max-width: 48rem) {
           .ek-home :is(.ek-home-categories, .ek-home-venues, .ek-home-featured, .ek-home-occasion, .ek-home-workflow, .ek-home-stories, .ek-home-faq)::before {

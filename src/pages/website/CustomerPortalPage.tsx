@@ -497,7 +497,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                   >
                     <div style={{ display: "grid", gap: "0.25rem" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                        <strong>{req.event_type.name} · #{req.id}</strong>
+                        <strong>{req.event_type.name}</strong>
                         <StatusBadge status={req.status} />
                       </div>
                       <span className="text-muted ek-small">
@@ -545,7 +545,7 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
                       <div>
                         <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>
-                          Request #{detail.id} — {detail.event_type.name}
+                          {detail.event_type.name}
                         </h2>
                         <span className="ek-small text-muted">
                           {detail.event_date ? new Date(detail.event_date + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : ""} · {detail.city.name}, {detail.city.state}
@@ -763,25 +763,21 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                                   <strong style={{ fontSize: "0.92rem", color: "var(--primary-dark)" }}>
                                     {lead.business_name || "A supplier"} accepted your request
                                   </strong>
-                                  {lead.customer_decision_deadline && (
-                                    <p className="ek-small text-muted" style={{ margin: 0 }}>
-                                      Decide by {new Date(lead.customer_decision_deadline).toLocaleString()}
-                                    </p>
-                                  )}
-                                  <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                                    {(["ACCEPT", "REJECT"] as const).map(decision => (
-                                      <button
-                                        key={decision}
-                                        disabled={deciding}
-                                        className={decision === "ACCEPT" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"}
-                                        onClick={() => {
-                                          setRejectReason("");
-                                          setLeadDecisionModal({ leadId: lead.id, decision });
-                                        }}
-                                      >
-                                        {decision === "ACCEPT" ? "Accept and connect" : "Reject"}
-                                      </button>
-                                    ))}
+                                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                                    <span
+                                      className="badge"
+                                      style={{
+                                        background: "color-mix(in srgb, var(--success, #168064) 14%, transparent)",
+                                        color: "var(--success, #168064)",
+                                        border: "1px solid color-mix(in srgb, var(--success, #168064) 35%, transparent)",
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      ✓ Confirmed
+                                    </span>
+                                    <span className="ek-small text-muted">
+                                      The supplier accepted your request and your booking is confirmed.
+                                    </span>
                                   </div>
                                 </div>
                               </>

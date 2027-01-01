@@ -546,10 +546,24 @@ export default function SupplierApplicationPanel({ existing, canSubmit, states, 
                       <span>Aadhaar Card Number</span>
                       <input
                         value={aadhaarNumber}
-                        onChange={(e) => setAadhaarNumber(e.target.value)}
+                        onChange={(e) => setAadhaarNumber(e.target.value.replace(/\D/g, "").slice(0, 12))}
                         placeholder="Enter 12-digit Aadhaar number"
-                        maxLength={20}
+                        inputMode="numeric"
+                        maxLength={12}
+                        pattern="[2-9][0-9]{11}"
                       />
+                      {aadhaarNumber.length > 0 && !/^[2-9]\d{11}$/.test(aadhaarNumber) && (
+                        <small style={{ color: "var(--error, #b91c1c)", fontWeight: 500 }}>
+                          {aadhaarNumber.length < 12
+                            ? `Enter ${12 - aadhaarNumber.length} more digit${12 - aadhaarNumber.length === 1 ? "" : "s"} (12 digits required).`
+                            : "Aadhaar number must start with digits 2–9."}
+                        </small>
+                      )}
+                      {aadhaarNumber.length === 12 && /^[2-9]\d{11}$/.test(aadhaarNumber) && (
+                        <small style={{ color: "var(--success, #168064)", fontWeight: 600 }}>
+                          ✓ Valid 12-digit Aadhaar number
+                        </small>
+                      )}
                     </label>
                   )}
 

@@ -129,7 +129,7 @@ export function WebsiteLayout() {
     return () => {
       cancelled = true;
     };
-  }, [isApprovedSupplier, authLoading]);
+  }, [isApprovedSupplier, authLoading, pathname]);
 
   useEffect(() => {
     if (authLoading || !user) {
@@ -169,7 +169,7 @@ export function WebsiteLayout() {
     getSupplierSubscription()
       .then((res) => setNeedsPlanPayment(res?.has_active_plan !== true))
       .catch(() => setNeedsPlanPayment(false));
-  }, [isApprovedSupplier, authLoading]);
+  }, [isApprovedSupplier, authLoading, pathname]);
 
   const {
     items,
@@ -199,7 +199,8 @@ export function WebsiteLayout() {
     hasSelections &&
     !drawerHidden &&
     !authPage &&
-    pathname !== "/package-builder";
+    pathname !== "/package-builder" &&
+    !pathname.startsWith("/supplier");
 
   const navigation = [
     {
@@ -492,7 +493,7 @@ export function WebsiteLayout() {
 
         @media (max-width: 959px) {
           .ek-site-layout {
-            padding-bottom: calc(${showSummary ? 148 : 72}px + env(safe-area-inset-bottom));
+            padding-bottom: calc(${showSummary ? 96 : 56}px + env(safe-area-inset-bottom));
           }
 
           .ek-site-dock {
@@ -604,13 +605,13 @@ export function WebsiteLayout() {
         style={{ "--site-hero-image": `url("${heroArtworkFor(pathname)}")` } as CSSProperties}
         tabIndex={-1}
       >
-        {newSupplierLead && !leadBannerDismissed && !pendingLead && (
+        {newSupplierLead && !leadBannerDismissed && !pendingLead && !pathname.startsWith("/supplier/leads") && (
           <aside
             role="status"
             aria-label="New supplier lead alert"
             style={{
               position: "fixed",
-              top: "7.5rem",
+              top: "8.25rem",
               right: "0.65rem",
               zIndex: 90,
               width: "min(235px, 64vw)",
@@ -673,7 +674,7 @@ export function WebsiteLayout() {
                   }
                 }}
               >
-                ✓ Accept
+                {respondingLead ? "Accepting..." : "✓ Accept"}
               </button>
               <button
                 type="button"

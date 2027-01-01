@@ -44,6 +44,7 @@ import {
 } from "../../components/ui/PlatformUI";
 import { useAuth } from "../../context/AuthContext";
 import { usePackage } from "../../context/PackageContext";
+import { decodeListingId, encodeListingId } from "../../lib/urlId";
 
 /**
  * Package builder in 3 short steps:
@@ -264,8 +265,17 @@ export function PackageBuilderPage() {
   const [eventSubStep, setEventSubStep] = useState<0 | 1>(0);
   const [, setReviewBack] = useState(0);
   const [editingDraftId, setEditingDraftId] = useState<number | null>(
-    draftIdParam ? Number(draftIdParam) : null,
+    draftIdParam ? decodeListingId(draftIdParam) || null : null,
   );
+  const [showPostSubmit, setShowPostSubmit] = useState(
+    () => !draftIdParam && localStorage.getItem("ek_last_submitted_ok") === "1",
+  );
+  useEffect(() => {
+    if (items.length > 0 && showPostSubmit) {
+      localStorage.removeItem("ek_last_submitted_ok");
+      setShowPostSubmit(false);
+    }
+  }, [items.length, showPostSubmit]);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [serviceSearch, setServiceSearch] = useState("");
   const [activeCategoryTab, setActiveCategoryTab] = useState<number | null>(null);
@@ -499,7 +509,7 @@ export function PackageBuilderPage() {
     return {
       ...(activeCategoryTab ? { category_id: activeCategoryTab } : {}),
       ...(packagesOnly ? { is_package: true } : {}),
-      ...(!packagesOnly && onlyEventMatch && !isOtherEventType && details.eventTypeId ? { event_type_id: Number(details.eventTypeId) } : {}),
+      ...(!packagesOnly && onlyEventMatch && !serviceSearch.trim() && !isOtherEventType && details.eventTypeId ? { event_type_id: Number(details.eventTypeId) } : {}),
       ...(serviceSearch.trim() ? { search: serviceSearch.trim() } : {}),
       sort: apiSort(listingSort),
       page,
@@ -584,8 +594,13 @@ export function PackageBuilderPage() {
   // Resume a saved draft (?draftId=). Hidden extras are loaded too so they are not lost on save.
   useEffect(() => {
     if (!draftIdParam || !user) return;
-    const id = Number(draftIdParam);
+    const id = decodeListingId(draftIdParam);
     if (!Number.isFinite(id) || id <= 0) return;
+    if (/^\d+$/.test(draftIdParam)) {
+      const next = new URLSearchParams(searchParams);
+      next.set("draftId", encodeListingId(id));
+      navigate(`/package-builder?${next.toString()}`, { replace: true });
+    }
 
     let active = true;
     getCustomerRequestDetail(id)
@@ -927,6 +942,10 @@ export function PackageBuilderPage() {
       clearPackage();
       setSubmittedRequest(finalReq);
       setSuccessPopupOpen(true);
+      if (submitImmediately) {
+        localStorage.setItem("ek_last_submitted_ok", "1");
+        setShowPostSubmit(true);
+      }
       showToast(
         submitImmediately ? "Your request has been sent!" : "Draft saved to your account.",
         { tone: "success" },
@@ -1813,10 +1832,12 @@ export function PackageBuilderPage() {
           display: flex;
           gap: .5rem;
           overflow-x: auto;
-          padding-bottom: .35rem;
-          scrollbar-width: thin;
+          padding-bottom: .15rem;
+          scrollbar-width: none;
+          -ms-overflow-style: none;
           scroll-snap-type: x proximity;
         }
+        .pb-catrow::-webkit-scrollbar { display: none; }
         .pb-catrow .pb-chip { flex: 0 0 auto; scroll-snap-align: start; }
 
         .pb-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 15rem); gap: .65rem; align-items: end; }
@@ -2025,12 +2046,75 @@ export function PackageBuilderPage() {
       >
         <div className="pb-head-copy">
           <Breadcrumbs items={[{ label: "Home", to: "/" }, { label: "Make Your Event Plan" }]} />
-          <h1>{editingDraftId ? `Edit request #${editingDraftId}` : "Make Your Event Plan"}</h1>
+          <h1>{editingDraftId ? "Edit request" : "Make Your Event Plan"}</h1>
           <p className="ek-small pb-head-description" style={{ margin: 0 }}>
             Fill in your event details and send one request to verified suppliers.
           </p>
         </div>
       </header>
+
+      {showPostSubmit && items.length === 0 && !draftIdParam && (
+        <section
+          className="card"
+          style={{
+            maxWidth: "560px",
+            margin: "2.5rem auto",
+            padding: "2.25rem 1.75rem",
+            textAlign: "center",
+            display: "grid",
+            justifyItems: "center",
+            gap: "0.9rem",
+          }}
+        >
+          <div
+            aria-hidden="true"
+            style={{
+              width: "56px",
+              height: "56px",
+              borderRadius: "999px",
+              background: "color-mix(in srgb, var(--success, #168064) 14%, transparent)",
+              color: "var(--success, #168064)",
+              display: "grid",
+              placeItems: "center",
+              fontSize: "1.75rem",
+              fontWeight: 700,
+            }}
+          >
+            ✓
+          </div>
+          <h2 style={{ margin: 0, color: "var(--primary-dark)" }}>
+            You have submitted successfully!
+          </h2>
+          <p className="text-muted" style={{ margin: 0, maxWidth: "40ch" }}>
+            Your event request has been sent to verified suppliers. Track updates in My Requests, or start a new package below.
+          </p>
+          <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", justifyContent: "center", marginTop: "0.35rem" }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                localStorage.removeItem("ek_last_submitted_ok");
+                setShowPostSubmit(false);
+                setSubmittedRequest(null);
+                setStep(0);
+              }}
+            >
+              Create new package
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => navigate("/customer/requests")}
+            >
+              View my requests
+            </button>
+          </div>
+        </section>
+      )}
+
+      {showPostSubmit && items.length === 0 && !draftIdParam && (
+        <style>{`.pb-progress, .pb-grid, .pb-layout, .pb-step-bar, .pb-mobile-summary, .pb-summary { display: none !important; }`}</style>
+      )}
 
       <div
         ref={progressRef}
