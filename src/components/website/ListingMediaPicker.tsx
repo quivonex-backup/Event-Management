@@ -68,8 +68,8 @@ export default function ListingMediaPicker({ saved, files, change, busy, progres
         warnings.push(file.name + " must be a non-empty file up to " + max + " MB.");
       } else if (next.some(other => fileKey(other) === fileKey(file))) {
         warnings.push(file.name + " is already selected.");
-      } else if (video ? videoCount >= 2 : photoCount >= 10) {
-        warnings.push(file.name + " exceeds the " + (video ? "2 video" : "10 photo") + " limit.");
+      } else if (video ? videoCount >= 10 : photoCount >= 10) {
+        warnings.push(file.name + " exceeds the " + (video ? "10 video/reel" : "10 photo") + " limit.");
       } else if (!video) {
         const dims = await getImageDimensions(file);
         if (!dims || dims.width !== REQUIRED_IMAGE_WIDTH || dims.height !== REQUIRED_IMAGE_HEIGHT) {
@@ -91,8 +91,8 @@ export default function ListingMediaPicker({ saved, files, change, busy, progres
   return (
     <section className="listing-picker" aria-label="Business photos and videos">
       <div className="listing-picker-title">
-        <h3>Photos &amp; videos</h3>
-        <small aria-live="polite">{photos}/10 photos · {videos}/2 videos</small>
+        <h3>Photos &amp; Business Reels</h3>
+        <small aria-live="polite">{photos}/10 photos · {videos}/10 reels</small>
       </div>
       <p>Add at least one photo for approval. You can save a draft without photos.</p>
       <div className="listing-drop" data-dragging={dragging}

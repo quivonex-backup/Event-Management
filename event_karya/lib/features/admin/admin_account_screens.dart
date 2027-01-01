@@ -192,6 +192,75 @@ class _SupplierBody extends ConsumerWidget {
     if (context.mounted) showToast(context, 'Saved.');
   }
 
+  Future<void> _editConnectionFee(BuildContext context, WidgetRef ref) async {
+    final limitCtrl = TextEditingController(text: '5');
+    final feeCtrl = TextEditingController(text: '100');
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Connection Fee Settings'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: limitCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Free customer limit',
+                hintText: 'e.g. 5',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: feeCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Extra connection fee (₹)',
+                hintText: 'e.g. 100',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    final limit = int.tryParse(limitCtrl.text.trim());
+    final fee = int.tryParse(feeCtrl.text.trim());
+    limitCtrl.dispose();
+    feeCtrl.dispose();
+    if (saved != true || !context.mounted) return;
+    if (limit == null || limit < 0 || fee == null || fee < 0) {
+      showSnack(context, 'Enter valid non-negative numbers.', error: true);
+      return;
+    }
+    try {
+      await ref.read(apiClientProvider).postJson(
+        ApiPaths.adminSupplierAction('connection-fee'),
+        {
+          'id': supplier.id,
+          'free_customer_limit': limit,
+          'extra_connection_fee': fee,
+        },
+      );
+      if (context.mounted) {
+        showSnack(context, 'Connection fee settings updated.');
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showSnack(context, e.toString(), error: true);
+      }
+    }
+  }
+
   Future<void> _activate(BuildContext context, WidgetRef ref) async {
     final done = await showAppSheet<bool>(
       context,
@@ -249,6 +318,12 @@ class _SupplierBody extends ConsumerWidget {
             onPressed: () => _activate(context, ref),
             child: const Text('Start a plan by hand'),
           ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.currency_rupee_rounded),
+          label: const Text('Connection Fee Settings'),
+          onPressed: () => _editConnectionFee(context, ref),
+        ),
         const SizedBox(height: 10),
         Row(
           children: [

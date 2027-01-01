@@ -2881,7 +2881,17 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                         <p className="text-muted ek-small">Waiting for Event Karya to coordinate a connection.</p>
                       )}
                       {(selectedLead.status === "SENT" || selectedLead.status === "VIEWED") && !selectedLead.is_expired && (
-                        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                        <div style={{ display: "grid", gap: "0.65rem" }}>
+                          <label className="field" style={{ margin: 0 }}>
+                            <span>Message / Extra Details (optional)</span>
+                            <textarea
+                              rows={3}
+                              value={acceptMsgInput}
+                              onChange={(e) => setAcceptMsgInput(e.target.value)}
+                              placeholder="Add notes, website link, or portfolio link for the customer..."
+                            />
+                          </label>
+                          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
                           {subStatus?.has_active_plan === false && (
                             <p className="text-muted ek-small" style={{ flexBasis: "100%", margin: 0 }}>
                               An active subscription is required to accept or quote this lead.
@@ -2893,12 +2903,22 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                             disabled={subStatus?.has_active_plan === false}
                             onClick={async () => {
                               try {
-                                const upd = await acceptSupplierLead(selectedLead.id, acceptMsgInput);
+                                const upd = await acceptSupplierLead(selectedLead.id, acceptMsgInput.trim());
                                 setSelectedLead(upd);
+                                setAcceptMsgInput("");
                                 await refreshSupplierData();
                                 showToast("Booking confirmed! Customer details are now available.", { tone: "success" });
                               } catch (err) {
-                                showToast(err instanceof Error ? err.message : "Cannot accept lead.", { tone: "error" });
+                                const fieldErrors = extractFieldErrors(err);
+                                const feeMsg = fieldErrors.connection_fee;
+                                showToast(
+                                  feeMsg
+                                    ? `${feeMsg} Please pay the connection fee to continue.`
+                                    : err instanceof Error
+                                      ? err.message
+                                      : "Cannot accept lead.",
+                                  { tone: "error" },
+                                );
                               }
                             }}
                           >
@@ -2911,6 +2931,7 @@ export function SupplierPortalPage({ section }: { section: Section }) {
                           >
                             Decline
                           </button>
+                          </div>
                         </div>
                       )}
                     </>

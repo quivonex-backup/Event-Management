@@ -689,6 +689,15 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                                     📞 {c.supplier.phone}
                                   </a>
                                   <a
+                                    className="btn btn-sm"
+                                    style={{ background: "#25D366", color: "#fff", borderColor: "#25D366", fontWeight: 600 }}
+                                    href={`https://wa.me/${c.supplier.phone.replace(/\D/g, "").length === 10 ? "91" : ""}${c.supplier.phone.replace(/\D/g, "")}?text=${encodeURIComponent(`Hi ${c.supplier.business_name}, I connected with you on Event Karya regarding my ${detail.event_type.name} booking.`)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                  >
+                                    💬 WhatsApp
+                                  </a>
+                                  <a
                                     className="btn btn-accent btn-sm"
                                     href={`https://wa.me/${c.supplier.phone.replace(/\D/g, "")}`}
                                     target="_blank"
@@ -763,21 +772,25 @@ export function CustomerPortalPage({ section }: { section: Section }) {
                                   <strong style={{ fontSize: "0.92rem", color: "var(--primary-dark)" }}>
                                     {lead.business_name || "A supplier"} accepted your request
                                   </strong>
-                                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                                    <span
-                                      className="badge"
-                                      style={{
-                                        background: "color-mix(in srgb, var(--success, #168064) 14%, transparent)",
-                                        color: "var(--success, #168064)",
-                                        border: "1px solid color-mix(in srgb, var(--success, #168064) 35%, transparent)",
-                                        fontWeight: 700,
-                                      }}
-                                    >
-                                      ✓ Confirmed
-                                    </span>
-                                    <span className="ek-small text-muted">
-                                      The supplier accepted your request and your booking is confirmed.
-                                    </span>
+                                  {lead.customer_decision_deadline && (
+                                    <p className="ek-small text-muted" style={{ margin: 0 }}>
+                                      Decide by {new Date(lead.customer_decision_deadline).toLocaleString()}
+                                    </p>
+                                  )}
+                                  <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                                    {(["ACCEPT", "REJECT"] as const).map(decision => (
+                                      <button
+                                        key={decision}
+                                        disabled={deciding}
+                                        className={decision === "ACCEPT" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"}
+                                        onClick={() => {
+                                          setRejectReason("");
+                                          setLeadDecisionModal({ leadId: lead.id, decision });
+                                        }}
+                                      >
+                                        {decision === "ACCEPT" ? "Accept and connect" : "Reject"}
+                                      </button>
+                                    ))}
                                   </div>
                                 </div>
                               </>

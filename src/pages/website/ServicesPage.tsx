@@ -225,7 +225,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
   const [selectedPlace, setSelectedPlace] = useState<{ id: number; name: string }>();
   const [selectedCities, setSelectedCities] = useState<Array<{ id: number; name: string; state_id: number; state: string }>>([]);
   const [locationOpen, setLocationOpen] = useState(false);
-  const [locQuery, setLocQuery] = useState("");
+  const [locQuery, setLocQuery] = useState(() => searchParams.get("location") ?? "");
   const [locResults, setLocResults] = useState<Array<{ id: number; name: string; state_id: number; state: string }>>([]);
   const [locLoading, setLocLoading] = useState(false);
   const locCacheRef = useRef<Map<string, Array<{ id: number; name: string; state_id: number; state: string }>>>(new Map());
@@ -1434,7 +1434,10 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                   e.preventDefault();
                   const q = categorySearch.trim();
                   if (q) {
-                    navigate(`/services?search=${encodeURIComponent(q)}&view=all`);
+                    const next = new URLSearchParams();
+                    next.set("search", q);
+                    next.set("view", "all");
+                    setSearchParams(next);
                   }
                 }}
                 role="search"
@@ -1471,7 +1474,7 @@ export function ServicesPage({ venueOnly = false }: { venueOnly?: boolean }) {
                     index={index}
                     name={category.name}
                     listingCount={category.listing_count ?? 0}
-                    imageSrc={categoryCardImage(category.name)}
+                    imageSrc={category.image_url || categoryCardImage(category.name)}
                     onSelect={() => selectCategory(String(category.id))}
                   />
                 ))

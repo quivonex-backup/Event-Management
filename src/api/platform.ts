@@ -6,6 +6,7 @@ export type CategoryItem = {
   name: string;
   description?: string;
   icon?: string | null;
+  image_url?: string | null;
   sort_order?: number;
   listing_count?: number;
 };
@@ -22,6 +23,7 @@ export type VenueTypeItem = {
   id: number;
   name: string;
   icon?: string | null;
+  image_url?: string | null;
   sort_order?: number;
 };
 

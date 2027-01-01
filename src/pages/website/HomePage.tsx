@@ -28,6 +28,7 @@ import {
 } from "react";
 import { motion, useMotionValue, useReducedMotion, useSpring } from "framer-motion";
 import { MotionSection, TiltCard } from "../../components/ui/MotionPrimitives";
+import { BusinessReelsSection } from "../../components/website/BusinessReelsSection";
 import { Link, useNavigate } from "react-router-dom";
 
 import heroCateringImg from "../../assets/hero-catering.jpg";
@@ -47,6 +48,7 @@ import {
   fetchBrowseCategories,
   fetchCities,
   fetchEventTypes,
+  fetchVenueTypes,
   formatINR,
   formatPriceUnit,
   searchBrowseListings,
@@ -54,6 +56,7 @@ import {
   type CityItem,
   type EventTypeItem,
   type PublicListingCard,
+  type VenueTypeItem,
 } from "../../api/platform";
 import { SkeletonCardGrid } from "../../components/ui/PlatformUI";
 import { useAuth } from "../../context/AuthContext";
@@ -274,6 +277,7 @@ export function HomePage() {
   const [heroBookingMode, setHeroBookingMode] = useState<"package" | "manual">(() =>
     localStorage.getItem("ek_hero_booking_mode") === "package" ? "package" : "manual",
   );
+  const [heroLocation, setHeroLocation] = useState(() => localStorage.getItem("ek_hero_location") || "");
   const [eventDate, setEventDate] = useState(() => localStorage.getItem("ek_hero_event_date") || "");
   const [heroGuestCount, setHeroGuestCount] = useState(() => localStorage.getItem("ek_hero_guest_count") || "");
   const [heroBudget, setHeroBudget] = useState(() => localStorage.getItem("ek_hero_budget") || "");
@@ -293,6 +297,10 @@ export function HomePage() {
   useEffect(() => {
     localStorage.setItem("ek_hero_booking_mode", heroBookingMode);
   }, [heroBookingMode]);
+
+  useEffect(() => {
+    localStorage.setItem("ek_hero_location", heroLocation);
+  }, [heroLocation]);
 
   useEffect(() => {
     localStorage.setItem("ek_hero_event_date", eventDate);
@@ -354,6 +362,14 @@ export function HomePage() {
   });
   const [cities, setCities] = useState<CityItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [venueTypes, setVenueTypes] = useState<VenueTypeItem[]>([]);
+  useEffect(() => {
+    let active = true;
+    fetchVenueTypes()
+      .then((res) => { if (active && Array.isArray(res)) setVenueTypes(res); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
   const [featuredListings, setFeaturedListings] = useState<PublicListingCard[]>([]);
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [loadingFeatured, setLoadingFeatured] = useState(false);
@@ -521,6 +537,12 @@ export function HomePage() {
 
   function handleSearch(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const todayIso = new Date().toISOString().split("T")[0];
+    if (eventDate && eventDate < todayIso) {
+      setSaveNotice("Please select today or a future event date.");
+      return;
+    }
+
     const chosenEvent = eventTypes.find((ev) => String(ev.id) === heroEventTypeId);
 
     updateDetails({
@@ -534,15 +556,17 @@ export function HomePage() {
       const params = new URLSearchParams({ package: "1" });
       if (chosenEvent) params.set("event_name", chosenEvent.name);
       if (heroBudget) params.set("max_price", heroBudget);
+      if (heroLocation.trim()) params.set("location", heroLocation.trim());
       navigate(`/services?${params.toString()}`);
       return;
     }
 
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({ view: "all" });
     if (heroEventTypeId) params.set("event_type_id", heroEventTypeId);
     if (chosenEvent) params.set("event_name", chosenEvent.name);
     if (heroBudget) params.set("max_price", heroBudget);
-    navigate(`/services${params.toString() ? `?${params.toString()}` : ""}`);
+    if (heroLocation.trim()) params.set("location", heroLocation.trim());
+    navigate(`/services?${params.toString()}`);
   }
 
   function handleToggleSave(listingId: number, businessName: string) {
@@ -962,7 +986,7 @@ export function HomePage() {
           background: var(--hero-gradient);
         }
         @media (min-width: 60.01rem) {
-          .ek-hero.ek-hero-overlay { padding-block: 2.75rem 3.25rem; min-height: calc(100vh - 72px); }
+          .ek-hero.ek-hero-overlay { padding-block: 0.75rem 1.25rem; min-height: auto; align-items: flex-start; }
         }
         @media (max-width: 60rem) {
           .ek-hero.ek-hero-overlay { padding-block: clamp(15.5rem, 56vw, 25.5rem) 2rem; min-height: auto; border-top: 0; }
@@ -2310,7 +2334,7 @@ export function HomePage() {
             </motion.h1>
             <motion.p
               className="ek-hero-sub"
-              style={{ marginBottom: "1.5rem" }}
+              style={{ marginBottom: "0.65rem" }}
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.44, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
@@ -2361,6 +2385,11 @@ export function HomePage() {
                   value={eventDate}
                   onChange={(e) => setEventDate(e.target.value)}
                 />
+                {eventDate && eventDate < new Date().toISOString().split("T")[0] && (
+                  <small style={{ color: "var(--error, #b91c1c)", fontSize: "0.75rem", fontWeight: 500 }}>
+                    Please select today or a future date.
+                  </small>
+                )}
               </label>
 
               <label className="ek-search-field">
@@ -2398,10 +2427,20 @@ export function HomePage() {
                 </select>
               </label>
 
+              <label className="ek-search-field">
+                <span>Location</span>
+                <input
+                  type="text"
+                  value={heroLocation}
+                  onChange={(e) => setHeroLocation(e.target.value)}
+                  placeholder="City or area (e.g. Pune)"
+                />
+              </label>
+
               <button
                 type="submit"
                 className="btn btn-primary ek-search-btn"
-                style={{ whiteSpace: "nowrap", paddingInline: "1.1rem" }}
+                style={{ whiteSpace: "nowrap", paddingInline: "1.1rem", gridColumn: "1 / -1", width: "100%", justifyContent: "center" }}
               >
                 {heroBookingMode === "package" ? "View Packages →" : "Start Planning →"}
               </button>
@@ -2458,6 +2497,9 @@ export function HomePage() {
           </div>
         </div>
       )}
+
+      {/* BUSINESS REELS */}
+      <BusinessReelsSection />
 
       {/* READY-MADE PACKAGES */}
       <MotionSection>
@@ -2670,7 +2712,7 @@ export function HomePage() {
                   className="ek-cat-card"
                 >
                   <div className="ek-cat-media">
-                    <img src={photo} alt="" loading="eager" decoding="async" />
+                    <img src={cat.image_url || photo} alt={cat.name} loading="eager" decoding="async" />
                     <span className="ek-cat-badge" aria-hidden="true">
                       <CategoryGlyph name={cat.icon || cat.name} size={19} />
                     </span>
@@ -2744,12 +2786,15 @@ export function HomePage() {
             <Link className="ek-sec-link" to="/venues">Browse venues &rarr;</Link>
           </div>
           <div className="ek-search-tiles" aria-label="Venue keyword searches">
-            {VENUE_SEARCH_TYPES.map(({ label, search }, idx) => {
+            {(venueTypes.length > 0
+              ? venueTypes.map((vt) => ({ key: String(vt.id), label: vt.name, search: vt.name, imageUrl: vt.image_url || null }))
+              : VENUE_SEARCH_TYPES.map((v) => ({ key: v.search, label: v.label, search: v.search, imageUrl: null }))
+            ).map(({ key, label, search, imageUrl }, idx) => {
               const venueThumbs = [heroVenueImg, palace, reception, mandap, mountains, heroDecorImg];
-              const thumb = venueThumbs[idx % venueThumbs.length];
+              const thumb = imageUrl || venueThumbs[idx % venueThumbs.length];
               return (
-                <Link key={search} to={`/venues?search=${encodeURIComponent(search)}`}>
-                  <img src={thumb} loading="lazy" alt="" style={{ animationDelay: `${idx * 50}ms` }} />
+                <Link key={key} to={`/venues?search=${encodeURIComponent(search)}`}>
+                  <img src={thumb} loading="lazy" alt={label} style={{ animationDelay: `${idx * 50}ms` }} />
                   {label}
                   <span aria-hidden="true">↗</span>
                 </Link>
